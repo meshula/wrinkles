@@ -45,6 +45,13 @@ pub const Diagnostics = struct {
 
 const INDENT = "    ";
 
+
+const JSON_KEYWORDS: std.StaticStringMap(std.json.Value) = .initComptime(.{
+    .{ "null", .null },
+    .{ "true", std.json.Value{ .bool = true } },
+    .{ "false", std.json.Value{ .bool = false } },
+});
+
 // ----------------------------------------------------------------------------
 // Writer
 // ----------------------------------------------------------------------------
@@ -149,13 +156,18 @@ fn write_value(
                 }
                 else
                 {
-                    try write_list(writer, value, level);
+                    try write_items(writer, value, level, is_number(ptr.child));
                 }
             },
             .one => try write_value(writer, value.*, level),
             else => @compileError("unsupported pointer: " ++ @typeName(T)),
         },
-        .array => try write_list(writer, &value, level),
+        .array => |arr| try write_items(
+            writer,
+            &value,
+            level,
+            is_number(arr.child),
+        ),
         .@"struct" => {
             if (@typeInfo(T).@"struct".field_names.len == 0)
             {
@@ -196,16 +208,7 @@ fn write_tag(
 ) WriteError!void
 {
     try writer.writeAll(".");
-    const plain = name.len > 0 and for (name)
-        |char|
-    {
-        if (!is_ident_char(char))
-        {
-            break false;
-        }
-    }
-    else true;
-    if (plain)
+    if (name.len > 0 and ident_len(name) == name.len)
     {
         try writer.writeAll(name);
     }
@@ -216,11 +219,20 @@ fn write_tag(
     }
 }
 
-fn is_ident_char(
-    char: u8,
-) bool
+/// Length of the run of identifier characters at the start of `text`.
+fn ident_len(
+    text: []const u8,
+) usize
 {
-    return std.ascii.isAlphanumeric(char) or char == '_';
+    for (text, 0..)
+        |char, index|
+    {
+        switch (char) {
+            'a'...'z', 'A'...'Z', '0'...'9', '_' => {},
+            else => return index,
+        }
+    }
+    return text.len;
 }
 
 fn write_string(
@@ -231,21 +243,18 @@ fn write_string(
     try writer.print("\"{f}\"", .{ std.zig.fmtString(str) });
 }
 
-/// Lists of scalars are written on one line, other lists one item per line.
-fn write_list(
-    writer: *std.Io.Writer,
-    items: anytype,
-    level: usize,
-) WriteError!void
+/// Lists of numbers and bools are written on one line.
+fn is_number(
+    comptime T: type,
+) bool
 {
-    const Item = @TypeOf(items[0]);
-    const inline_items = switch (@typeInfo(Item)) {
+    return switch (@typeInfo(T)) {
         .bool, .int, .float => true,
         else => false,
     };
-    try write_items(writer, items, level, inline_items);
 }
 
+/// `[a, b]` if `inline_items`, otherwise one item per line.
 fn write_items(
     writer: *std.Io.Writer,
     items: anytype,
@@ -473,14 +482,22 @@ const Parser = struct {
         self.index += 1;
     }
 
-    /// Start of a list item: false (and consume `close`) if the list ends.
-    /// `close` 0 is the end of the document.
-    fn item_follows(
+    /// Advance to the next item of a list ending in `close` (0: the end of
+    /// the document).  Items are separated by commas, with an optional
+    /// trailing comma.  Returns false (consuming `close`) at the end.
+    fn next_item(
         self: *Parser,
         close: u8,
-    ) bool
+        first: *bool,
+    ) ParseError!bool
     {
         self.skip_whitespace();
+        if (!first.* and self.peek() != close)
+        {
+            try self.expect(',');
+            self.skip_whitespace();
+        }
+        first.* = false;
         if (self.peek() == close)
         {
             if (close != 0)
@@ -490,26 +507,6 @@ const Parser = struct {
             return false;
         }
         return true;
-    }
-
-    /// End of a list item: true if another may follow, false (and consume
-    /// `close`) if the list ends.
-    fn item_separator(
-        self: *Parser,
-        close: u8,
-    ) ParseError!bool
-    {
-        self.skip_whitespace();
-        if (self.peek() == ',')
-        {
-            self.index += 1;
-            return true;
-        }
-        if (self.item_follows(close))
-        {
-            return error.UnexpectedCharacter;
-        }
-        return false;
     }
 
     /// A bare word: number, `true`, `false`, `null`, `inf`, `nan`.
@@ -543,10 +540,7 @@ const Parser = struct {
             return try self.parse_string();
         }
         const start = self.index;
-        while (is_ident_char(self.peek()))
-        {
-            self.index += 1;
-        }
+        self.index += ident_len(self.rest());
         if (start == self.index)
         {
             return error.UnexpectedCharacter;
@@ -658,26 +652,16 @@ const Parser = struct {
         }
         if (T == std.json.ObjectMap)
         {
-            self.skip_whitespace();
-            if (self.peek() != '{')
-            {
-                return error.UnexpectedCharacter;
-            }
-            return (try self.parse_json()).object;
+            return switch (try self.parse_json()) {
+                .object => |obj| obj,
+                else => error.UnexpectedCharacter,
+            };
         }
 
         switch (@typeInfo(T)) {
-            .bool => {
-                const text = self.word();
-                if (std.mem.eql(u8, text, "true"))
-                {
-                    return true;
-                }
-                if (std.mem.eql(u8, text, "false"))
-                {
-                    return false;
-                }
-                return error.UnexpectedCharacter;
+            .bool => return switch (try self.parse_json()) {
+                .bool => |b| b,
+                else => error.UnexpectedCharacter,
             },
             .int => return std.fmt.parseInt(T, self.word(), 0) catch {
                 return error.InvalidNumber;
@@ -772,7 +756,8 @@ const Parser = struct {
         var result: T = undefined;
         var seen: std.StaticBitSet(info.field_names.len) = .empty;
 
-        while (self.item_follows(close))
+        var first = true;
+        while (try self.next_item(close, &first))
         {
             const name = try self.tag();
             try self.expect('=');
@@ -796,10 +781,6 @@ const Parser = struct {
             if (!found)
             {
                 return error.UnknownField;
-            }
-            if (!try self.item_separator(close))
-            {
-                break;
             }
         }
 
@@ -837,13 +818,10 @@ const Parser = struct {
     {
         try self.expect('[');
         var items: std.ArrayList(Item) = .empty;
-        while (self.item_follows(']'))
+        var first = true;
+        while (try self.next_item(']', &first))
         {
             try items.append(self.allocator, try self.parse_value(Item));
-            if (!try self.item_separator(']'))
-            {
-                break;
-            }
         }
         return try items.toOwnedSlice(self.allocator);
     }
@@ -859,7 +837,8 @@ const Parser = struct {
             '{' => {
                 self.index += 1;
                 var obj: std.json.ObjectMap = .empty;
-                while (self.item_follows('}'))
+                var first = true;
+                while (try self.next_item('}', &first))
                 {
                     const key = try self.parse_string();
                     try self.expect(':');
@@ -869,23 +848,16 @@ const Parser = struct {
                         return error.DuplicateField;
                     }
                     entry.value_ptr.* = try self.parse_json();
-                    if (!try self.item_separator('}'))
-                    {
-                        break;
-                    }
                 }
                 return .{ .object = obj };
             },
             '[' => {
                 self.index += 1;
                 var arr: std.json.Array = .init(self.allocator);
-                while (self.item_follows(']'))
+                var first = true;
+                while (try self.next_item(']', &first))
                 {
                     try arr.append(try self.parse_json());
-                    if (!try self.item_separator(']'))
-                    {
-                        break;
-                    }
                 }
                 return .{ .array = arr };
             },
@@ -898,18 +870,10 @@ const Parser = struct {
         {
             return error.InvalidMetadataValue;
         }
-        const keywords = [_]struct { []const u8, std.json.Value }{
-            .{ "null", .null },
-            .{ "true", .{ .bool = true } },
-            .{ "false", .{ .bool = false } },
-        };
-        for (keywords)
+        if (JSON_KEYWORDS.get(text))
             |keyword|
         {
-            if (std.mem.eql(u8, text, keyword[0]))
-            {
-                return keyword[1];
-            }
+            return keyword;
         }
 
         const digits = std.mem.trimStart(u8, text, "+-");
@@ -937,72 +901,7 @@ const Parser = struct {
 
     // --- skipping -----------------------------------------------------------
 
-    /// Consume any one value without building it.
-    fn skip_value(
-        self: *Parser,
-    ) ParseError!void
-    {
-        self.skip_whitespace();
-        switch (self.peek()) {
-            '.' => {
-                if (self.source[self.index + 1] == '{')
-                {
-                    self.index += 2;
-                    while (self.item_follows('}'))
-                    {
-                        _ = try self.tag();
-                        try self.expect('=');
-                        try self.skip_value();
-                        if (!try self.item_separator('}'))
-                        {
-                            break;
-                        }
-                    }
-                    return;
-                }
-                _ = try self.tag();
-                self.skip_whitespace();
-                if (self.peek() == '(')
-                {
-                    self.index += 1;
-                    try self.skip_value();
-                    try self.expect(')');
-                }
-            },
-            '{' => {
-                self.index += 1;
-                while (self.item_follows('}'))
-                {
-                    try self.skip_string();
-                    try self.expect(':');
-                    try self.skip_value();
-                    if (!try self.item_separator('}'))
-                    {
-                        break;
-                    }
-                }
-            },
-            '[' => {
-                self.index += 1;
-                while (self.item_follows(']'))
-                {
-                    try self.skip_value();
-                    if (!try self.item_separator(']'))
-                    {
-                        break;
-                    }
-                }
-            },
-            '"', '\\' => try self.skip_string(),
-            else => {
-                if (self.word().len == 0)
-                {
-                    return error.UnexpectedCharacter;
-                }
-            },
-        }
-    }
-
+    /// Consume a string without unescaping or copying it.
     fn skip_string(
         self: *Parser,
     ) ParseError!void
@@ -1013,15 +912,71 @@ const Parser = struct {
             _ = try self.scan_quoted();
             return;
         }
-        var any = false;
-        while (try self.next_multiline())
-            |_|
-        {
-            any = true;
-        }
-        if (!any)
+        if (try self.next_multiline() == null)
         {
             return error.UnexpectedCharacter;
+        }
+        while (try self.next_multiline() != null)
+        {
+        }
+    }
+
+    /// Consume any one value without building it.
+    fn skip_value(
+        self: *Parser,
+    ) ParseError!void
+    {
+        self.skip_whitespace();
+        switch (self.peek()) {
+            '.', '{' => {
+                if (self.peek() == '.' and self.source[self.index + 1] != '{')
+                {
+                    // `.tag` or `.tag(value)`
+                    _ = try self.tag();
+                    self.skip_whitespace();
+                    if (self.peek() == '(')
+                    {
+                        self.index += 1;
+                        try self.skip_value();
+                        try self.expect(')');
+                    }
+                    return;
+                }
+
+                // `.{ .field = value }` or `{ "key": value }`
+                const is_struct = self.peek() == '.';
+                self.index += if (is_struct) 2 else 1;
+                var first = true;
+                while (try self.next_item('}', &first))
+                {
+                    if (is_struct)
+                    {
+                        _ = try self.tag();
+                        try self.expect('=');
+                    }
+                    else
+                    {
+                        try self.skip_string();
+                        try self.expect(':');
+                    }
+                    try self.skip_value();
+                }
+            },
+            '[' => {
+                self.index += 1;
+                var first = true;
+                while (try self.next_item(']', &first))
+                {
+                    try self.skip_value();
+                }
+            },
+            '"', '\\' => try self.skip_string(),
+            else => {
+                if (self.word().len == 0)
+                {
+                    return error.UnexpectedCharacter;
+                }
+            },
         }
     }
 };
