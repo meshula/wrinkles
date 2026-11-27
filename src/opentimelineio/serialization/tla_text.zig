@@ -99,7 +99,8 @@ fn write_fields(
         if (!is_null)
         {
             try write_indent(writer, level);
-            try writer.print(".{f} = ", .{ std.zig.fmtId(name) });
+            try write_tag(writer, name);
+            try writer.writeAll(" = ");
             try write_value(writer, field_value, level);
             try writer.writeAll(",\n");
         }
@@ -127,7 +128,7 @@ fn write_value(
             try writer.print("{}", .{ value });
         },
         .@"enum" => {
-            try writer.print(".{f}", .{ std.zig.fmtId(@tagName(value)) });
+            try write_tag(writer, @tagName(value));
         },
         .optional => {
             if (value)
@@ -172,7 +173,7 @@ fn write_value(
             }
             switch (value) {
                 inline else => |payload, tag| {
-                    try writer.print(".{f}", .{ std.zig.fmtId(@tagName(tag)) });
+                    try write_tag(writer, @tagName(tag));
                     if (@TypeOf(payload) != void)
                     {
                         try writer.writeAll("(");
@@ -184,6 +185,42 @@ fn write_value(
         },
         else => @compileError("unsupported type: " ++ @typeName(T)),
     }
+}
+
+/// `.name`, or `.@"name"` if `name` is not made of identifier characters.
+/// (After a `.` there are no reserved words: `.null` and `.error` are
+/// plain tags.)
+fn write_tag(
+    writer: *std.Io.Writer,
+    name: []const u8,
+) WriteError!void
+{
+    try writer.writeAll(".");
+    const plain = name.len > 0 and for (name)
+        |char|
+    {
+        if (!is_ident_char(char))
+        {
+            break false;
+        }
+    }
+    else true;
+    if (plain)
+    {
+        try writer.writeAll(name);
+    }
+    else
+    {
+        try writer.writeAll("@");
+        try write_string(writer, name);
+    }
+}
+
+fn is_ident_char(
+    char: u8,
+) bool
+{
+    return std.ascii.isAlphanumeric(char) or char == '_';
 }
 
 fn write_string(
@@ -506,12 +543,9 @@ const Parser = struct {
             return try self.parse_string();
         }
         const start = self.index;
-        while (true)
+        while (is_ident_char(self.peek()))
         {
-            switch (self.peek()) {
-                'a'...'z', 'A'...'Z', '0'...'9', '_' => self.index += 1,
-                else => break,
-            }
+            self.index += 1;
         }
         if (start == self.index)
         {

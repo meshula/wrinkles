@@ -13,8 +13,6 @@
 
 const std = @import("std");
 
-const ziggy = @import("ziggy");
-
 const opentime = @import("opentime");
 const sampling = @import("sampling");
 const topology_m = @import("topology");
@@ -651,62 +649,12 @@ pub const SerializableDiscretePartitionDomainMap = struct {
     audio: ?SerializableSampleIndexGenerator = null,
 };
 
-/// Metadata value type using ziggy's dynamic system for flexible nested data
-pub const MetadataValue = ziggy.Dynamic;
+/// A metadata value: object, array, string, integer, float, bool or null
+/// (`.number_string` is not allowed; see `json_metadata.clone`).
+pub const MetadataValue = std.json.Value;
 
-/// Metadata map type - maps string keys to dynamic values
-pub const MetadataMap = ziggy.Dictionary(MetadataValue);
-
-/// Recursively free all strings and arrays in a MetadataValue.
-/// ziggy's parser allocates strings during parsing, and this function
-/// ensures they are properly freed.
-fn deinit_metadata_value(
-    allocator: std.mem.Allocator,
-    value: MetadataValue,
-) void
-{
-    switch (value) {
-        .kv => |kv| {
-            // Copy the kv to mutable to deinit its fields
-            var mutable_kv = kv;
-            deinit_metadata_map_contents(allocator, &mutable_kv);
-        },
-        .array => |arr| {
-            for (arr)
-                |item|
-            {
-                deinit_metadata_value(allocator, item);
-            }
-            allocator.free(arr);
-        },
-        .bytes => |b| allocator.free(b),
-        .@"union" => |u| {
-            allocator.free(u.tag);
-            deinit_metadata_value(allocator, u.value.*);
-            allocator.destroy(u.value);
-        },
-        .@"enum" => |e| allocator.free(e),
-        .integer, .float, .bool, .null => {},
-    }
-}
-
-/// Free contents of a MetadataMap (keys, values, and nested structures).
-fn deinit_metadata_map_contents(
-    allocator: std.mem.Allocator,
-    mm: *MetadataMap,
-) void
-{
-    var iter = mm.fields.iterator();
-    while (iter.next())
-        |entry|
-    {
-        // Free the key string
-        allocator.free(entry.key_ptr.*);
-        // Recursively free the value
-        deinit_metadata_value(allocator, entry.value_ptr.*);
-    }
-    mm.fields.deinit(allocator);
-}
+/// Maps metadata hash keys to metadata values.
+pub const MetadataMap = std.json.ObjectMap;
 
 /// Free a MetadataMap and all its contents.
 fn deinit_metadata_map(
@@ -714,7 +662,7 @@ fn deinit_metadata_map(
     mm: *MetadataMap,
 ) void
 {
-    deinit_metadata_map_contents(allocator, mm);
+    json_metadata.deinit(allocator, .{ .object = mm.* });
 }
 
 /// The serializable editorial tree (composables, timeline, collection),
@@ -1059,7 +1007,7 @@ pub fn Tree(
                             ),
                         ),
                     },
-                    .metadata_map = if (metadata_map.fields.count() > 0) (
+                    .metadata_map = if (metadata_map.count() > 0) (
                         metadata_map
                     )
                     else null,
@@ -1241,56 +1189,6 @@ pub const MetadataContext = struct {
     allocator: std.mem.Allocator,
     metadata_map: *MetadataMap,
 
-    /// Convert std.json.Value to MetadataValue (ziggy dynamic value)
-    pub fn json_to_metadata_value(
-        self: *MetadataContext,
-        json_val: std.json.Value,
-    ) !MetadataValue
-    {
-        return switch (json_val) {
-            .null => .null,
-            .bool => |b| .{ .bool = b },
-            .integer => |i| .{ .integer = i },
-            .float => |f| .{ .float = f },
-            .string => |s| .{ .bytes = try self.allocator.dupe(u8, s) },
-            .array => |arr| {
-                var result = try self.allocator.alloc(
-                    MetadataValue,
-                    arr.items.len,
-                );
-                for (arr.items, 0..)
-                    |item, i|
-                {
-                    result[i] = try self.json_to_metadata_value(item);
-                }
-                return .{ .array = result };
-            },
-            .object => |obj| {
-                var result_map: MetadataMap = .empty;
-                var iter = obj.iterator();
-                while (iter.next())
-                    |entry|
-                {
-                    const key = try self.allocator.dupe(
-                        u8,
-                        entry.key_ptr.*,
-                    );
-                    const val = try self.json_to_metadata_value(
-                        entry.value_ptr.*,
-                    );
-                    try result_map.fields.put(
-                        self.allocator,
-                        key,
-                        val,
-                    );
-                }
-                return .{ .kv = result_map };
-            },
-            .number_string => |s|
-                .{ .bytes = try self.allocator.dupe(u8, s) },
-        };
-    }
-
     /// Recursively serialize JSON to bytes for hashing
     fn serialize_json_for_hash(
         json_val: std.json.Value,
@@ -1364,15 +1262,16 @@ pub const MetadataContext = struct {
         while (iter.next())
             |entry|
         {
-            if (self.metadata_map.fields.contains(entry.key_ptr.*))
+            if (self.metadata_map.contains(entry.key_ptr.*))
             {
                 continue;
             }
-            const meta_val = try self.json_to_metadata_value(
+            const meta_val = try json_metadata.clone(
+                self.allocator,
                 entry.value_ptr.*,
             );
             const key = try self.allocator.dupe(u8, entry.key_ptr.*);
-            try self.metadata_map.fields.put(self.allocator, key, meta_val);
+            try self.metadata_map.put(self.allocator, key, meta_val);
         }
     }
 
@@ -1414,7 +1313,7 @@ pub const MetadataContext = struct {
         const key = hash_key(json_val);
 
         // Already stored: return a copy of the key.
-        if (self.metadata_map.fields.contains(&key))
+        if (self.metadata_map.contains(&key))
         {
             return try self.allocator.dupe(u8, &key);
         }
@@ -1423,8 +1322,11 @@ pub const MetadataContext = struct {
         errdefer self.allocator.free(hash_str);
 
         // Convert and store metadata
-        const meta_val = try self.json_to_metadata_value(json_val);
-        try self.metadata_map.fields.put(
+        const meta_val = try json_metadata.clone(
+            self.allocator,
+            json_val,
+        );
+        try self.metadata_map.put(
             self.allocator,
             hash_str,
             meta_val,
@@ -1434,76 +1336,6 @@ pub const MetadataContext = struct {
         return try self.allocator.dupe(u8, hash_str);
     }
 };
-
-/// Convert a MetadataValue (ziggy dynamic value) to std.json.Value.
-/// This is the reverse of MetadataContext.json_to_metadata_value.
-pub fn metadata_value_to_json(
-    allocator: std.mem.Allocator,
-    value: MetadataValue,
-) !std.json.Value
-{
-    return switch (value) {
-        .null => .null,
-        .bool => |b| .{ .bool = b },
-        .integer => |i| .{ .integer = i },
-        .float => |f| .{ .float = f },
-        .bytes => |s| .{ .string = try allocator.dupe(u8, s) },
-        .@"union" => |u| try metadata_value_to_json(allocator, u.value.*),
-        .@"enum" => |e| .{ .string = try allocator.dupe(u8, e) },
-        .array => |arr| {
-            var json_arr = std.json.Array.initCapacity(
-                allocator,
-                arr.len,
-            )
-            catch return error.OutOfMemory;
-            for (arr)
-                |item|
-            {
-                json_arr.appendAssumeCapacity(
-                    try metadata_value_to_json(allocator, item),
-                );
-            }
-            return .{ .array = json_arr };
-        },
-        .kv => |kv| {
-            var json_obj: std.json.ObjectMap = .empty;
-            var iter = kv.fields.iterator();
-            while (iter.next())
-                |entry|
-            {
-                const key = try allocator.dupe(u8, entry.key_ptr.*);
-                const val = try metadata_value_to_json(
-                    allocator,
-                    entry.value_ptr.*,
-                );
-                try json_obj.put(allocator, key, val);
-            }
-            return .{ .object = json_obj };
-        },
-    };
-}
-
-/// Convert a MetadataMap to std.json.Value (object).
-/// Wraps the top-level map as a JSON object.
-pub fn metadata_map_to_json(
-    allocator: std.mem.Allocator,
-    mm: MetadataMap,
-) !std.json.Value
-{
-    var json_obj: std.json.ObjectMap = .empty;
-    var iter = mm.fields.iterator();
-    while (iter.next())
-        |entry|
-    {
-        const key = try allocator.dupe(u8, entry.key_ptr.*);
-        const val = try metadata_value_to_json(
-            allocator,
-            entry.value_ptr.*,
-        );
-        try json_obj.put(allocator, key, val);
-    }
-    return .{ .object = json_obj };
-}
 
 // ----------------------------------------------------------------------------
 // Hash Conversion Utilities
@@ -2167,20 +1999,13 @@ pub fn deep_clone(
     value: T,
 ) error{OutOfMemory}!T
 {
+    if (T == MetadataValue)
+    {
+        return try json_metadata.clone(allocator, value);
+    }
     if (T == MetadataMap)
     {
-        var result: MetadataMap = .{ .container_kind = value.container_kind };
-        try result.fields.ensureTotalCapacity(allocator, value.fields.count());
-        var iter = value.fields.iterator();
-        while (iter.next())
-            |entry|
-        {
-            result.fields.putAssumeCapacity(
-                try allocator.dupe(u8, entry.key_ptr.*),
-                try deep_clone(MetadataValue, allocator, entry.value_ptr.*),
-            );
-        }
-        return result;
+        return (try json_metadata.clone(allocator, .{ .object = value })).object;
     }
 
     switch (@typeInfo(T)) {
@@ -2494,9 +2319,9 @@ const MetadataResolver = struct {
     {
         const hash = maybe_hash orelse return null;
         const map = self.maybe_map orelse return null;
-        const value = map.fields.get(hash) orelse return null;
+        const value = map.get(hash) orelse return null;
         try self.referenced.put(self.allocator, hash, {});
-        return try metadata_value_to_json(self.allocator, value);
+        return try json_metadata.clone(self.allocator, value);
     }
 
     /// The entries no clip referenced, as a JSON object owned by the caller,
@@ -2509,7 +2334,7 @@ const MetadataResolver = struct {
         var result: std.json.ObjectMap = .empty;
         errdefer json_metadata.deinit(self.allocator, .{ .object = result });
 
-        var iter = map.fields.iterator();
+        var iter = map.iterator();
         while (iter.next())
             |entry|
         {
@@ -2519,7 +2344,7 @@ const MetadataResolver = struct {
             }
             const key = try self.allocator.dupe(u8, entry.key_ptr.*);
             errdefer self.allocator.free(key);
-            const value = try metadata_value_to_json(
+            const value = try json_metadata.clone(
                 self.allocator,
                 entry.value_ptr.*,
             );
@@ -2967,7 +2792,7 @@ pub fn collection_to_serializable(
         .name = try allocator.dupe(u8, collection.name),
         .description = try allocator.dupe(u8, collection.description),
         .children = ser_children,
-        .metadata_map = if (metadata_map.fields.count() > 0) metadata_map
+        .metadata_map = if (metadata_map.count() > 0) metadata_map
         else null,
     };
 }

@@ -487,26 +487,19 @@ pub fn render_metadata_value(
             std.debug.print("{s}{s}{d}\n", .{ prefix, indent_str, i }),
         .float => |f|
             std.debug.print("{s}{s}{d}\n", .{ prefix, indent_str, f }),
-        .bytes => |s|
+        .number_string, .string => |s|
             std.debug.print("{s}{s}\"{s}\"\n", .{ prefix, indent_str, s }),
-        .@"union" => |t|
-            std.debug.print(
-                "{s}{s}<tag: {s}>\n",
-                .{ prefix, indent_str, t.tag },
-            ),
         .array => |arr| {
             std.debug.print("{s}{s}[\n", .{ prefix, indent_str });
-            for (arr)
+            for (arr.items)
                 |item|
             {
                 render_metadata_value(allocator, item, prefix, indent + 2);
             }
             std.debug.print("{s}{s}]\n", .{ prefix, indent_str });
         },
-        .@"enum" => |e|
-            std.debug.print("{s}{s}{s}", .{ prefix, indent_str, e }),
-        .kv => |map| {
-            var iter = map.fields.iterator();
+        .object => |map| {
+            var iter = map.iterator();
             while (iter.next())
                 |entry|
             {
@@ -516,11 +509,11 @@ pub fn render_metadata_value(
                 );
                 // For simple values, print on same line
                 switch (entry.value_ptr.*) {
-                    .null, .bool, .integer, .float, .bytes, .@"enum" => {
+                    .null, .bool, .integer, .float, .number_string, .string => {
                         render_metadata_value_inline(entry.value_ptr.*);
                         std.debug.print("\n", .{});
                     },
-                    .array, .kv, .@"union" => {
+                    .array, .object => {
                         std.debug.print("\n", .{});
                         render_metadata_value(
                             allocator,
@@ -545,11 +538,9 @@ pub fn render_metadata_value_inline(
         .bool => |b| std.debug.print("{}", .{b}),
         .integer => |i| std.debug.print("{d}", .{i}),
         .float => |f| std.debug.print("{d}", .{f}),
-        .bytes => |s| std.debug.print("\"{s}\"", .{s}),
-        .@"union" => |t| std.debug.print("<tag: {s}>", .{t.tag}),
-        .@"enum" => |e| std.debug.print("{s}", .{e}),
+        .number_string, .string => |s| std.debug.print("\"{s}\"", .{s}),
         .array => std.debug.print("[...]", .{}),
-        .kv => std.debug.print("{{...}}", .{}),
+        .object => std.debug.print("{{...}}", .{}),
     }
 }
 
@@ -772,7 +763,7 @@ pub fn render_serializable_item(
                     if (maybe_metadata_map)
                         |mm|
                     {
-                        if (mm.fields.get(hash))
+                        if (mm.get(hash))
                             |metadata_value|
                         {
                             std.debug.print(
@@ -1107,7 +1098,7 @@ pub fn render_serializable_collection_item(
                     if (maybe_metadata_map)
                         |mm|
                     {
-                        if (mm.fields.get(hash))
+                        if (mm.get(hash))
                             |metadata_value|
                         {
                             std.debug.print(

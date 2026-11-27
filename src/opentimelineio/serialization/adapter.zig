@@ -14,7 +14,7 @@
 //!
 //! | Extension | Description | Read | Write |
 //! |-----------|-------------|------|-------|
-//! | .tla      | Timeline ASCII (ziggy) | ✓ | ✓ |
+//! | .tla      | Timeline ASCII (text) | ✓ | ✓ |
 //! | .tlb      | Timeline Binary (FlatBuffers) | ✓ | ✓ |
 //! | .tlz      | Timeline Bundle (ZIP + media) | ✓ | ✓ |
 //! | .tlca     | Collection ASCII | ✓ | ✓ |
@@ -43,8 +43,8 @@
 //! Free a result with its `deinit(allocator)`, passing the same allocator that
 //! was given to the read.
 //!
-//! Format implementations must uphold this (e.g. by parsing ziggy with
-//! `.copy_strings = .always`). The "read results own their memory" tests
+//! Format implementations must uphold this (e.g. by deep-copying parsed
+//! values out of the source buffer). The "read results own their memory" tests
 //! below enforce the memory ownership rules.
 //!
 //! ## Examples
@@ -102,7 +102,7 @@ pub const ReadOptions = format_m.ReadOptions;
 pub const WriteOptions = format_m.WriteOptions;
 
 /// Errors raised by the serialization library itself.  Functions may also
-/// return allocation, I/O and format-specific decoding errors (from ziggy,
+/// return allocation, I/O and format-specific decoding errors (from TLA,
 /// FlatBuffers, std.json and ZIP parsing).
 pub const Error = (
     format_m.FormatError
@@ -137,8 +137,8 @@ pub const FormatDescriptor = struct {
 const descriptors = struct {
     pub const tla: FormatDescriptor = .{
         .description = (
-            "Timeline ASCII format (ziggy-based, "
-            ++ "human-readable)"
+            "Timeline ASCII format (human-readable "
+            ++ "text)"
         ),
         .is_collection = false,
         .is_bundle = false,
@@ -1362,7 +1362,6 @@ fn clip_metadata_summary(
                         ),
                     .clip => |cl|
                         try summarize_clip(
-                            allocator,
                             w,
                             cl,
                             coll.metadata_map,
@@ -1413,7 +1412,7 @@ fn summarize_children(
         |child|
     {
         switch (child) {
-            .clip => |cl| try summarize_clip(allocator, w, cl, maybe_map),
+            .clip => |cl| try summarize_clip(w, cl, maybe_map),
             .track => |tr|
                 try summarize_children(
                     allocator,
@@ -1448,7 +1447,6 @@ fn summarize_children(
 }
 
 fn summarize_clip(
-    allocator: std.mem.Allocator,
     w: *std.Io.Writer,
     clip: serializable_types.SerializableClip,
     maybe_map: ?serializable_types.MetadataMap,
@@ -1458,17 +1456,12 @@ fn summarize_clip(
     const maybe_value = blk: {
         const hash = clip.metadata_hash orelse break :blk null;
         const map = maybe_map orelse break :blk null;
-        break :blk map.fields.get(hash);
+        break :blk map.get(hash);
     };
     if (maybe_value)
         |value|
     {
-        const json = try serializable_types.metadata_value_to_json(
-            allocator,
-            value,
-        );
-        defer json_metadata.deinit(allocator, json);
-        try std.json.Stringify.value(json, .{}, w);
+        try std.json.Stringify.value(value, .{}, w);
     }
     else
     {

@@ -160,7 +160,7 @@ fn metadata_kv_to_block(
     kv: MetadataMap,
 ) anyerror!tlb.MetadataBlock
 {
-    const count = kv.fields.count();
+    const count = kv.count();
     if (count == 0)
     {
         return try builder.writeTable(tlb.MetadataBlock, .{});
@@ -180,7 +180,7 @@ fn metadata_kv_to_block(
     var array_indices_list: std.ArrayList(u32) = .empty;
 
     var i: usize = 0;
-    for (kv.fields.keys(), kv.fields.values())
+    for (kv.keys(), kv.values())
         |key, value|
     {
         keys[i] = key;
@@ -218,7 +218,7 @@ fn metadata_kv_to_block(
                     .float_val = f,
                 };
             },
-            .bytes => |s| {
+            .string => |s| {
                 types[i] = @intFromEnum(tlb.MetadataType.String);
                 scalars[i] = .{
                     .bool_val = false,
@@ -228,27 +228,8 @@ fn metadata_kv_to_block(
                 try string_indices_list.append(allocator, @intCast(i));
                 try string_values_list.append(allocator, s);
             },
-            .@"enum" => |e| {
-                types[i] = @intFromEnum(tlb.MetadataType.String);
-                scalars[i] = .{
-                    .bool_val = false,
-                    .int_val = 0,
-                    .float_val = 0.0,
-                };
-                try string_indices_list.append(allocator, @intCast(i));
-                try string_values_list.append(allocator, e);
-            },
-            .@"union" => |u| {
-                types[i] = @intFromEnum(tlb.MetadataType.String);
-                scalars[i] = .{
-                    .bool_val = false,
-                    .int_val = 0,
-                    .float_val = 0.0,
-                };
-                try string_indices_list.append(allocator, @intCast(i));
-                try string_values_list.append(allocator, u.tag);
-            },
-            .kv => |nested_kv| {
+            .number_string => return error.InvalidMetadataValue,
+            .object => |nested_kv| {
                 types[i] = @intFromEnum(tlb.MetadataType.KV);
                 scalars[i] = .{
                     .bool_val = false,
@@ -274,7 +255,7 @@ fn metadata_kv_to_block(
                 const array_block = try metadata_array_to_block(
                     builder,
                     allocator,
-                    arr,
+                    arr.items,
                 );
                 try array_blocks_list.append(allocator, array_block);
             },
@@ -380,7 +361,7 @@ fn metadata_array_to_block(
                     .float_val = f,
                 };
             },
-            .bytes => |s| {
+            .string => |s| {
                 types[i] = @intFromEnum(tlb.MetadataType.String);
                 scalars[i] = .{
                     .bool_val = false,
@@ -390,27 +371,8 @@ fn metadata_array_to_block(
                 try string_indices_list.append(allocator, @intCast(i));
                 try string_values_list.append(allocator, s);
             },
-            .@"enum" => |e| {
-                types[i] = @intFromEnum(tlb.MetadataType.String);
-                scalars[i] = .{
-                    .bool_val = false,
-                    .int_val = 0,
-                    .float_val = 0.0,
-                };
-                try string_indices_list.append(allocator, @intCast(i));
-                try string_values_list.append(allocator, e);
-            },
-            .@"union" => |u| {
-                types[i] = @intFromEnum(tlb.MetadataType.String);
-                scalars[i] = .{
-                    .bool_val = false,
-                    .int_val = 0,
-                    .float_val = 0.0,
-                };
-                try string_indices_list.append(allocator, @intCast(i));
-                try string_values_list.append(allocator, u.tag);
-            },
-            .kv => |nested_kv| {
+            .number_string => return error.InvalidMetadataValue,
+            .object => |nested_kv| {
                 types[i] = @intFromEnum(tlb.MetadataType.KV);
                 scalars[i] = .{
                     .bool_val = false,
@@ -436,7 +398,7 @@ fn metadata_array_to_block(
                 const array_block = try metadata_array_to_block(
                     builder,
                     allocator,
-                    nested_arr,
+                    nested_arr.items,
                 );
                 try array_blocks_list.append(allocator, array_block);
             },
@@ -487,7 +449,7 @@ fn metadata_map_to_fb(
     metadata_map: MetadataMap,
 ) !?tlb.MetadataMap
 {
-    const hash_count = metadata_map.fields.count();
+    const hash_count = metadata_map.count();
     if (hash_count == 0)
     {
         return null;
@@ -495,11 +457,11 @@ fn metadata_map_to_fb(
 
     // First pass: count total entries across all hashes
     var total_entries: usize = 0;
-    for (metadata_map.fields.values())
+    for (metadata_map.values())
         |value|
     {
         switch (value) {
-            .kv => |kv| total_entries += kv.fields.count(),
+            .object => |kv| total_entries += kv.count(),
             else => {},
         }
     }
@@ -525,17 +487,17 @@ fn metadata_map_to_fb(
     var hash_idx: usize = 0;
     var flat_idx: usize = 0;
 
-    for (metadata_map.fields.keys(), metadata_map.fields.values())
+    for (metadata_map.keys(), metadata_map.values())
         |hash, value|
     {
         hashes[hash_idx] = hash;
         block_offsets[hash_idx] = @intCast(flat_idx);
 
         const entry_count: usize = switch (value) {
-            .kv => |kv| blk: {
-                const count = kv.fields.count();
+            .object => |kv| blk: {
+                const count = kv.count();
 
-                for (kv.fields.keys(), kv.fields.values())
+                for (kv.keys(), kv.values())
                     |key, val|
                 {
                     all_keys[flat_idx] = key;
@@ -581,7 +543,7 @@ fn metadata_map_to_fb(
                                 .float_val = f,
                             };
                         },
-                        .bytes => |s| {
+                        .string => |s| {
                             all_types[flat_idx] = @intFromEnum(
                                 tlb.MetadataType.String,
                             );
@@ -600,45 +562,8 @@ fn metadata_map_to_fb(
                             );
                             try string_values_list.append(allocator, s);
                         },
-                        .@"enum" => |e| {
-                            all_types[flat_idx] = @intFromEnum(
-                                tlb.MetadataType.String,
-                            );
-                            all_scalars[flat_idx] = .{
-                                .bool_val = false,
-                                .int_val = 0,
-                                .float_val = 0.0,
-                            };
-                            try string_key_indices_list.append(
-                                allocator,
-                                @intCast(flat_idx),
-                            );
-                            try string_value_indices_list.append(
-                                allocator,
-                                @intCast(string_values_list.items.len),
-                            );
-                            try string_values_list.append(allocator, e);
-                        },
-                        .@"union" => |u| {
-                            all_types[flat_idx] = @intFromEnum(
-                                tlb.MetadataType.String,
-                            );
-                            all_scalars[flat_idx] = .{
-                                .bool_val = false,
-                                .int_val = 0,
-                                .float_val = 0.0,
-                            };
-                            try string_key_indices_list.append(
-                                allocator,
-                                @intCast(flat_idx),
-                            );
-                            try string_value_indices_list.append(
-                                allocator,
-                                @intCast(string_values_list.items.len),
-                            );
-                            try string_values_list.append(allocator, u.tag);
-                        },
-                        .kv => |nested_kv| {
+                        .number_string => return error.InvalidMetadataValue,
+                        .object => |nested_kv| {
                             all_types[flat_idx] = @intFromEnum(
                                 tlb.MetadataType.KV,
                             );
@@ -687,7 +612,7 @@ fn metadata_map_to_fb(
                             const array_block = try metadata_array_to_block(
                                 builder,
                                 allocator,
-                                arr,
+                                arr.items,
                             );
                             try nested_blocks_list.append(
                                 allocator,
@@ -1407,20 +1332,20 @@ fn serializable_discrete_partitions_to_fb(
 /// Error type for metadata block conversion
 const MetadataBlockConvertError = error{OutOfMemory};
 
-/// Convert a MetadataBlock representing an array back to MetadataValue slice
+/// Convert a MetadataBlock representing an array back to a metadata array
 fn fb_block_to_metadata_array(
     allocator: Allocator,
     block: tlb.MetadataBlock,
-) MetadataBlockConvertError![]MetadataValue
+) MetadataBlockConvertError!std.json.Array
 {
-    const keys_vec = block.keys() orelse return &.{};
-    const types_vec = block.types() orelse return &.{};
-    const scalars_vec = block.scalars() orelse return &.{};
+    const keys_vec = block.keys() orelse return .init(allocator);
+    const types_vec = block.types() orelse return .init(allocator);
+    const scalars_vec = block.scalars() orelse return .init(allocator);
 
     const count = keys_vec.len();
     if (count == 0)
     {
-        return &.{};
+        return .init(allocator);
     }
 
     var result = try allocator.alloc(MetadataValue, count);
@@ -1482,7 +1407,7 @@ fn fb_block_to_metadata_array(
                         if (str_list_idx < sv.len())
                         {
                             break :blk .{
-                                .bytes = try allocator.dupe(
+                                .string = try allocator.dupe(
                                     u8,
                                     sv.get(str_list_idx),
                                 ),
@@ -1490,7 +1415,7 @@ fn fb_block_to_metadata_array(
                         }
                     }
                 }
-                break :blk .{ .bytes = "" };
+                break :blk .{ .string = "" };
             },
             .KV => blk: {
                 if (nested_lookup.get(@intCast(i)))
@@ -1502,7 +1427,7 @@ fn fb_block_to_metadata_array(
                         if (blk_list_idx < nb.len())
                         {
                             break :blk .{
-                                .kv = try fb_block_to_metadata_kv(
+                                .object = try fb_block_to_metadata_kv(
                                     allocator,
                                     nb.get(blk_list_idx),
                                 ),
@@ -1510,7 +1435,7 @@ fn fb_block_to_metadata_array(
                         }
                     }
                 }
-                break :blk .{ .kv = .{ .container_kind = .dict } };
+                break :blk .{ .object = .empty };
             },
             .Array => blk: {
                 if (array_lookup.get(@intCast(i)))
@@ -1530,12 +1455,12 @@ fn fb_block_to_metadata_array(
                         }
                     }
                 }
-                break :blk .{ .array = &.{} };
+                break :blk .{ .array = .init(allocator) };
             },
         };
     }
 
-    return result;
+    return .fromOwnedSlice(allocator, result);
 }
 
 /// Convert a columnar MetadataBlock back to a MetadataMap
@@ -1544,23 +1469,21 @@ fn fb_block_to_metadata_kv(
     block: tlb.MetadataBlock,
 ) MetadataBlockConvertError!MetadataMap
 {
-    const keys_vec = block.keys() orelse return .{ .container_kind = .dict };
+    const keys_vec = block.keys() orelse return .empty;
     const types_vec = (
         block.types()
-        orelse return .{ .container_kind = .dict }
+        orelse return .empty
     );
-    const scalars_vec = block.scalars() orelse return .{
-        .container_kind = .dict,
-    };
+    const scalars_vec = block.scalars() orelse return .empty;
 
     const count = keys_vec.len();
     if (count == 0)
     {
-        return .{ .container_kind = .dict };
+        return .empty;
     }
 
-    var map: MetadataMap = .{ .container_kind = .dict };
-    try map.fields.ensureTotalCapacity(allocator, count);
+    var map: MetadataMap = .empty;
+    try map.ensureTotalCapacity(allocator, count);
 
     // Build lookup tables for strings, nested blocks, and arrays
     var string_lookup = std.AutoHashMap(u32, u32).init(allocator);
@@ -1620,7 +1543,7 @@ fn fb_block_to_metadata_kv(
                         if (str_list_idx < sv.len())
                         {
                             break :blk .{
-                                .bytes = try allocator.dupe(
+                                .string = try allocator.dupe(
                                     u8,
                                     sv.get(str_list_idx),
                                 ),
@@ -1628,7 +1551,7 @@ fn fb_block_to_metadata_kv(
                         }
                     }
                 }
-                break :blk .{ .bytes = "" };
+                break :blk .{ .string = "" };
             },
             .KV => blk: {
                 if (nested_lookup.get(@intCast(i)))
@@ -1640,7 +1563,7 @@ fn fb_block_to_metadata_kv(
                         if (blk_list_idx < nb.len())
                         {
                             break :blk .{
-                                .kv = try fb_block_to_metadata_kv(
+                                .object = try fb_block_to_metadata_kv(
                                     allocator,
                                     nb.get(blk_list_idx),
                                 ),
@@ -1648,7 +1571,7 @@ fn fb_block_to_metadata_kv(
                         }
                     }
                 }
-                break :blk .{ .kv = .{ .container_kind = .dict } };
+                break :blk .{ .object = .empty };
             },
             .Array => blk: {
                 if (array_lookup.get(@intCast(i)))
@@ -1668,11 +1591,11 @@ fn fb_block_to_metadata_kv(
                         }
                     }
                 }
-                break :blk .{ .array = &.{} };
+                break :blk .{ .array = .init(allocator) };
             },
         };
 
-        map.fields.putAssumeCapacity(key, value);
+        map.putAssumeCapacity(key, value);
     }
 
     return map;
@@ -1684,29 +1607,17 @@ fn fb_to_metadata_map_single_table(
     fb_map: tlb.MetadataMap,
 ) !MetadataMap
 {
-    const hashes_vec = fb_map.hashes() orelse return .{
-        .container_kind = .dict,
-    };
-    const offsets_vec = fb_map.block_offsets() orelse return .{
-        .container_kind = .dict,
-    };
-    const lengths_vec = fb_map.block_lengths() orelse return .{
-        .container_kind = .dict,
-    };
-    const all_keys_vec = fb_map.all_keys() orelse return .{
-        .container_kind = .dict,
-    };
-    const all_types_vec = fb_map.all_types() orelse return .{
-        .container_kind = .dict,
-    };
-    const all_scalars_vec = fb_map.all_scalars() orelse return .{
-        .container_kind = .dict,
-    };
+    const hashes_vec = fb_map.hashes() orelse return .empty;
+    const offsets_vec = fb_map.block_offsets() orelse return .empty;
+    const lengths_vec = fb_map.block_lengths() orelse return .empty;
+    const all_keys_vec = fb_map.all_keys() orelse return .empty;
+    const all_types_vec = fb_map.all_types() orelse return .empty;
+    const all_scalars_vec = fb_map.all_scalars() orelse return .empty;
 
     const hash_count = hashes_vec.len();
     if (hash_count == 0)
     {
-        return .{ .container_kind = .dict };
+        return .empty;
     }
 
     // Get optional string and nested vectors
@@ -1755,8 +1666,8 @@ fn fb_to_metadata_map_single_table(
         }
     }
 
-    var map: MetadataMap = .{ .container_kind = .dict };
-    try map.fields.ensureTotalCapacity(allocator, hash_count);
+    var map: MetadataMap = .empty;
+    try map.ensureTotalCapacity(allocator, hash_count);
 
     for (0..hash_count)
         |hash_idx|
@@ -1766,8 +1677,8 @@ fn fb_to_metadata_map_single_table(
         const length = lengths_vec.get(hash_idx);
 
         // Build the KV map for this hash
-        var kv: MetadataMap = .{ .container_kind = .dict };
-        try kv.fields.ensureTotalCapacity(allocator, length);
+        var kv: MetadataMap = .empty;
+        try kv.ensureTotalCapacity(allocator, length);
 
         for (0..length)
             |i|
@@ -1794,7 +1705,7 @@ fn fb_to_metadata_map_single_table(
                             if (str_idx < sv.len())
                             {
                                 break :blk .{
-                                    .bytes = try allocator.dupe(
+                                    .string = try allocator.dupe(
                                         u8,
                                         sv.get(str_idx),
                                     ),
@@ -1802,7 +1713,7 @@ fn fb_to_metadata_map_single_table(
                             }
                         }
                     }
-                    break :blk .{ .bytes = "" };
+                    break :blk .{ .string = "" };
                 },
                 .KV => blk: {
                     if (nested_lookup.get(flat_idx))
@@ -1814,7 +1725,7 @@ fn fb_to_metadata_map_single_table(
                             if (blk_idx < nb.len())
                             {
                                 break :blk .{
-                                    .kv = try fb_block_to_metadata_kv(
+                                    .object = try fb_block_to_metadata_kv(
                                         allocator,
                                         nb.get(blk_idx),
                                     ),
@@ -1822,7 +1733,7 @@ fn fb_to_metadata_map_single_table(
                             }
                         }
                     }
-                    break :blk .{ .kv = .{ .container_kind = .dict } };
+                    break :blk .{ .object = .empty };
                 },
                 .Array => blk: {
                     // Arrays are stored as MetadataBlock in nested_blocks
@@ -1843,14 +1754,14 @@ fn fb_to_metadata_map_single_table(
                             }
                         }
                     }
-                    break :blk .{ .array = &.{} };
+                    break :blk .{ .array = .init(allocator) };
                 },
             };
 
-            kv.fields.putAssumeCapacity(key, value);
+            kv.putAssumeCapacity(key, value);
         }
 
-        map.fields.putAssumeCapacity(hash, .{ .kv = kv });
+        map.putAssumeCapacity(hash, .{ .object = kv });
     }
 
     return map;
@@ -2473,7 +2384,7 @@ pub fn serialize_from_serializable_timeline(
     // Check if we have non-empty metadata
     const has_metadata = if (ser_timeline.metadata_map)
         |mm|
-        mm.fields.count() > 0
+        mm.count() > 0
     else
         false;
 
@@ -2603,7 +2514,7 @@ pub fn serialize_from_serializable_timeline(
 // ----------------------------------------------------------------------------
 
 /// Deserialize FlatBuffers data directly to SerializableTimeline, preserving
-/// metadata. This is useful when you need to output to ziggy format while
+/// metadata. This is useful when you need to output to TLA while
 /// preserving metadata.
 ///
 /// When content_filter == .all_except_metadata, the metadata_map is not
@@ -3733,12 +3644,12 @@ test "tlb: metadata_offset written correctly when metadata present"
 
     // Create a simple metadata map
     var metadata: MetadataMap = .empty;
-    defer metadata.fields.deinit(allocator);
+    defer metadata.deinit(allocator);
     var inner: MetadataMap = .empty;
-    defer inner.fields.deinit(allocator);
-    try inner.fields.put(allocator, "test_key", .{ .bytes = "test_value" });
-    try inner.fields.put(allocator, "number", .{ .integer = 42 });
-    try metadata.fields.put(allocator, "test_hash", .{ .kv = inner });
+    defer inner.deinit(allocator);
+    try inner.put(allocator, "test_key", .{ .string = "test_value" });
+    try inner.put(allocator, "number", .{ .integer = 42 });
+    try metadata.put(allocator, "test_hash", .{ .object = inner });
 
     // Create timeline with metadata
     const timeline = SerializableTimeline{
@@ -3795,14 +3706,14 @@ test "tlb: round-trip with metadata preserved"
 
     // Create metadata map with various types
     var metadata: MetadataMap = .empty;
-    defer metadata.fields.deinit(allocator);
+    defer metadata.deinit(allocator);
     var inner: MetadataMap = .empty;
-    defer inner.fields.deinit(allocator);
-    try inner.fields.put(allocator, "string_val", .{ .bytes = "test string" });
-    try inner.fields.put(allocator, "int_val", .{ .integer = 42 });
-    try inner.fields.put(allocator, "float_val", .{ .float = 3.14159 });
-    try inner.fields.put(allocator, "bool_val", .{ .bool = true });
-    try metadata.fields.put(allocator, "test_hash", .{ .kv = inner });
+    defer inner.deinit(allocator);
+    try inner.put(allocator, "string_val", .{ .string = "test string" });
+    try inner.put(allocator, "int_val", .{ .integer = 42 });
+    try inner.put(allocator, "float_val", .{ .float = 3.14159 });
+    try inner.put(allocator, "bool_val", .{ .bool = true });
+    try metadata.put(allocator, "test_hash", .{ .object = inner });
 
     // Create timeline with metadata
     const timeline = SerializableTimeline{
@@ -3832,23 +3743,23 @@ test "tlb: round-trip with metadata preserved"
     // Verify metadata preserved
     try std.testing.expect(deserialized.metadata_map != null);
     const result_meta = deserialized.metadata_map.?;
-    const result_hash = result_meta.fields.get("test_hash").?;
-    try std.testing.expect(result_hash == .kv);
-    const result_kv = result_hash.kv;
+    const result_hash = result_meta.get("test_hash").?;
+    try std.testing.expect(result_hash == .object);
+    const result_kv = result_hash.object;
     try std.testing.expectEqualStrings(
         "test string",
-        result_kv.fields.get("string_val").?.bytes,
+        result_kv.get("string_val").?.string,
     );
     try std.testing.expectEqual(
         @as(i64, 42),
-        result_kv.fields.get("int_val").?.integer,
+        result_kv.get("int_val").?.integer,
     );
     try std.testing.expectApproxEqAbs(
         @as(f64, 3.14159),
-        result_kv.fields.get("float_val").?.float,
+        result_kv.get("float_val").?.float,
         0.00001,
     );
-    try std.testing.expectEqual(true, result_kv.fields.get("bool_val").?.bool);
+    try std.testing.expectEqual(true, result_kv.get("bool_val").?.bool);
 }
 
 test "tlb: round-trip without metadata (skip on read)"
@@ -3857,11 +3768,11 @@ test "tlb: round-trip without metadata (skip on read)"
 
     // Create metadata map
     var metadata: MetadataMap = .empty;
-    defer metadata.fields.deinit(allocator);
+    defer metadata.deinit(allocator);
     var inner: MetadataMap = .empty;
-    defer inner.fields.deinit(allocator);
-    try inner.fields.put(allocator, "key", .{ .bytes = "value" });
-    try metadata.fields.put(allocator, "test_hash", .{ .kv = inner });
+    defer inner.deinit(allocator);
+    try inner.put(allocator, "key", .{ .string = "value" });
+    try metadata.put(allocator, "test_hash", .{ .object = inner });
 
     // Create timeline with metadata
     const timeline = SerializableTimeline{
@@ -3929,18 +3840,18 @@ test "tlb: large metadata handling"
 
     // Create metadata map with many entries
     var metadata: MetadataMap = .empty;
-    defer metadata.fields.deinit(allocator);
+    defer metadata.deinit(allocator);
     var inner: MetadataMap = .empty;
     // Note: We need to free the dynamically allocated keys as well as the
     // hashmap
     defer {
-        var iter = inner.fields.iterator();
+        var iter = inner.iterator();
         while (iter.next())
             |entry|
         {
             allocator.free(entry.key_ptr.*);
         }
-        inner.fields.deinit(allocator);
+        inner.deinit(allocator);
     }
 
     // Add 100 entries
@@ -3952,9 +3863,9 @@ test "tlb: large metadata handling"
         const key_slice = std.fmt.bufPrint(&key_buf, "key_{d}", .{i})
         catch unreachable;
         const key = try allocator.dupe(u8, key_slice);
-        try inner.fields.put(allocator, key, .{ .integer = @intCast(i) });
+        try inner.put(allocator, key, .{ .integer = @intCast(i) });
     }
-    try metadata.fields.put(allocator, "large_hash", .{ .kv = inner });
+    try metadata.put(allocator, "large_hash", .{ .object = inner });
 
     const timeline = SerializableTimeline{
         .name = "Large Metadata",
@@ -3977,10 +3888,10 @@ test "tlb: large metadata handling"
     defer result.deinit(allocator);
 
     try std.testing.expect(result.metadata_map != null);
-    const result_hash = result.metadata_map.?.fields.get("large_hash").?;
+    const result_hash = result.metadata_map.?.get("large_hash").?;
     try std.testing.expectEqual(
         @as(usize, 100),
-        result_hash.kv.fields.count(),
+        result_hash.object.count(),
     );
 }
 
@@ -3990,29 +3901,31 @@ test "tlb: complex nested metadata round-trip"
 
     // Create metadata with nested structures
     var metadata: MetadataMap = .empty;
-    defer metadata.fields.deinit(allocator);
+    defer metadata.deinit(allocator);
     var inner: MetadataMap = .empty;
-    defer inner.fields.deinit(allocator);
+    defer inner.deinit(allocator);
 
     // Add nested KV
     var nested_kv: MetadataMap = .empty;
-    defer nested_kv.fields.deinit(allocator);
-    try nested_kv.fields.put(
+    defer nested_kv.deinit(allocator);
+    try nested_kv.put(
         allocator,
         "inner_key",
-        .{ .bytes = "inner_value" },
+        .{ .string = "inner_value" },
     );
-    try inner.fields.put(allocator, "nested_val", .{ .kv = nested_kv });
+    try inner.put(allocator, "nested_val", .{ .object = nested_kv });
 
     // Add array
-    const array_items = try allocator.alloc(MetadataValue, 3);
-    defer allocator.free(array_items);
-    array_items[0] = .{ .integer = 1 };
-    array_items[1] = .{ .integer = 2 };
-    array_items[2] = .{ .integer = 3 };
-    try inner.fields.put(allocator, "array_val", .{ .array = array_items });
+    var array_items: std.json.Array = .init(allocator);
+    defer array_items.deinit();
+    try array_items.appendSlice(&.{
+        .{ .integer = 1 },
+        .{ .integer = 2 },
+        .{ .integer = 3 },
+    });
+    try inner.put(allocator, "array_val", .{ .array = array_items });
 
-    try metadata.fields.put(allocator, "complex_hash", .{ .kv = inner });
+    try metadata.put(allocator, "complex_hash", .{ .object = inner });
 
     const timeline = SerializableTimeline{
         .name = "Complex Metadata",
@@ -4035,21 +3948,21 @@ test "tlb: complex nested metadata round-trip"
 
     // Verify nested structure
     const rm = result.metadata_map.?;
-    const result_hash = rm.fields.get("complex_hash").?.kv;
+    const result_hash = rm.get("complex_hash").?.object;
 
     // Check nested KV
-    const nested = result_hash.fields.get("nested_val").?.kv;
+    const nested = result_hash.get("nested_val").?.object;
     try std.testing.expectEqualStrings(
         "inner_value",
-        nested.fields.get("inner_key").?.bytes,
+        nested.get("inner_key").?.string,
     );
 
     // Check array
-    const arr = result_hash.fields.get("array_val").?.array;
-    try std.testing.expectEqual(@as(usize, 3), arr.len);
-    try std.testing.expectEqual(@as(i64, 1), arr[0].integer);
-    try std.testing.expectEqual(@as(i64, 2), arr[1].integer);
-    try std.testing.expectEqual(@as(i64, 3), arr[2].integer);
+    const arr = result_hash.get("array_val").?.array;
+    try std.testing.expectEqual(@as(usize, 3), arr.items.len);
+    try std.testing.expectEqual(@as(i64, 1), arr.items[0].integer);
+    try std.testing.expectEqual(@as(i64, 2), arr.items[1].integer);
+    try std.testing.expectEqual(@as(i64, 3), arr.items[2].integer);
 }
 
 test "tlb: metadata offset points to correct boundary"
@@ -4058,11 +3971,11 @@ test "tlb: metadata offset points to correct boundary"
 
     // Create timeline with metadata
     var metadata: MetadataMap = .empty;
-    defer metadata.fields.deinit(allocator);
+    defer metadata.deinit(allocator);
     var inner: MetadataMap = .empty;
-    defer inner.fields.deinit(allocator);
-    try inner.fields.put(allocator, "key", .{ .bytes = "value" });
-    try metadata.fields.put(allocator, "hash", .{ .kv = inner });
+    defer inner.deinit(allocator);
+    try inner.put(allocator, "key", .{ .string = "value" });
+    try metadata.put(allocator, "hash", .{ .object = inner });
 
     const timeline = SerializableTimeline{
         .name = "Test",
@@ -4365,7 +4278,7 @@ test "ascii: parse just_clip.tla and deinit (leak test)"
         return;
     };
 
-    // Use arena because ziggy.deserializeLeaky returns data referencing the
+    // Use arena because the TLA parser returns data referencing the
     // source buffer
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

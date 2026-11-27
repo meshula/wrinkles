@@ -6,11 +6,17 @@
 //! object was built with, and is freed by the object's `deinit`.  Use `clone`
 //! to take a copy of metadata owned by someone else (e.g. a JSON parse
 //! arena).
+//!
+//! Metadata values are objects, arrays, strings, integers, floats, bools and
+//! null.  `clone` converts `.number_string` (which `std.json` produces for
+//! integers that do not fit in an i64) to a float, so owned metadata never
+//! contains one, and the writers reject it.
 
 const std = @import("std");
 
 /// Deep-copy `value` so every string, array and object is owned by
-/// `allocator`.
+/// `allocator`.  A `.number_string` becomes a `.float` (or a `.string` if
+/// it is not a number).
 pub fn clone(
     allocator: std.mem.Allocator,
     value: std.json.Value,
@@ -18,7 +24,13 @@ pub fn clone(
 {
     return switch (value) {
         .null, .bool, .integer, .float => value,
-        .number_string => |s| .{ .number_string = try allocator.dupe(u8, s) },
+        .number_string => |s| (
+            if (std.fmt.parseFloat(f64, s))
+                |float|
+                .{ .float = float }
+            else |_|
+                .{ .string = try allocator.dupe(u8, s) }
+        ),
         .string => |s| .{ .string = try allocator.dupe(u8, s) },
         .array => |arr| arr_blk: {
             var result = try std.json.Array.initCapacity(

@@ -1451,7 +1451,7 @@ fn wrap_in_timeline(
         .children = timeline_children,
         .presentation_space_discrete_partitions = .{},
         .metadata_map = (
-            if (meta_map.fields.count() > 0) meta_map.*
+            if (meta_map.count() > 0) meta_map.*
             else null
         ),
     };
@@ -1543,7 +1543,7 @@ fn otio_json_to_serializable_timeline(
                 .name = try allocator.dupe(u8, track_ptr.name),
                 .children = timeline_children,
                 .presentation_space_discrete_partitions = .{},
-                .metadata_map = if (metadata_map.fields.count() > 0) (
+                .metadata_map = if (metadata_map.count() > 0) (
                     metadata_map
                 )
                 else null,
@@ -1562,7 +1562,7 @@ fn otio_json_to_serializable_timeline(
                 .name = try allocator.dupe(u8, stack_ptr.name),
                 .children = ser_stack.children,
                 .presentation_space_discrete_partitions = .{},
-                .metadata_map = if (metadata_map.fields.count() > 0) (
+                .metadata_map = if (metadata_map.count() > 0) (
                     metadata_map
                 )
                 else null,

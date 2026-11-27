@@ -34,7 +34,7 @@ pub const FormatError = error{
 /// Supported file formats for read/write operations. Format is auto-detected
 /// from file extension, or can be specified explicitly.
 pub const FileFormat = enum {
-    /// Timeline ASCII format (ziggy-based, human-readable)
+    /// Timeline ASCII format (human-readable text)
     tla,
     /// Timeline Binary format (FlatBuffers, high performance)
     tlb,
