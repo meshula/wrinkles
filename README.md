@@ -248,7 +248,7 @@ didn't impact the deisgn or problems we were specifically solving.
     * [x] description of bounds in either Continuous or Discrete space
 * [ ] OTIO 2.0 file format
     * [ ] Serialization schema
-    * [ ] .serializable() methods on `schema` structs
+    * [x] serialize the `schema` structs directly (no intermediate types)
     * [ ] Schema updating
     * [ ] v1 -> v2 translator python script
     * [x] don't need a rational time based format anymore

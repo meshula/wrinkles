@@ -10,9 +10,9 @@
 //! - content.tlca or content.tlcb: Collection data
 //! - media/: Directory containing media files (optional)
 //!
-//! Bundles are containers, not codecs: `read_root_from_file` and
-//! `write_root_to_file` handle the ZIP archive and media, and encode or
-//! decode the content entry through `adapter.read_root` / `write_root`.
+//! Bundles are containers, not codecs: `read_from_file` and `write_to_file`
+//! handle the ZIP archive and media, and encode or decode the content entry
+//! through `adapter.read_handle` / `write_handle`.
 //! When writing, relative media URIs are resolved against
 //! `BundleOptions.media_base_dir`; the caller's data is not modified.
 
@@ -21,7 +21,6 @@ const test_output = @import("test_output");
 const zip = std.zip;
 
 const utils = @import("bundle_utils.zig");
-const serializable = @import("serializable.zig");
 const schema = @import("../schema.zig");
 const format_m = @import("format.zig");
 const adapter = @import("adapter.zig");
@@ -68,27 +67,6 @@ const ZipEntry = struct {
 // ----------------------------------------------------------------------------
 // Public API
 // ----------------------------------------------------------------------------
-
-/// Read a .tlz or .tlcz bundle as a serializable root (see
-/// `read_from_file`).
-pub fn read_root_from_file(
-    allocator: std.mem.Allocator,
-    io: std.Io,
-    filepath: []const u8,
-    bundle_format: format_m.FileFormat,
-    options: format_m.ReadOptions,
-) !adapter.SerializableRoot
-{
-    var handle = try read_from_file(
-        allocator,
-        io,
-        filepath,
-        bundle_format,
-        options,
-    );
-    defer handle.deinit(allocator);
-    return try adapter.SerializableRoot.from_schema_handle(allocator, handle);
-}
 
 /// Read a .tlz or .tlcz bundle.  The content entry is decoded with
 /// `adapter.read_handle`, so the result owns its memory, honors `options`,
@@ -256,22 +234,6 @@ pub fn read_from_file(
         maybe_content_format.?,
         options,
     );
-}
-
-/// Write a serializable root as a .tlz or .tlcz bundle (see
-/// `write_to_file`).
-pub fn write_root_to_file(
-    allocator: std.mem.Allocator,
-    io: std.Io,
-    root: adapter.SerializableRoot,
-    filepath: []const u8,
-    bundle_format: format_m.FileFormat,
-    options: format_m.WriteOptions,
-) !void
-{
-    var handle = try root.to_schema_handle(allocator);
-    defer handle.deinit(allocator);
-    try write_to_file(allocator, io, handle, filepath, bundle_format, options);
 }
 
 /// Write a .tlz or .tlcz bundle.  The content entry is encoded with
@@ -909,13 +871,8 @@ test "tlz_bundle: write and verify ZIP structure"
     const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    // Create a minimal SerializableTimeline
-    const timeline = serializable.SerializableTimeline{
-        .name = "Test Timeline",
-        .children = &.{},
-        .presentation_space_discrete_partitions = .{},
-        .metadata_map = null,
-    };
+    // A minimal timeline
+    var timeline: schema.Timeline = .{ .name = "Test Timeline" };
 
     // Write to temp file
     var tmp = std.testing.tmpDir(.{});
@@ -926,14 +883,7 @@ test "tlz_bundle: write and verify ZIP structure"
         &path_buf,
         "test_tlz_write.tlz",
     );
-    try write_root_to_file(
-        allocator,
-        io,
-        .{ .content = .{ .timeline = timeline } },
-        test_path,
-        .tlz,
-        .{},
-    );
+    try write_to_file(allocator, io, .init(&timeline), test_path, .tlz, .{});
 
     // Verify file exists and has valid ZIP structure
     const file = try std.Io.Dir.cwd().openFile(io, test_path, .{});
@@ -953,30 +903,26 @@ test "tlz_bundle: write and verify ZIP structure"
 
 /// The URI of the first clip with a URI data reference, if any.
 fn first_clip_uri(
-    children: []serializable.SerializableComposable,
+    handle: adapter.CompositionItemHandle,
 ) ?[]const u8
 {
+    const children: []const adapter.CompositionItemHandle = switch (handle) {
+        .clip => |clip| return switch (clip.media.data_reference) {
+            .uri => |uri| uri.target_uri,
+            else => null,
+        },
+        .track => |track| track.children,
+        .stack => |stack| stack.children,
+        .timeline => |timeline| timeline.tracks.children,
+        else => &.{},
+    };
     for (children)
         |child|
     {
-        switch (child) {
-            .clip => |cl|
-                if (cl.media.data_reference == .uri) {
-                    return cl.media.data_reference.uri.target_uri;
-                },
-            .track => |tr|
-                if (first_clip_uri(tr.children))
-                    |uri|
-                    {
-                        return uri;
-                    },
-            .stack => |st|
-                if (first_clip_uri(st.children))
-                    |uri|
-                    {
-                        return uri;
-                    },
-            else => {},
+        if (first_clip_uri(child))
+            |uri|
+        {
+            return uri;
         }
     }
     return null;
@@ -988,18 +934,17 @@ test "tlz_bundle: media bundling with app.png"
     const io = std.testing.io;
 
     // Load the test timeline that references app.png
-    var root = try adapter.read_root_from_file(
+    var root = try adapter.read_from_file(
         allocator,
         io,
         "test_files/simple_cut_with_media.tla",
-        .tla,
         .{},
     );
     defer root.deinit(allocator);
 
     const original_uri = try allocator.dupe(
         u8,
-        first_clip_uri(root.content.timeline.children).?,
+        first_clip_uri(root).?,
     );
     defer allocator.free(original_uri);
 
@@ -1011,7 +956,7 @@ test "tlz_bundle: media bundling with app.png"
         &path_buf,
         "test_media_bundle.tlz",
     );
-    try write_root_to_file(
+    try write_to_file(
         allocator,
         io,
         root,
@@ -1030,7 +975,7 @@ test "tlz_bundle: media bundling with app.png"
     // The caller's data is unchanged by bundling.
     try std.testing.expectEqualStrings(
         original_uri,
-        first_clip_uri(root.content.timeline.children).?,
+        first_clip_uri(root).?,
     );
 
     // Verify ZIP structure
@@ -1046,12 +991,10 @@ test "tlz_bundle: media bundling with app.png"
     try std.testing.expect(stat.size > 100);
 
     // Read the bundle back: the bundled URI points into media/.
-    var bundled = (
-        try read_root_from_file(allocator, io, test_path, .tlz, .{})
-    );
+    var bundled = try read_from_file(allocator, io, test_path, .tlz, .{});
     defer bundled.deinit(allocator);
 
-    const bundled_uri = first_clip_uri(bundled.content.timeline.children).?;
+    const bundled_uri = first_clip_uri(bundled).?;
     try std.testing.expect(
         std.mem.startsWith(u8, bundled_uri, utils.BUNDLE_DIR_NAME ++ "/"),
     );

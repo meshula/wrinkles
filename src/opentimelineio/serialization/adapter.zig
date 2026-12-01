@@ -3,12 +3,11 @@
 //! The public API is re-exported from root.zig; see there for an overview.
 //! This module implements it:
 //!
-//! * `read_root` / `write_root` read and write a `SerializableRoot` on a
-//!   stream, dispatching to the format's codec.
-//! * `read_root_from_file` / `write_root_to_file` add file handling and
-//!   bundles (.tlz/.tlcz), which are containers handled by bundle.zig.
-//! * `read_from_*` / `write_to_*` and the `serializable` namespace are thin
-//!   wrappers over those four.
+//! * `read_handle` / `write_handle` read and write a timeline or collection
+//!   (a schema handle) on a stream, dispatching to the format's codec.
+//! * `read_from_file` / `write_to_file` add file handling and bundles
+//!   (.tlz/.tlcz), which are containers handled by bundle.zig.
+//! * `read_from_reader` / `write_to_writer` are the stream forms.
 //!
 //! ## Supported File Formats
 //!
@@ -75,18 +74,12 @@
 //!     "output.dat",
 //!     .{ .format = .tla },
 //! );
-//!
-//! // Keep the serializable form (metadata hash maps etc.)
-//! var root = try serializable.read_from_file(allocator, io, "in.tlz", .{});
-//! defer root.deinit(allocator);
-//! try serializable.write_to_writer(allocator, root, writer, .tla, .{});
 //! ```
 
 const std = @import("std");
 
 const schema = @import("../schema.zig");
 const ascii = @import("ascii.zig");
-const serializable_types = @import("serializable.zig");
 const binary = @import("binary.zig");
 const bundle = @import("bundle.zig");
 const legacy_json = @import("legacy_json.zig");
@@ -216,14 +209,6 @@ pub fn descriptor(
         inline else => |fmt| @field(descriptors, @tagName(fmt)),
     };
 }
-
-// ============================================================================
-// Serializable root
-// ============================================================================
-
-/// A serialized document: schema version plus timeline or collection
-/// content (see serializable.zig).
-pub const SerializableRoot = serializable_types.SerializableRoot;
 
 // ============================================================================
 // Codec dispatch
@@ -387,34 +372,6 @@ comptime {
     }
 }
 
-/// Read a serializable root in `format` from `reader`.  The result owns all
-/// of its memory and is at the current schema version.
-pub fn read_root(
-    allocator: std.mem.Allocator,
-    reader: *std.Io.Reader,
-    format: FileFormat,
-    options: ReadOptions,
-) !SerializableRoot
-{
-    switch (format) {
-        inline else => |fmt| {
-            if (comptime descriptor(fmt).is_bundle)
-            {
-                return error.BundleRequiresFileAccess;
-            }
-            else
-            {
-                var handle = try read_handle(allocator, reader, fmt, options);
-                defer handle.deinit(allocator);
-                return try SerializableRoot.from_schema_handle(
-                    allocator,
-                    handle,
-                );
-            }
-        },
-    }
-}
-
 /// The schema version to write `root` as in `format`:
 /// `maybe_target_version`, or the current version.
 ///
@@ -458,7 +415,7 @@ fn write_version(
 }
 
 /// `write_version` for a runtime `format` (bundles and read-only formats
-/// are left to `write_root` to reject).
+/// are left to `write_handle` to reject).
 fn check_write_version(
     format: FileFormat,
     is_collection: bool,
@@ -555,135 +512,6 @@ pub fn write_handle(
             }
         },
     }
-}
-
-/// Write a serializable root to `writer` in `format`, at
-/// `options.target_version` if set.
-pub fn write_root(
-    allocator: std.mem.Allocator,
-    root: SerializableRoot,
-    writer: *std.Io.Writer,
-    format: FileFormat,
-    options: WriteOptions,
-) !void
-{
-    switch (format) {
-        inline else => |fmt| {
-            const desc = comptime descriptor(fmt);
-            if (comptime desc.is_bundle)
-            {
-                return error.BundleRequiresFileAccess;
-            }
-            else if (comptime !has_write(fmt))
-            {
-                return error.FormatIsReadOnly;
-            }
-            else
-            {
-                var handle = try root.to_schema_handle(allocator);
-                defer handle.deinit(allocator);
-                try write_handle(allocator, handle, writer, fmt, options);
-            }
-        },
-    }
-}
-
-/// Read a serializable root from the file at `file_path` in `format`.
-pub fn read_root_from_file(
-    allocator: std.mem.Allocator,
-    io: std.Io,
-    file_path: []const u8,
-    format: FileFormat,
-    options: ReadOptions,
-) !SerializableRoot
-{
-    if (descriptor(format).is_bundle)
-    {
-        return try bundle.read_root_from_file(
-            allocator,
-            io,
-            file_path,
-            format,
-            options,
-        );
-    }
-
-    const file = try std.Io.Dir.cwd().openFile(io, file_path, .{});
-    defer file.close(io);
-
-    var read_buffer: [16 * 1024]u8 = undefined;
-    var file_reader = file.reader(io, &read_buffer);
-
-    return try read_root(
-        allocator,
-        &file_reader.interface,
-        format,
-        options,
-    );
-}
-
-/// Write a serializable root to the file at `file_path` in `format`.
-/// Unsupported formats are rejected before the file is created.
-pub fn write_root_to_file(
-    allocator: std.mem.Allocator,
-    io: std.Io,
-    root: SerializableRoot,
-    file_path: []const u8,
-    format: FileFormat,
-    options: WriteOptions,
-) !void
-{
-    const desc = descriptor(format);
-
-    if (desc.is_read_only)
-    {
-        return error.FormatIsReadOnly;
-    }
-    if (
-        desc.is_collection
-        and root.content != .collection
-    )
-    {
-        return error.NotATimelineFormat;
-    }
-    if (
-        !desc.is_collection
-        and root.content != .timeline
-    )
-    {
-        return error.NotACollectionFormat;
-    }
-
-    if (desc.is_bundle)
-    {
-        try bundle.write_root_to_file(
-            allocator,
-            io,
-            root,
-            file_path,
-            format,
-            options,
-        );
-        return;
-    }
-
-    // Check the target version before creating the file, so a failure
-    // leaves nothing behind.
-    try check_write_version(
-        format,
-        root.content == .collection,
-        options.target_version,
-    );
-
-    const file = try std.Io.Dir.cwd().createFile(io, file_path, .{});
-    defer file.close(io);
-
-    var write_buffer: [16 * 1024]u8 = undefined;
-    var file_writer = file.writer(io, &write_buffer);
-    const writer = &file_writer.interface;
-
-    try write_root(allocator, root, writer, format, options);
-    try writer.flush();
 }
 
 // ============================================================================
@@ -801,84 +629,6 @@ pub fn write_to_writer(
 {
     try write_handle(allocator, handle, writer, format, options);
 }
-
-/// Serializable API: read and write the intermediate representation
-/// directly (preserves metadata hash maps, etc.).  Same shape as the
-/// schema-level API, with `SerializableRoot` in place of a schema handle.
-pub const serializable = struct {
-    pub const Root = SerializableRoot;
-    pub const Timeline = serializable_types.SerializableTimeline;
-    pub const Collection = serializable_types.SerializableCollection;
-    pub const CollectionItem = serializable_types.SerializableCollectionItem;
-    pub const Composable = serializable_types.SerializableComposable;
-    pub const Bounds = serializable_types.SerializableBounds;
-    pub const MetadataMap = serializable_types.MetadataMap;
-    pub const MetadataValue = serializable_types.MetadataValue;
-
-    /// Every serializable type and conversion helper.
-    pub const types = serializable_types;
-
-    /// Read a root from a file.  Format is detected from the extension, or
-    /// use `options.format` to override.
-    pub fn read_from_file(
-        allocator: std.mem.Allocator,
-        io: std.Io,
-        file_path: []const u8,
-        options: ReadOptions,
-    ) !SerializableRoot
-    {
-        return try read_root_from_file(
-            allocator,
-            io,
-            file_path,
-            options.format orelse try FileFormat.from_path(file_path),
-            options,
-        );
-    }
-
-    /// Write a root to a file.  Format is detected from the extension, or
-    /// use `options.format` to override.
-    pub fn write_to_file(
-        allocator: std.mem.Allocator,
-        io: std.Io,
-        root: SerializableRoot,
-        file_path: []const u8,
-        options: WriteOptions,
-    ) !void
-    {
-        try write_root_to_file(
-            allocator,
-            io,
-            root,
-            file_path,
-            options.format orelse try FileFormat.from_path(file_path),
-            options,
-        );
-    }
-
-    /// Read a root from a reader in `format`.
-    pub fn read_from_reader(
-        allocator: std.mem.Allocator,
-        reader: *std.Io.Reader,
-        format: FileFormat,
-        options: ReadOptions,
-    ) !SerializableRoot
-    {
-        return try read_root(allocator, reader, format, options);
-    }
-
-    /// Write a root to a writer in `format`.
-    pub fn write_to_writer(
-        allocator: std.mem.Allocator,
-        root: SerializableRoot,
-        writer: *std.Io.Writer,
-        format: FileFormat,
-        options: WriteOptions,
-    ) !void
-    {
-        try write_root(allocator, root, writer, format, options);
-    }
-};
 
 // ============================================================================
 // Tests
@@ -1121,97 +871,19 @@ test "adapter: read results own their memory (schema API)"
     }
 }
 
-test "adapter: read results own their memory (serializable API)"
-{
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-
-    inline for (
-        .{
-            "otio_sample_data/simple_cut.tla",
-            "otio_sample_data/simple_cut.tlb",
-            "otio_sample_data/simple_cut.otio",
-            TEST_COLLECTION_PATH,
-        },
-    ) |path|
-    {
-        var root = try serializable.read_from_file(
-            allocator,
-            io,
-            path,
-            .{},
-        );
-        root.deinit(allocator);
-    }
-}
-
-test "adapter: serializable.write_to_file every writable format"
-{
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
-    const io = std.testing.io;
-
-    var tmp = std.testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    const timeline_root = try serializable.read_from_file(
-        allocator,
-        io,
-        TEST_TIMELINE_PATH,
-        .{},
-    );
-    const collection_root = try serializable.read_from_file(
-        allocator,
-        io,
-        TEST_COLLECTION_PATH,
-        .{},
-    );
-
-    inline for (
-        .{
-            .{ timeline_root, "out.tla" },
-            .{ timeline_root, "out.tlb" },
-            .{ timeline_root, "out.tlz" },
-            .{ collection_root, "out.tlca" },
-            .{ collection_root, "out.tlcb" },
-            .{ collection_root, "out.tlcz" },
-        },
-    ) |case|
-    {
-        const root = case[0];
-        const file_name = case[1];
-        errdefer std.debug.print("failed for: {s}\n", .{file_name});
-
-        const path = try tmp_path(allocator, tmp, file_name);
-        try serializable.write_to_file(allocator, io, root, path, .{});
-
-        const result = try serializable.read_from_file(
-            allocator,
-            io,
-            path,
-            .{},
-        );
-        try std.testing.expectEqual(
-            std.meta.activeTag(root.content),
-            std.meta.activeTag(result.content),
-        );
-    }
-}
-
-/// Encode `root` as text (.tla or .tlca) for comparisons.
-fn root_as_text(
+/// Encode `handle` as text (.tla or .tlca) for comparisons.
+fn handle_as_text(
     allocator: std.mem.Allocator,
-    root: SerializableRoot,
+    handle: CompositionItemHandle,
 ) ![]u8
 {
     var out: std.Io.Writer.Allocating = .init(allocator);
     errdefer out.deinit();
-    try write_root(
+    try write_to_writer(
         allocator,
-        root,
+        handle,
         &out.writer,
-        if (root.content == .collection) .tlca else .tla,
+        if (handle == .collection) .tlca else .tla,
         .{},
     );
     return try out.toOwnedSlice();
@@ -1241,25 +913,24 @@ test "adapter: read results own their metadata strings"
 
         // Source bytes in `format`.
         var loaded = (
-            try serializable.read_from_file(allocator, io, path, .{})
+            try read_from_file(allocator, io, path, .{})
         );
         defer loaded.deinit(allocator);
+        const loaded_summary = try clip_metadata_summary(allocator, loaded);
+        defer allocator.free(loaded_summary);
         try std.testing.expect(
-            switch (loaded.content) {
-                .timeline => |t| t.metadata_map != null,
-                .collection => |c| c.metadata_map != null,
-            },
+            std.mem.indexOf(u8, loaded_summary, "=> {") != null,
         );
 
         var encoded: std.Io.Writer.Allocating = .init(allocator);
         defer encoded.deinit();
-        try write_root(allocator, loaded, &encoded.writer, format, .{});
+        try write_to_writer(allocator, loaded, &encoded.writer, format, .{});
 
         // Reference: read and re-encode while the source is still alive.
         var ref_reader: std.Io.Reader = .fixed(encoded.written());
-        var reference = try read_root(allocator, &ref_reader, format, .{});
+        var reference = try read_from_reader(allocator, &ref_reader, format, .{});
         defer reference.deinit(allocator);
-        const expected = try root_as_text(allocator, reference);
+        const expected = try handle_as_text(allocator, reference);
         defer allocator.free(expected);
 
         // Read from a private copy, then destroy the copy before encoding.
@@ -1271,14 +942,14 @@ test "adapter: read results own their metadata strings"
         };
 
         var reader: std.Io.Reader = .fixed(source);
-        var result = try read_root(allocator, &reader, format, .{});
+        var result = try read_from_reader(allocator, &reader, format, .{});
         defer result.deinit(allocator);
 
         @memset(source, 0xAA);
         allocator.free(source);
         source_freed = true;
 
-        const actual = try root_as_text(allocator, result);
+        const actual = try handle_as_text(allocator, result);
         defer allocator.free(actual);
 
         try std.testing.expectEqualStrings(expected, actual);
@@ -1311,14 +982,14 @@ test "adapter: bundles round-trip metadata and honor read options"
             .{ path, bundle_format, content_format },
         );
 
-        var original = try serializable.read_from_file(
+        var original = try read_from_file(
             allocator,
             io,
             path,
             .{},
         );
         defer original.deinit(allocator);
-        const expected = try root_as_text(allocator, original);
+        const expected = try handle_as_text(allocator, original);
         defer allocator.free(expected);
 
         const bundle_path = try tmp_path(
@@ -1328,7 +999,7 @@ test "adapter: bundles round-trip metadata and honor read options"
         );
         defer allocator.free(bundle_path);
 
-        try serializable.write_to_file(
+        try write_to_file(
             allocator,
             io,
             original,
@@ -1337,30 +1008,29 @@ test "adapter: bundles round-trip metadata and honor read options"
         );
 
         // Full read matches the original.
-        var result = try serializable.read_from_file(
+        var result = try read_from_file(
             allocator,
             io,
             bundle_path,
             .{},
         );
         defer result.deinit(allocator);
-        const actual = try root_as_text(allocator, result);
+        const actual = try handle_as_text(allocator, result);
         defer allocator.free(actual);
         try std.testing.expectEqualStrings(expected, actual);
 
         // Content filter applies inside bundles.
-        var no_md = try serializable.read_from_file(
+        var no_md = try read_from_file(
             allocator,
             io,
             bundle_path,
             .{ .content_filter = .all_except_metadata },
         );
         defer no_md.deinit(allocator);
+        const no_md_summary = try clip_metadata_summary(allocator, no_md);
+        defer allocator.free(no_md_summary);
         try std.testing.expect(
-            switch (no_md.content) {
-                .timeline => |t| t.metadata_map == null,
-                .collection => |c| c.metadata_map == null,
-            },
+            std.mem.indexOf(u8, no_md_summary, "=> {") == null,
         );
     }
 
@@ -1373,7 +1043,7 @@ test "adapter: bundles round-trip metadata and honor read options"
         const extract_path = try tmp_path(allocator, tmp, "extracted");
         defer allocator.free(extract_path);
 
-        var root = try serializable.read_from_file(
+        var root = try read_from_file(
             allocator,
             io,
             bundle_path,
@@ -1387,146 +1057,52 @@ test "adapter: bundles round-trip metadata and honor read options"
     }
 }
 
-/// Test helper: one "clip name => metadata JSON" line per clip in `root`, in
-/// document order, resolving each clip's `metadata_hash` in the map of the
-/// root (or nested timeline) it belongs to.  Independent of key strings.
+/// Test helper: one "clip name => metadata JSON" line per clip under
+/// `handle`, in document order.
 fn clip_metadata_summary(
     allocator: std.mem.Allocator,
-    root: SerializableRoot,
+    handle: CompositionItemHandle,
 ) ![]u8
 {
     var out: std.Io.Writer.Allocating = .init(allocator);
     errdefer out.deinit();
-    const w = &out.writer;
-
-    switch (root.content) {
-        .timeline => |tl|
-            try summarize_children(
-                allocator,
-                w,
-                tl.children,
-                tl.metadata_map,
-            ),
-        .collection => |coll|
-            for (coll.children)
-                |item|
-            {
-                switch (item) {
-                    .timeline => |tl|
-                        try summarize_children(
-                            allocator,
-                            w,
-                            tl.children,
-                            tl.metadata_map,
-                        ),
-                    .clip => |cl|
-                        try summarize_clip(
-                            w,
-                            cl,
-                            coll.metadata_map,
-                        ),
-                    .track => |tr|
-                        try summarize_children(
-                            allocator,
-                            w,
-                            tr.children,
-                            coll.metadata_map,
-                        ),
-                    .stack => |st|
-                        try summarize_children(
-                            allocator,
-                            w,
-                            st.children,
-                            coll.metadata_map,
-                        ),
-                    .warp => |wp|
-                        try summarize_children(
-                            allocator,
-                            w,
-                            wp.child[0..1],
-                            coll.metadata_map,
-                        ),
-                    .transition => |tx|
-                        try summarize_children(
-                            allocator,
-                            w,
-                            tx.container.children,
-                            coll.metadata_map,
-                        ),
-                    .gap => {},
-                }
-            },
-    }
+    try summarize(&out.writer, handle);
     return try out.toOwnedSlice();
 }
 
-fn summarize_children(
-    allocator: std.mem.Allocator,
+fn summarize(
     w: *std.Io.Writer,
-    children: []const serializable_types.SerializableComposable,
-    maybe_map: ?serializable_types.MetadataMap,
+    handle: CompositionItemHandle,
 ) !void
 {
+    const children: []const CompositionItemHandle = switch (handle) {
+        .clip => |clip| {
+            try w.print("{s} => ", .{clip.name});
+            if (clip.maybe_metadata_json)
+                |value|
+            {
+                try std.json.Stringify.value(value, .{}, w);
+            }
+            else
+            {
+                try w.writeAll("(none)");
+            }
+            try w.writeByte('\n');
+            return;
+        },
+        .gap => &.{},
+        .track => |track| track.children,
+        .stack => |stack| stack.children,
+        .warp => |warp| (&warp.child)[0..1],
+        .transition => |transition| transition.container.children,
+        .timeline => |timeline| timeline.tracks.children,
+        .collection => |collection| collection.children,
+    };
     for (children)
         |child|
     {
-        switch (child) {
-            .clip => |cl| try summarize_clip(w, cl, maybe_map),
-            .track => |tr|
-                try summarize_children(
-                    allocator,
-                    w,
-                    tr.children,
-                    maybe_map,
-                ),
-            .stack => |st|
-                try summarize_children(
-                    allocator,
-                    w,
-                    st.children,
-                    maybe_map,
-                ),
-            .warp => |wp|
-                try summarize_children(
-                    allocator,
-                    w,
-                    wp.child[0..1],
-                    maybe_map,
-                ),
-            .transition => |tx|
-                try summarize_children(
-                    allocator,
-                    w,
-                    tx.container.children,
-                    maybe_map,
-                ),
-            .gap => {},
-        }
+        try summarize(w, child);
     }
-}
-
-fn summarize_clip(
-    w: *std.Io.Writer,
-    clip: serializable_types.SerializableClip,
-    maybe_map: ?serializable_types.MetadataMap,
-) !void
-{
-    try w.print("{s} => ", .{clip.name});
-    const maybe_value = blk: {
-        const hash = clip.metadata_hash orelse break :blk null;
-        const map = maybe_map orelse break :blk null;
-        break :blk map.get(hash);
-    };
-    if (maybe_value)
-        |value|
-    {
-        try std.json.Stringify.value(value, .{}, w);
-    }
-    else
-    {
-        try w.writeAll("(none)");
-    }
-    try w.writeByte('\n');
 }
 
 test "adapter: schema handle round trip preserves metadata"
@@ -1546,12 +1122,12 @@ test "adapter: schema handle round trip preserves metadata"
         const exact = case[1];
         errdefer std.debug.print("failed for: {s}\n", .{path});
 
-        // Reference: the serializable form.
+        // Reference: the file as read.
         var direct = (
-            try serializable.read_from_file(allocator, io, path, .{})
+            try read_from_file(allocator, io, path, .{})
         );
         defer direct.deinit(allocator);
-        const format: FileFormat = if (direct.content == .collection) .tlca
+        const format: FileFormat = if (direct == .collection) .tlca
         else .tla;
 
         // Through schema handles and back.
@@ -1563,7 +1139,7 @@ test "adapter: schema handle round trip preserves metadata"
         try write_to_writer(allocator, handle, &out.writer, format, .{});
 
         var reader: std.Io.Reader = .fixed(out.written());
-        var result = try read_root(allocator, &reader, format, .{});
+        var result = try read_from_reader(allocator, &reader, format, .{});
         defer result.deinit(allocator);
 
         // Every clip keeps exactly its own metadata.
@@ -1597,52 +1173,13 @@ test "adapter: OTIO metadata is owned by the result"
     const io = std.testing.io;
     const path = "otio_sample_data/premiere_example.otio";
 
-    // Serializable API: metadata survives the importer's parse arena.
-    var root = try serializable.read_from_file(allocator, io, path, .{});
-    defer root.deinit(allocator);
-    const summary = try clip_metadata_summary(allocator, root);
-    defer allocator.free(summary);
-    try std.testing.expect(std.mem.indexOf(u8, summary, "=> {") != null);
-
-    // Schema API: clips own their metadata JSON and deinit frees it.
+    // Clips own their metadata JSON (it survives the importer's parse
+    // arena) and deinit frees it.
     var handle = try read_from_file(allocator, io, path, .{});
     defer handle.deinit(allocator);
-}
-
-test "adapter: SerializableRoot.clone is a deep copy"
-{
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-
-    inline for (
-        .{
-            TEST_TIMELINE_METADATA_PATH,
-            TEST_COLLECTION_METADATA_PATH,
-            "test_files/simple_cut_with_media.tla",
-        },
-    ) |path|
-    {
-        errdefer std.debug.print("failed for: {s}\n", .{path});
-
-        var original = try serializable.read_from_file(
-            allocator,
-            io,
-            path,
-            .{},
-        );
-        const expected = try root_as_text(allocator, original);
-        defer allocator.free(expected);
-
-        var copy = try original.clone(allocator);
-        defer copy.deinit(allocator);
-
-        // The copy must not depend on the original's memory.
-        original.deinit(allocator);
-
-        const actual = try root_as_text(allocator, copy);
-        defer allocator.free(actual);
-        try std.testing.expectEqualStrings(expected, actual);
-    }
+    const summary = try clip_metadata_summary(allocator, handle);
+    defer allocator.free(summary);
+    try std.testing.expect(std.mem.indexOf(u8, summary, "=> {") != null);
 }
 
 test "adapter: target_version"
@@ -1653,21 +1190,21 @@ test "adapter: target_version"
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
-    var root = try serializable.read_from_file(
+    var root = try read_from_file(
         allocator,
         io,
         TEST_TIMELINE_METADATA_PATH,
         .{},
     );
     defer root.deinit(allocator);
-    const before = try root_as_text(allocator, root);
+    const before = try handle_as_text(allocator, root);
     defer allocator.free(before);
 
     // The current version is the same as not asking for one.
     {
         var out: std.Io.Writer.Allocating = .init(allocator);
         defer out.deinit();
-        try write_root(
+        try write_to_writer(
             allocator,
             root,
             &out.writer,
@@ -1693,7 +1230,7 @@ test "adapter: target_version"
 
         try std.testing.expectError(
             case[1],
-            serializable.write_to_file(
+            write_to_file(
                 allocator,
                 io,
                 root,
@@ -1710,7 +1247,7 @@ test "adapter: target_version"
         defer out.deinit();
         try std.testing.expectError(
             case[1],
-            write_root(
+            write_to_writer(
                 allocator,
                 root,
                 &out.writer,
@@ -1720,7 +1257,7 @@ test "adapter: target_version"
         );
     }
 
-    const after = try root_as_text(allocator, root);
+    const after = try handle_as_text(allocator, root);
     defer allocator.free(after);
     try std.testing.expectEqualStrings(before, after);
 }
@@ -1780,7 +1317,7 @@ test "adapter: the schema version lives on the document root"
         var reader: std.Io.Reader = .fixed(source);
         try std.testing.expectError(
             error.UnknownField,
-            read_root(allocator, &reader, .tlca, .{}),
+            read_from_reader(allocator, &reader, .tlca, .{}),
         );
     }
 
@@ -1788,16 +1325,15 @@ test "adapter: the schema version lives on the document root"
     defer allocator.free(source);
 
     var reader: std.Io.Reader = .fixed(source);
-    var root = try read_root(allocator, &reader, .tlca, .{});
+    var root = try read_from_reader(allocator, &reader, .tlca, .{});
     defer root.deinit(allocator);
-    try std.testing.expectEqual(current, root.schema_version);
     try std.testing.expectEqualStrings(
         "Nested",
-        root.content.collection.children[0].timeline.name,
+        root.collection.children[0].timeline.name,
     );
 
     // Written back, only the root carries a version.
-    const text = try root_as_text(allocator, root);
+    const text = try handle_as_text(allocator, root);
     defer allocator.free(text);
     try std.testing.expectEqual(
         @as(usize, 1),
@@ -1808,12 +1344,11 @@ test "adapter: the schema version lives on the document root"
     // The same holds through TLCB.
     var tlcb: std.Io.Writer.Allocating = .init(allocator);
     defer tlcb.deinit();
-    try write_root(allocator, root, &tlcb.writer, .tlcb, .{});
+    try write_to_writer(allocator, root, &tlcb.writer, .tlcb, .{});
     var tlcb_reader: std.Io.Reader = .fixed(tlcb.written());
-    var from_tlcb = try read_root(allocator, &tlcb_reader, .tlcb, .{});
+    var from_tlcb = try read_from_reader(allocator, &tlcb_reader, .tlcb, .{});
     defer from_tlcb.deinit(allocator);
-    try std.testing.expectEqual(current, from_tlcb.schema_version);
-    const tlcb_text = try root_as_text(allocator, from_tlcb);
+    const tlcb_text = try handle_as_text(allocator, from_tlcb);
     defer allocator.free(tlcb_text);
     try std.testing.expectEqualStrings(text, tlcb_text);
 }
@@ -1836,7 +1371,7 @@ test "adapter: document versions are required and checked per root kind"
         var reader: std.Io.Reader = .fixed(source);
         try std.testing.expectError(
             error.UpgradeNotSupported,
-            read_root(allocator, &reader, .tlca, .{}),
+            read_from_reader(allocator, &reader, .tlca, .{}),
         );
     }
 
@@ -1848,7 +1383,7 @@ test "adapter: document versions are required and checked per root kind"
         var reader: std.Io.Reader = .fixed(source);
         try std.testing.expectError(
             error.MissingField,
-            read_root(allocator, &reader, .tlca, .{}),
+            read_from_reader(allocator, &reader, .tlca, .{}),
         );
     }
 
@@ -1871,7 +1406,7 @@ test "adapter: document versions are required and checked per root kind"
             var reader: std.Io.Reader = .fixed(source);
             try std.testing.expectError(
                 error.MissingField,
-                read_root(allocator, &reader, .tla, options),
+                read_from_reader(allocator, &reader, .tla, options),
             );
         }
     }
@@ -1905,30 +1440,6 @@ test "adapter: writing a read-only format errors without creating a file"
         error.FileNotFound,
         tmp.dir.access(io, "out.otio", .{}),
     );
-}
-
-test "adapter: content_filter all_except_metadata drops metadata"
-{
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
-    const io = std.testing.io;
-
-    const with_md = try serializable.read_from_file(
-        allocator,
-        io,
-        TEST_TIMELINE_METADATA_PATH,
-        .{},
-    );
-    try std.testing.expect(with_md.content.timeline.metadata_map != null);
-
-    const without_md = try serializable.read_from_file(
-        allocator,
-        io,
-        TEST_TIMELINE_METADATA_PATH,
-        .{ .content_filter = .all_except_metadata },
-    );
-    try std.testing.expect(without_md.content.timeline.metadata_map == null);
 }
 
 test "adapter: FileFormat.from_path"

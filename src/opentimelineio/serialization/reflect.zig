@@ -4,12 +4,12 @@ const std = @import("std");
 
 const json_metadata = @import("../json_metadata.zig");
 
-/// Deep-copy a value of type `T` (a schema or serializable tree) so the copy
+/// Deep-copy a value of type `T` (e.g. a schema tree) so the copy
 /// owns all of its memory (every slice, string, pointer and metadata value
 /// is duplicated) and can be freed with its `deinit` independently of
 /// `value`.
 ///
-/// Works by reflection, so new fields on serializable types are copied
+/// Works by reflection, so new fields on schema types are copied
 /// automatically.  On OutOfMemory the partial copy is leaked.
 pub fn deep_clone(
     comptime T: type,

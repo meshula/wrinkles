@@ -1,3 +1,6 @@
+//! Text rendering of a timeline or collection as a tree, like `tree`
+//! (used by otio-hierarchy-view).
+
 const std = @import("std");
 
 const opentime = @import("opentime");
@@ -5,7 +8,7 @@ const sampling = @import("sampling");
 const schema = @import("schema.zig");
 const references = @import("references.zig");
 
-const serialization = @import("serialization/root.zig");
+const Handle = references.CompositionItemHandle;
 
 /// Tree drawing character set - holds string constants for tree rendering.
 /// Use `unicode` or `ascii` constants for the appropriate character set.
@@ -19,17 +22,15 @@ pub const TreeChars = struct {
 
     /// Unicode (fancy) tree characters
     pub const unicode = TreeChars{
-        .branch = "├── ",
-        .last = "└── ",
-        .vertical = "│   ",
+        .branch = "\u{251C}\u{2500}\u{2500} ",
+        .last = "\u{2514}\u{2500}\u{2500} ",
+        .vertical = "\u{2502}   ",
         .space = "    ",
         .header_line = (
-            "═════════════════════�"
-            ++ "��═══════════════════�"
-            ++ "�════════════════════"
-            ++ "═"
+            "══════════════════════════════"
+            ++ "═══════════════════════════════"
         ),
-        .vertical_single = "│",
+        .vertical_single = "\u{2502}",
     };
 
     /// ASCII tree characters
@@ -39,1146 +40,661 @@ pub const TreeChars = struct {
         .vertical = "|   ",
         .space = "    ",
         .header_line = (
-            "================================================================"
-            ++ "==="
+            "============================================================"
+            ++ "======="
         ),
         .vertical_single = "|",
     };
 };
 
-/// Format bounds info if present, with optional discrete info
-pub fn format_bounds(
+/// How to render.
+pub const Options = struct {
+    chars: TreeChars = .unicode,
+    /// Show the metadata of clips, markers and the root.
+    show_metadata: bool = false,
+};
+
+pub const Error = std.Io.Writer.Error || std.mem.Allocator.Error;
+
+/// Render a timeline: its name (and metadata), then its tracks.  Prefixes
+/// for nested lines are allocated with `allocator` (use an arena).
+pub fn render_timeline(
+    writer: *std.Io.Writer,
     allocator: std.mem.Allocator,
-    maybe_bounds: ?opentime.ContinuousInterval,
-) ![]const u8
+    timeline: *const schema.Timeline,
+    options: Options,
+) Error!void
 {
-    if (maybe_bounds)
-        |bounds|
+    try writer.print("Timeline: {s}\n", .{name_or(timeline.name)});
+    if (options.show_metadata)
     {
-        return try std.fmt.allocPrint(
-            allocator,
-            " [{d:.2}s - {d:.2}s]",
-            .{ bounds.start.as(f64), bounds.end.as(f64) },
-        );
+        try write_metadata(writer, timeline.metadata_map, "  ");
     }
-    return try allocator.dupe(u8, "");
+    try writer.print("{s}\n", .{options.chars.vertical_single});
+    try render_stack_node(
+        writer,
+        allocator,
+        timeline.tracks,
+        "(tracks)",
+        "",
+        true,
+        options,
+    );
 }
 
-/// Format bounds with discrete sample info
-pub fn format_bounds_with_discrete(
+/// Render a collection: its name, description (and metadata), then its
+/// items.  Prefixes are allocated with `allocator` (use an arena).
+pub fn render_collection(
+    writer: *std.Io.Writer,
     allocator: std.mem.Allocator,
-    maybe_bounds: ?opentime.ContinuousInterval,
-    maybe_discrete: ?sampling.SampleIndexGenerator,
-) ![]const u8
+    collection: *const schema.Collection,
+    options: Options,
+) Error!void
 {
-    if (maybe_bounds)
-        |bounds|
+    try writer.print("Collection: {s}\n", .{name_or(collection.name)});
+    if (collection.description.len > 0)
     {
-        if (maybe_discrete)
-            |discrete|
-        {
-            // Calculate discrete indices for start and end
-            const start_idx = discrete.index_at_ordinate(bounds.start);
-            const end_idx = discrete.index_at_ordinate(bounds.end);
+        try writer.print("  description: {s}\n", .{collection.description});
+    }
+    if (options.show_metadata)
+    {
+        try write_metadata(writer, collection.maybe_metadata_json, "  ");
+    }
+    try writer.print("{s}\n", .{options.chars.vertical_single});
+    try render_children(writer, allocator, collection.children, "", options);
+}
 
-            // Format the rate string - use "/" for rationals like "24000/1001
-            // hz"
-            const rate_str = switch (discrete.sample_rate_hz) {
-                .Integer => |r|
-                    try std.fmt.allocPrint(allocator, "{d} hz", .{r}),
-                .Rational => |r|
-                    try std.fmt.allocPrint(
-                        allocator,
-                        "{d}/{d} hz",
-                        .{ r.num, r.den },
-                    ),
-            };
-            defer allocator.free(rate_str);
+/// Render a composition item and its children.
+pub fn render_item(
+    writer: *std.Io.Writer,
+    allocator: std.mem.Allocator,
+    item: Handle,
+    prefix: []const u8,
+    is_last: bool,
+    options: Options,
+) Error!void
+{
+    const chars = options.chars;
+    const connector = if (is_last) chars.last else chars.branch;
+    const child_prefix = try std.fmt.allocPrint(
+        allocator,
+        "{s}{s}",
+        .{ prefix, if (is_last) chars.space else chars.vertical },
+    );
+    // lines under an item with children keep the tree's vertical line
+    const node_lead = try std.fmt.allocPrint(
+        allocator,
+        "{s}{s}       ",
+        .{ child_prefix, chars.vertical_single },
+    );
+    const leaf_lead = try std.fmt.allocPrint(
+        allocator,
+        "{s}    ",
+        .{child_prefix},
+    );
 
-            return try std.fmt.allocPrint(
+    switch (item) {
+        .timeline => |timeline| {
+            try writer.print(
+                "{s}{s}Timeline: {s}\n",
+                .{ prefix, connector, name_or(timeline.name) },
+            );
+            if (options.show_metadata)
+            {
+                try write_metadata(writer, timeline.metadata_map, leaf_lead);
+            }
+            try render_markers(writer, timeline.markers, node_lead, options);
+            try render_stack_node(
+                writer,
                 allocator,
-                " [{d:.2}s - {d:.2}s] ({d} - {d} @ {s})",
+                timeline.tracks,
+                "(tracks)",
+                child_prefix,
+                true,
+                options,
+            );
+        },
+        .stack => |stack| {
+            try render_stack_node(
+                writer,
+                allocator,
+                stack.*,
+                "(unnamed)",
+                prefix,
+                is_last,
+                options,
+            );
+        },
+        .track => |track| {
+            try writer.print(
+                "{s}{s}Track: {s}",
+                .{ prefix, connector, name_or(track.name) },
+            );
+            try write_bounds(writer, track.maybe_bounds_s, null);
+            try writer.print(" ({d} children)\n", .{track.children.len});
+            try render_markers(writer, track.markers, node_lead, options);
+            try render_children(
+                writer,
+                allocator,
+                track.children,
+                child_prefix,
+                options,
+            );
+        },
+        .clip => |clip| {
+            try writer.print(
+                "{s}{s}Clip: {s}",
+                .{ prefix, connector, name_or(clip.name) },
+            );
+            // the clip's bounds, or its media's
+            try write_bounds(
+                writer,
+                clip.maybe_bounds_s orelse clip.media.maybe_bounds_s,
+                clip.media.maybe_discrete_partition,
+            );
+            try writer.print(
+                "\n{s}media: {s}\n",
                 .{
-                    bounds.start.as(f64),
-                    bounds.end.as(f64),
-                    start_idx,
-                    end_idx,
-                    rate_str,
+                    leaf_lead,
+                    switch (clip.media.data_reference) {
+                        .uri => |uri| uri.target_uri,
+                        .signal => "(signal)",
+                        .image_sequence => "(image sequence)",
+                        .null => "(no media)",
+                    },
                 },
             );
-        }
-        else
-        {
-            return try std.fmt.allocPrint(
-                allocator,
-                " [{d:.2}s - {d:.2}s]",
-                .{ bounds.start.as(f64), bounds.end.as(f64) },
+            if (options.show_metadata)
+            {
+                try write_metadata(writer, clip.maybe_metadata_json, leaf_lead);
+            }
+            try render_markers(writer, clip.markers, leaf_lead, options);
+        },
+        .gap => |gap| {
+            try writer.print(
+                "{s}{s}Gap: {s}",
+                .{ prefix, connector, name_or(gap.name) },
             );
-        }
+            try write_bounds(writer, gap.bounds_s, null);
+            try writer.writeAll("\n");
+            try render_markers(writer, gap.markers, leaf_lead, options);
+        },
+        .warp => |warp| {
+            try writer.print(
+                "{s}{s}Warp: {s}\n",
+                .{ prefix, connector, name_or(warp.name) },
+            );
+            try render_item(
+                writer,
+                allocator,
+                warp.child,
+                child_prefix,
+                true,
+                options,
+            );
+        },
+        .transition => |transition| {
+            try writer.print(
+                "{s}{s}Transition: {s} (kind: {s})",
+                .{ prefix, connector, name_or(transition.name), transition.kind },
+            );
+            try write_bounds(writer, transition.maybe_bounds_s, null);
+            try writer.writeAll("\n");
+            try render_children(
+                writer,
+                allocator,
+                transition.container.children,
+                child_prefix,
+                options,
+            );
+        },
+        .collection => |collection| {
+            try writer.print(
+                "{s}{s}Collection: {s}\n",
+                .{ prefix, connector, name_or(collection.name) },
+            );
+            try render_children(
+                writer,
+                allocator,
+                collection.children,
+                child_prefix,
+                options,
+            );
+        },
     }
-    return try allocator.dupe(u8, "");
 }
 
-/// Render stack children - forward declaration needed for recursion
-pub fn render_stack(
+fn render_children(
+    writer: *std.Io.Writer,
     allocator: std.mem.Allocator,
-    stack: *const schema.Stack,
+    children: []const Handle,
     prefix: []const u8,
-    chars: TreeChars,
-    show_metadata: bool,
-    maybe_metadata_map: ?serialization.serializable.MetadataMap,
-) void
+    options: Options,
+) Error!void
 {
-    for (stack.children, 0..)
+    for (children, 0..)
         |child, i|
     {
-        const is_last = (i == stack.children.len - 1);
-        render_item(
+        try render_item(
+            writer,
             allocator,
             child,
             prefix,
-            is_last,
-            chars,
-            show_metadata,
-            maybe_metadata_map,
+            i == children.len - 1,
+            options,
         );
     }
 }
 
-/// Render a composition item and its children recursively
-pub fn render_item(
+/// A stack's line (named `default_name` if it has no name), its markers
+/// and its children.
+fn render_stack_node(
+    writer: *std.Io.Writer,
     allocator: std.mem.Allocator,
-    item: references.CompositionItemHandle,
+    stack: schema.Stack,
+    default_name: []const u8,
     prefix: []const u8,
     is_last: bool,
-    chars: TreeChars,
-    show_metadata: bool,
-    maybe_metadata_map: ?serialization.serializable.MetadataMap,
-) void
+    options: Options,
+) Error!void
 {
-    const connector = if (is_last) chars.last else chars.branch;
-    const child_prefix_add = if (is_last) chars.space else chars.vertical;
+    const chars = options.chars;
+    try writer.print(
+        "{s}{s}Stack: {s}",
+        .{
+            prefix,
+            if (is_last) chars.last else chars.branch,
+            if (stack.name.len > 0) stack.name else default_name,
+        },
+    );
+    try write_bounds(writer, stack.maybe_bounds_s, null);
+    try writer.writeAll("\n");
 
-    const child_prefix = std.fmt.allocPrint(
+    const child_prefix = try std.fmt.allocPrint(
         allocator,
         "{s}{s}",
-        .{ prefix, child_prefix_add },
-    )
-    catch "(alloc error)";
-    defer allocator.free(child_prefix);
+        .{ prefix, if (is_last) chars.space else chars.vertical },
+    );
+    const node_lead = try std.fmt.allocPrint(
+        allocator,
+        "{s}{s}       ",
+        .{ child_prefix, chars.vertical_single },
+    );
+    try render_markers(writer, stack.markers, node_lead, options);
+    try render_children(writer, allocator, stack.children, child_prefix, options);
+}
 
-    switch (item) {
-        .timeline => |tl| {
-            const name = if (tl.name.len > 0) tl.name else "(unnamed)";
-            std.debug.print(
-                "{s}{s}Timeline: {s}\n",
-                .{ prefix, connector, name },
-            );
-
-            // Render tracks stack
-            render_stack(
-                allocator,
-                &tl.tracks,
-                child_prefix,
-                chars,
-                show_metadata,
-                maybe_metadata_map,
-            );
-        },
-        .stack => |st| {
-            const name = if (st.name.len > 0) st.name else "(unnamed)";
-            const bounds_str = format_bounds(allocator, st.maybe_bounds_s)
-            catch "";
-            defer if (bounds_str.len > 0)
-            {
-                allocator.free(bounds_str);
-            };
-
-            std.debug.print(
-                "{s}{s}Stack: {s}{s}\n",
-                .{ prefix, connector, name, bounds_str },
-            );
-
-            // Display markers if present - Stack has children, so always show
-            // vertical
-            if (st.markers.len > 0)
-            {
-                std.debug.print(
-                    "{s}{s}       markers: {} marker(s)\n",
-                    .{ child_prefix, chars.vertical_single, st.markers.len },
-                );
-                for (st.markers, 0..)
-                    |marker, idx|
-                {
-                    const marker_name = if (marker.name.len > 0) marker.name
-                    else "(unnamed)";
-                    std.debug.print(
-                        "{s}{s}         [{d}] {s} ({s}) [{d:.2}s - {d:.2}s]\n",
-                        .{
-                            child_prefix,
-                            chars.vertical_single,
-                            idx + 1,
-                            marker_name,
-                            @tagName(marker.color),
-                            marker.marked_range.start.as(f64),
-                            marker.marked_range.end.as(f64),
-                        },
-                    );
-                }
-            }
-
-            render_stack(
-                allocator,
-                st,
-                child_prefix,
-                chars,
-                show_metadata,
-                maybe_metadata_map,
-            );
-        },
-        .track => |tr| {
-            const name = if (tr.name.len > 0) tr.name else "(unnamed)";
-            const bounds_str = format_bounds(allocator, tr.maybe_bounds_s)
-            catch "";
-            defer if (bounds_str.len > 0)
-            {
-                allocator.free(bounds_str);
-            };
-
-            std.debug.print(
-                "{s}{s}Track: {s}{s} ({d} children)\n",
-                .{ prefix, connector, name, bounds_str, tr.children.len },
-            );
-
-            // Display markers if present - Track has children, so always show
-            // vertical
-            if (tr.markers.len > 0)
-            {
-                std.debug.print(
-                    "{s}{s}       markers: {} marker(s)\n",
-                    .{ child_prefix, chars.vertical_single, tr.markers.len },
-                );
-                for (tr.markers, 0..)
-                    |marker, idx|
-                {
-                    const marker_name = if (marker.name.len > 0) marker.name
-                    else "(unnamed)";
-                    std.debug.print(
-                        "{s}{s}         [{d}] {s} ({s}) [{d:.2}s - {d:.2}s]\n",
-                        .{
-                            child_prefix,
-                            chars.vertical_single,
-                            idx + 1,
-                            marker_name,
-                            @tagName(marker.color),
-                            marker.marked_range.start.as(f64),
-                            marker.marked_range.end.as(f64),
-                        },
-                    );
-                }
-            }
-
-            // Render track children
-            for (tr.children, 0..)
-                |child, i|
-            {
-                const child_is_last = (i == tr.children.len - 1);
-                render_item(
-                    allocator,
-                    child,
-                    child_prefix,
-                    child_is_last,
-                    chars,
-                    show_metadata,
-                    maybe_metadata_map,
-                );
-            }
-        },
-        .clip => |cl| {
-            const name = if (cl.name.len > 0) cl.name else "(unnamed)";
-            // Use clip bounds if set, otherwise fall back to media bounds
-            const bounds_to_show = (
-                cl.maybe_bounds_s
-                orelse cl.media.maybe_bounds_s
-            );
-            const bounds_str = format_bounds_with_discrete(
-                allocator,
-                bounds_to_show,
-                cl.media.maybe_discrete_partition,
+/// The marker count, then one line per marker (and its metadata), each
+/// line starting with `lead`.
+fn render_markers(
+    writer: *std.Io.Writer,
+    markers: []const schema.Marker,
+    lead: []const u8,
+    options: Options,
+) Error!void
+{
+    if (markers.len == 0)
+    {
+        return;
+    }
+    try writer.print("{s}markers: {d} marker(s)\n", .{ lead, markers.len });
+    for (markers, 1..)
+        |marker, number|
+    {
+        try writer.print(
+            "{s}  [{d}] {s} ({t}) [{d:.2}s - {d:.2}s]\n",
+            .{
+                lead,
+                number,
+                name_or(marker.name),
+                marker.color,
+                marker.marked_range.start.as(f64),
+                marker.marked_range.end.as(f64),
+            },
+        );
+        if (options.show_metadata)
+        {
+            var buffer: [256]u8 = undefined;
+            const marker_lead = std.fmt.bufPrint(
+                &buffer,
+                "{s}      ",
+                .{lead},
             )
-            catch "";
-            defer if (bounds_str.len > 0)
-            {
-                allocator.free(bounds_str);
-            };
-
-            // Get media info
-            const media_info = switch (cl.media.data_reference) {
-                .uri => |uri| uri.target_uri,
-                .signal => "(signal)",
-                .image_sequence => "(image sequence)",
-                .null => "(no media)",
-            };
-
-            std.debug.print(
-                "{s}{s}Clip: {s}{s}\n",
-                .{ prefix, connector, name, bounds_str },
-            );
-            std.debug.print(
-                "{s}    media: {s}\n",
-                .{ child_prefix, media_info },
-            );
-
-            // Display markers if present - Clip is a leaf, use child_prefix
-            // for vertical
-            if (cl.markers.len > 0)
-            {
-                std.debug.print(
-                    "{s}    markers: {} marker(s)\n",
-                    .{ child_prefix, cl.markers.len },
-                );
-                for (cl.markers, 0..)
-                    |marker, idx|
-                {
-                    const marker_name = if (marker.name.len > 0) marker.name
-                    else "(unnamed)";
-                    std.debug.print(
-                        "{s}      [{d}] {s} ({s}) [{d:.2}s - {d:.2}s]\n",
-                        .{
-                            child_prefix,
-                            idx + 1,
-                            marker_name,
-                            @tagName(marker.color),
-                            marker.marked_range.start.as(f64),
-                            marker.marked_range.end.as(f64),
-                        },
-                    );
-                }
-            }
-            // Note: metadata display is only available when using
-            // --show-metadata flag,
-            // which uses render_serializable_item instead of this function
-        },
-        .gap => |gp| {
-            const name = if (gp.name.len > 0) gp.name else "(unnamed)";
-            const bounds_str = format_bounds(allocator, gp.bounds_s) catch "";
-            defer if (bounds_str.len > 0)
-            {
-                allocator.free(bounds_str);
-            };
-
-            std.debug.print(
-                "{s}{s}Gap: {s}{s}\n",
-                .{ prefix, connector, name, bounds_str },
-            );
-
-            // Display markers if present - Gap is a leaf, use child_prefix
-            // for vertical
-            if (gp.markers.len > 0)
-            {
-                std.debug.print(
-                    "{s}    markers: {} marker(s)\n",
-                    .{ child_prefix, gp.markers.len },
-                );
-                for (gp.markers, 0..)
-                    |marker, idx|
-                {
-                    const marker_name = if (marker.name.len > 0) marker.name
-                    else "(unnamed)";
-                    std.debug.print(
-                        "{s}      [{d}] {s} ({s}) [{d:.2}s - {d:.2}s]\n",
-                        .{
-                            child_prefix,
-                            idx + 1,
-                            marker_name,
-                            @tagName(marker.color),
-                            marker.marked_range.start.as(f64),
-                            marker.marked_range.end.as(f64),
-                        },
-                    );
-                }
-            }
-        },
-        .warp => |wp| {
-            const name = if (wp.name.len > 0) wp.name else "(unnamed)";
-            std.debug.print(
-                "{s}{s}Warp: {s}\n",
-                .{ prefix, connector, name },
-            );
-
-            // Render warp's child
-            render_item(
-                allocator,
-                wp.child,
-                child_prefix,
-                true,
-                chars,
-                show_metadata,
-                maybe_metadata_map,
-            );
-        },
-        .transition => |tr| {
-            const name = if (tr.name.len > 0) tr.name else "(unnamed)";
-            const bounds_str = format_bounds(allocator, tr.maybe_bounds_s)
-            catch "";
-            defer if (bounds_str.len > 0)
-            {
-                allocator.free(bounds_str);
-            };
-
-            std.debug.print(
-                "{s}{s}Transition: {s} (kind: {s}){s}\n",
-                .{ prefix, connector, name, tr.kind, bounds_str },
-            );
-
-            // Render transition's container (stack)
-            render_stack(
-                allocator,
-                &tr.container,
-                child_prefix,
-                chars,
-                show_metadata,
-                maybe_metadata_map,
-            );
-        },
-        .collection => |coll| {
-            const name = if (coll.name.len > 0) coll.name else "(unnamed)";
-            std.debug.print(
-                "{s}{s}Collection: {s}\n",
-                .{ prefix, connector, name },
-            );
-
-            // Render collection children
-            for (coll.children, 0..)
-                |child, idx|
-            {
-                const child_is_last = idx == coll.children.len - 1;
-                render_item(
-                    allocator,
-                    child,
-                    child_prefix,
-                    child_is_last,
-                    chars,
-                    show_metadata,
-                    maybe_metadata_map,
-                );
-            }
-        },
+            catch lead;
+            try write_metadata(writer, marker.maybe_metadata_json, marker_lead);
+        }
     }
 }
 
-/// Render a metadata value with proper indentation
+/// ` [start - end]` in seconds, plus `(i - j @ rate)` sample indices if
+/// there is a discrete partition; nothing without bounds.
+fn write_bounds(
+    writer: *std.Io.Writer,
+    maybe_bounds: ?opentime.ContinuousInterval,
+    maybe_discrete: ?sampling.SampleIndexGenerator,
+) Error!void
+{
+    const bounds = maybe_bounds orelse return;
+    try writer.print(
+        " [{d:.2}s - {d:.2}s]",
+        .{ bounds.start.as(f64), bounds.end.as(f64) },
+    );
+    const discrete = maybe_discrete orelse return;
+    try writer.print(
+        " ({d} - {d} @ ",
+        .{
+            discrete.index_at_ordinate(bounds.start),
+            discrete.index_at_ordinate(bounds.end),
+        },
+    );
+    switch (discrete.sample_rate_hz) {
+        .Integer => |rate| try writer.print("{d} hz)", .{rate}),
+        .Rational => |rate| try writer.print(
+            "{d}/{d} hz)",
+            .{ rate.num, rate.den },
+        ),
+    }
+}
+
+fn name_or(
+    name: []const u8,
+) []const u8
+{
+    return if (name.len > 0) name else "(unnamed)";
+}
+
+/// `metadata:` and the value below it, each line starting with `lead`;
+/// nothing without metadata.
+fn write_metadata(
+    writer: *std.Io.Writer,
+    maybe_json: ?std.json.Value,
+    lead: []const u8,
+) Error!void
+{
+    const json = maybe_json orelse return;
+    try writer.print("{s}metadata:\n", .{lead});
+    try render_metadata_value(writer, json, lead, 2);
+}
+
+/// Render a metadata value on lines starting with `prefix` and `indent`
+/// spaces: objects as `key: value` (nested values indented by 2 more),
+/// arrays one item per line between `[` and `]`.
 pub fn render_metadata_value(
-    allocator: std.mem.Allocator,
-    value: serialization.serializable.MetadataValue,
+    writer: *std.Io.Writer,
+    value: std.json.Value,
     prefix: []const u8,
     indent: usize,
-) void
+) std.Io.Writer.Error!void
 {
-    const indent_str = allocator.alloc(u8, indent) catch return;
-    defer allocator.free(indent_str);
-    @memset(indent_str, ' ');
-
     switch (value) {
-        .null => std.debug.print("{s}{s}null\n", .{ prefix, indent_str }),
-        .bool => |b|
-            std.debug.print("{s}{s}{}\n", .{ prefix, indent_str, b }),
-        .integer => |i|
-            std.debug.print("{s}{s}{d}\n", .{ prefix, indent_str, i }),
-        .float => |f|
-            std.debug.print("{s}{s}{d}\n", .{ prefix, indent_str, f }),
-        .number_string, .string => |s|
-            std.debug.print("{s}{s}\"{s}\"\n", .{ prefix, indent_str, s }),
         .array => |arr| {
-            std.debug.print("{s}{s}[\n", .{ prefix, indent_str });
+            try write_line_start(writer, prefix, indent);
+            try writer.writeAll("[\n");
             for (arr.items)
                 |item|
             {
-                render_metadata_value(allocator, item, prefix, indent + 2);
+                try render_metadata_value(writer, item, prefix, indent + 2);
             }
-            std.debug.print("{s}{s}]\n", .{ prefix, indent_str });
+            try write_line_start(writer, prefix, indent);
+            try writer.writeAll("]\n");
         },
         .object => |map| {
             var iter = map.iterator();
             while (iter.next())
                 |entry|
             {
-                std.debug.print(
-                    "{s}{s}{s}: ",
-                    .{ prefix, indent_str, entry.key_ptr.* },
-                );
-                // For simple values, print on same line
+                try write_line_start(writer, prefix, indent);
+                try writer.print("{s}:", .{entry.key_ptr.*});
                 switch (entry.value_ptr.*) {
-                    .null, .bool, .integer, .float, .number_string, .string => {
-                        render_metadata_value_inline(entry.value_ptr.*);
-                        std.debug.print("\n", .{});
-                    },
                     .array, .object => {
-                        std.debug.print("\n", .{});
-                        render_metadata_value(
-                            allocator,
+                        try writer.writeAll("\n");
+                        try render_metadata_value(
+                            writer,
                             entry.value_ptr.*,
                             prefix,
                             indent + 2,
                         );
                     },
+                    else => {
+                        try writer.writeAll(" ");
+                        try render_metadata_value_inline(
+                            writer,
+                            entry.value_ptr.*,
+                        );
+                        try writer.writeAll("\n");
+                    },
                 }
             }
+        },
+        else => {
+            try write_line_start(writer, prefix, indent);
+            try render_metadata_value_inline(writer, value);
+            try writer.writeAll("\n");
         },
     }
 }
 
-/// Render a simple metadata value inline (no newline)
+fn write_line_start(
+    writer: *std.Io.Writer,
+    prefix: []const u8,
+    indent: usize,
+) std.Io.Writer.Error!void
+{
+    try writer.writeAll(prefix);
+    try writer.splatByteAll(' ', indent);
+}
+
+/// Render a metadata value on one line (`[...]` / `{...}` for containers).
 pub fn render_metadata_value_inline(
-    value: serialization.serializable.MetadataValue,
-) void
+    writer: *std.Io.Writer,
+    value: std.json.Value,
+) std.Io.Writer.Error!void
 {
     switch (value) {
-        .null => std.debug.print("null", .{}),
-        .bool => |b| std.debug.print("{}", .{b}),
-        .integer => |i| std.debug.print("{d}", .{i}),
-        .float => |f| std.debug.print("{d}", .{f}),
-        .number_string, .string => |s| std.debug.print("\"{s}\"", .{s}),
-        .array => std.debug.print("[...]", .{}),
-        .object => std.debug.print("{{...}}", .{}),
+        .null => try writer.writeAll("null"),
+        .bool => |b| try writer.print("{}", .{b}),
+        .integer => |i| try writer.print("{d}", .{i}),
+        .float => |f| try writer.print("{d}", .{f}),
+        .number_string, .string => |s| try writer.print("\"{s}\"", .{s}),
+        .array => try writer.writeAll("[...]"),
+        .object => try writer.writeAll("{...}"),
     }
 }
 
-/// Render a SerializableTimeline hierarchy
-pub fn render_serializable_timeline(
+// ----------------------------------------------------------------------------
+// Tests
+// ----------------------------------------------------------------------------
+
+/// Test helper: a heap copy of `value` (in `allocator`) as a handle.
+fn test_handle(
     allocator: std.mem.Allocator,
-    ser_timeline: serialization.serializable.Timeline,
-    chars: TreeChars,
-    show_metadata: bool,
-) void
+    value: anytype,
+) !Handle
 {
-    const name = if (ser_timeline.name.len > 0) ser_timeline.name
-    else "(unnamed)";
-    std.debug.print("Timeline: {s}\n", .{name});
-    std.debug.print("{s}\n", .{chars.vertical_single});
-
-    std.debug.print("{s}Stack: (tracks)\n", .{chars.last});
-
-    for (ser_timeline.children, 0..)
-        |child, i|
-    {
-        const is_last = (i == ser_timeline.children.len - 1);
-        render_serializable_item(
-            allocator,
-            child,
-            "    ",
-            is_last,
-            chars,
-            show_metadata,
-            ser_timeline.metadata_map,
-        );
-    }
+    const ptr = try allocator.create(@TypeOf(value));
+    ptr.* = value;
+    return .init(ptr);
 }
 
-/// Render a SerializableComposable item and its children recursively
-pub fn render_serializable_item(
+/// A small timeline: one track with a clip (metadata, a marker) and a gap.
+fn test_timeline(
     allocator: std.mem.Allocator,
-    item: serialization.serializable.Composable,
-    prefix: []const u8,
-    is_last: bool,
-    chars: TreeChars,
-    show_metadata: bool,
-    maybe_metadata_map: ?serialization.serializable.MetadataMap,
-) void
+) !*schema.Timeline
 {
-    const connector = if (is_last) chars.last else chars.branch;
-    const child_prefix_add = if (is_last) chars.space else chars.vertical;
-
-    const child_prefix = std.fmt.allocPrint(
+    const metadata = try std.json.parseFromSliceLeaky(
+        std.json.Value,
         allocator,
-        "{s}{s}",
-        .{ prefix, child_prefix_add },
-    )
-    catch "(alloc error)";
-    defer allocator.free(child_prefix);
-
-    switch (item) {
-        .track => |tr| {
-            const name = if (tr.name.len > 0) tr.name else "(unnamed)";
-            std.debug.print(
-                "{s}{s}Track: {s} ({d} children)\n",
-                .{ prefix, connector, name, tr.children.len },
-            );
-
-            // Display markers if present - Track has children, so always show
-            // vertical
-            if (tr.markers.len > 0)
-            {
-                std.debug.print(
-                    "{s}{s}       markers: {} marker(s)\n",
-                    .{ child_prefix, chars.vertical_single, tr.markers.len },
-                );
-                for (tr.markers, 0..)
-                    |marker, idx|
-                {
-                    const marker_name = if (marker.name.len > 0) marker.name
-                    else "(unnamed)";
-                    std.debug.print(
-                        "{s}{s}         [{d}] {s} ({s}) [{d:.2}s - {d:.2}s]\n",
-                        .{
-                            child_prefix,
-                            chars.vertical_single,
-                            idx + 1,
-                            marker_name,
-                            marker.color,
-                            marker.marked_range[0],
-                            marker.marked_range[1],
-                        },
-                    );
-                }
-            }
-
-            for (tr.children, 0..)
-                |child, i|
-            {
-                const child_is_last = (i == tr.children.len - 1);
-                render_serializable_item(
-                    allocator,
-                    child,
-                    child_prefix,
-                    child_is_last,
-                    chars,
-                    show_metadata,
-                    maybe_metadata_map,
-                );
-            }
-        },
-        .stack => |st| {
-            const name = if (st.name.len > 0) st.name else "(unnamed)";
-            std.debug.print(
-                "{s}{s}Stack: {s} ({d} children)\n",
-                .{ prefix, connector, name, st.children.len },
-            );
-
-            // Display markers if present - Stack has children, so always show
-            // vertical
-            if (st.markers.len > 0)
-            {
-                std.debug.print(
-                    "{s}{s}       markers: {} marker(s)\n",
-                    .{ child_prefix, chars.vertical_single, st.markers.len },
-                );
-                for (st.markers, 0..)
-                    |marker, idx|
-                {
-                    const marker_name = if (marker.name.len > 0) marker.name
-                    else "(unnamed)";
-                    std.debug.print(
-                        "{s}{s}         [{d}] {s} ({s}) [{d:.2}s - {d:.2}s]\n",
-                        .{
-                            child_prefix,
-                            chars.vertical_single,
-                            idx + 1,
-                            marker_name,
-                            marker.color,
-                            marker.marked_range[0],
-                            marker.marked_range[1],
-                        },
-                    );
-                }
-            }
-
-            for (st.children, 0..)
-                |child, i|
-            {
-                const child_is_last = (i == st.children.len - 1);
-                render_serializable_item(
-                    allocator,
-                    child,
-                    child_prefix,
-                    child_is_last,
-                    chars,
-                    show_metadata,
-                    maybe_metadata_map,
-                );
-            }
-        },
-        .clip => |cl| {
-            const name = if (cl.name.len > 0) cl.name else "(unnamed)";
-            const bounds_str = format_serializable_bounds(
-                allocator,
-                cl.bounds_s,
-            )
-            catch "";
-            defer if (bounds_str.len > 0)
-            {
-                allocator.free(bounds_str);
-            };
-
-            // Get media info
-            const media_info = switch (cl.media.data_reference) {
-                .uri => |uri| uri.target_uri,
-                .signal => "(signal)",
-                .image_sequence => "(image sequence)",
-                .null => "(no media)",
-            };
-
-            std.debug.print(
-                "{s}{s}Clip: {s}{s}\n",
-                .{ prefix, connector, name, bounds_str },
-            );
-            std.debug.print(
-                "{s}    media: {s}\n",
-                .{ child_prefix, media_info },
-            );
-
-            // Display markers if present - Clip is a leaf, use child_prefix
-            // for vertical
-            if (cl.markers.len > 0)
-            {
-                std.debug.print(
-                    "{s}    markers: {} marker(s)\n",
-                    .{ child_prefix, cl.markers.len },
-                );
-                for (cl.markers, 0..)
-                    |marker, idx|
-                {
-                    const marker_name = if (marker.name.len > 0) marker.name
-                    else "(unnamed)";
-                    std.debug.print(
-                        "{s}      [{d}] {s} ({s}) [{d:.2}s - {d:.2}s]\n",
-                        .{
-                            child_prefix,
-                            idx + 1,
-                            marker_name,
-                            marker.color,
-                            marker.marked_range[0],
-                            marker.marked_range[1],
-                        },
-                    );
-                }
-            }
-
-            // Show metadata if enabled and available
-            if (show_metadata)
-            {
-                if (cl.metadata_hash)
-                    |hash|
-                {
-                    if (maybe_metadata_map)
-                        |mm|
-                    {
-                        if (mm.get(hash))
-                            |metadata_value|
-                        {
-                            std.debug.print(
-                                "{s}    metadata:\n",
-                                .{child_prefix},
-                            );
-                            render_metadata_value(
-                                allocator,
-                                metadata_value,
-                                child_prefix,
-                                6,
-                            );
-                        }
-                    }
-                }
-            }
-        },
-        .gap => |gp| {
-            const name = if (gp.name.len > 0) gp.name else "(unnamed)";
-            const bounds_str = std.fmt.allocPrint(
-                allocator,
-                " [{d:.2}s - {d:.2}s]",
-                .{ gp.bounds_s[0], gp.bounds_s[1] },
-            )
-            catch "";
-            defer if (bounds_str.len > 0)
-            {
-                allocator.free(bounds_str);
-            };
-
-            std.debug.print(
-                "{s}{s}Gap: {s}{s}\n",
-                .{ prefix, connector, name, bounds_str },
-            );
-
-            // Display markers if present - Gap is a leaf, use child_prefix
-            // for vertical
-            if (gp.markers.len > 0)
-            {
-                std.debug.print(
-                    "{s}    markers: {} marker(s)\n",
-                    .{ child_prefix, gp.markers.len },
-                );
-                for (gp.markers, 0..)
-                    |marker, idx|
-                {
-                    const marker_name = if (marker.name.len > 0) marker.name
-                    else "(unnamed)";
-                    std.debug.print(
-                        "{s}      [{d}] {s} ({s}) [{d:.2}s - {d:.2}s]\n",
-                        .{
-                            child_prefix,
-                            idx + 1,
-                            marker_name,
-                            marker.color,
-                            marker.marked_range[0],
-                            marker.marked_range[1],
-                        },
-                    );
-                }
-            }
-        },
-        .warp => |wp| {
-            const name = if (wp.name.len > 0) wp.name else "(unnamed)";
-            std.debug.print(
-                "{s}{s}Warp: {s}\n",
-                .{ prefix, connector, name },
-            );
-
-            render_serializable_item(
-                allocator,
-                wp.child.*,
-                child_prefix,
-                true,
-                chars,
-                show_metadata,
-                maybe_metadata_map,
-            );
-        },
-        .transition => |tr| {
-            const name = if (tr.name.len > 0) tr.name else "(unnamed)";
-            std.debug.print(
-                "{s}{s}Transition: {s} (kind: {s})\n",
-                .{ prefix, connector, name, tr.kind },
-            );
-
-            // Render transition's container children
-            for (tr.container.children, 0..)
-                |child, i|
-            {
-                const child_is_last = (i == tr.container.children.len - 1);
-                render_serializable_item(
-                    allocator,
-                    child,
-                    child_prefix,
-                    child_is_last,
-                    chars,
-                    show_metadata,
-                    maybe_metadata_map,
-                );
-            }
-        },
-    }
-}
-
-/// Format SerializableBounds
-pub fn format_serializable_bounds(
-    allocator: std.mem.Allocator,
-    maybe_bounds: ?serialization.serializable.Bounds,
-) ![]const u8
-{
-    if (maybe_bounds)
-        |bounds|
-    {
-        return switch (bounds) {
-            .continuous => |cont|
-                try std.fmt.allocPrint(
-                    allocator,
-                    " [{d:.2}s - {d:.2}s]",
-                    .{ cont[0], cont[1] },
-                ),
-            .discrete => |disc|
-                try std.fmt.allocPrint(
-                    allocator,
-                    " [frame {d} - {d}]",
-                    .{ disc[0], disc[1] },
-                ),
-        };
-    }
-    return try allocator.dupe(u8, "");
-}
-
-/// Render a SerializableCollection hierarchy
-pub fn render_serializable_collection(
-    allocator: std.mem.Allocator,
-    collection: serialization.serializable.Collection,
-    chars: TreeChars,
-    show_metadata: bool,
-) void
-{
-    const name = (
-        if (collection.name.len > 0) collection.name
-        else "(unnamed)"
+        "{\"scene\": \"001\", \"takes\": [1, 2], \"camera\": {\"id\": \"A\"}}",
+        .{},
     );
-    std.debug.print("Collection: {s}\n", .{name});
+    const markers = try allocator.dupe(
+        schema.Marker,
+        &.{
+            .{
+                .name = "note",
+                .marked_range = .init(.{ .start = 0.5, .end = 1 }),
+                .color = .green,
+                .maybe_metadata_json = .{ .bool = true },
+            },
+        },
+    );
+    const clip = try test_handle(
+        allocator,
+        schema.Clip{
+            .name = "shot",
+            .maybe_bounds_s = .init(.{ .start = 0, .end = 2 }),
+            .media = .{
+                .data_reference = .{ .uri = .{ .target_uri = "a.mov" } },
+                .maybe_bounds_s = null,
+                .domain = .picture,
+                .maybe_discrete_partition = .{
+                    .sample_rate_hz = .{ .Integer = 24 },
+                },
+            },
+            .maybe_metadata_json = metadata,
+            .markers = markers,
+        },
+    );
+    const gap = try test_handle(
+        allocator,
+        schema.Gap{ .bounds_s = .init(.{ .start = 0, .end = 1 }) },
+    );
+    const track = try test_handle(
+        allocator,
+        schema.Track{
+            .name = "V1",
+            .children = try allocator.dupe(Handle, &.{ clip, gap }),
+        },
+    );
 
-    if (collection.description.len > 0)
-    {
-        std.debug.print("  description: {s}\n", .{collection.description});
-    }
-
-    std.debug.print("{s}\n", .{chars.vertical_single});
-
-    for (collection.children, 0..)
-        |child, i|
-    {
-        const is_last = (i == collection.children.len - 1);
-        render_serializable_collection_item(
+    const result = try allocator.create(schema.Timeline);
+    result.* = .{
+        .name = "edit",
+        .tracks = .{
+            .name = "",
+            .children = try allocator.dupe(Handle, &.{track}),
+        },
+        .metadata_map = try std.json.parseFromSliceLeaky(
+            std.json.Value,
             allocator,
-            child,
-            "",
-            is_last,
-            chars,
-            show_metadata,
-            collection.metadata_map,
-        );
-    }
+            "{\"own\": 1}",
+            .{},
+        ),
+    };
+    return result;
 }
 
-/// Render a SerializableCollectionItem and its children recursively
-pub fn render_serializable_collection_item(
-    allocator: std.mem.Allocator,
-    item: serialization.serializable.CollectionItem,
-    prefix: []const u8,
-    is_last: bool,
-    chars: TreeChars,
-    show_metadata: bool,
-    maybe_metadata_map: ?serialization.serializable.MetadataMap,
-) void
+fn expect_rendered(
+    expected: []const u8,
+    content: anytype,
+    options: Options,
+) !void
 {
-    const connector = if (is_last) chars.last else chars.branch;
-    const child_prefix_add = if (is_last) chars.space else chars.vertical;
-
-    const child_prefix = std.fmt.allocPrint(
-        allocator,
-        "{s}{s}",
-        .{ prefix, child_prefix_add },
-    )
-    catch "(alloc error)";
-    defer allocator.free(child_prefix);
-
-    const name = switch (item) {
-        inline else => |thing|
-            if (thing.name.len > 0) thing.name else "(unnamed)",
-    };
-
-    switch (item) {
-        .timeline => |tl| {
-            std.debug.print(
-                "{s}{s}Timeline: {s} ({d} tracks)\n",
-                .{ prefix, connector, name, tl.children.len },
-            );
-
-            // Display markers if present
-            if (tl.markers.len > 0)
-            {
-                std.debug.print(
-                    "{s}{s}          markers: {} marker(s)\n",
-                    .{ child_prefix, chars.vertical_single, tl.markers.len },
-                );
-            }
-
-            // Render children (tracks)
-            for (tl.children, 0..)
-                |child, i|
-            {
-                const child_is_last = (i == tl.children.len - 1);
-                render_serializable_item(
-                    allocator,
-                    child,
-                    child_prefix,
-                    child_is_last,
-                    chars,
-                    show_metadata,
-                    tl.metadata_map orelse maybe_metadata_map,
-                );
-            }
-        },
-        .track => |tr| {
-            std.debug.print(
-                "{s}{s}Track: {s} ({d} children)\n",
-                .{ prefix, connector, name, tr.children.len },
-            );
-
-            // Display markers if present
-            if (tr.markers.len > 0)
-            {
-                std.debug.print(
-                    "{s}{s}       markers: {} marker(s)\n",
-                    .{ child_prefix, chars.vertical_single, tr.markers.len },
-                );
-            }
-
-            for (tr.children, 0..)
-                |child, i|
-            {
-                const child_is_last = (i == tr.children.len - 1);
-                render_serializable_item(
-                    allocator,
-                    child,
-                    child_prefix,
-                    child_is_last,
-                    chars,
-                    show_metadata,
-                    maybe_metadata_map,
-                );
-            }
-        },
-        .stack => |st| {
-            std.debug.print(
-                "{s}{s}Stack: {s} ({d} children)\n",
-                .{ prefix, connector, name, st.children.len },
-            );
-
-            // Display markers if present
-            if (st.markers.len > 0)
-            {
-                std.debug.print(
-                    "{s}{s}       markers: {} marker(s)\n",
-                    .{ child_prefix, chars.vertical_single, st.markers.len },
-                );
-            }
-
-            for (st.children, 0..)
-                |child, i|
-            {
-                const child_is_last = (i == st.children.len - 1);
-                render_serializable_item(
-                    allocator,
-                    child,
-                    child_prefix,
-                    child_is_last,
-                    chars,
-                    show_metadata,
-                    maybe_metadata_map,
-                );
-            }
-        },
-        .clip => |cl| {
-            const bounds_str = format_serializable_bounds(
-                allocator,
-                cl.bounds_s,
-            )
-            catch "";
-            defer if (bounds_str.len > 0)
-            {
-                allocator.free(bounds_str);
-            };
-
-            // Get media info
-            const media_info = switch (cl.media.data_reference) {
-                .uri => |uri| uri.target_uri,
-                .signal => "(signal)",
-                .image_sequence => "(image sequence)",
-                .null => "(no media)",
-            };
-
-            std.debug.print(
-                "{s}{s}Clip: {s}{s}\n",
-                .{ prefix, connector, name, bounds_str },
-            );
-            std.debug.print(
-                "{s}    media: {s}\n",
-                .{ child_prefix, media_info },
-            );
-
-            // Display markers if present
-            if (cl.markers.len > 0)
-            {
-                std.debug.print(
-                    "{s}    markers: {} marker(s)\n",
-                    .{ child_prefix, cl.markers.len },
-                );
-            }
-
-            // Show metadata if enabled and available
-            if (show_metadata)
-            {
-                if (cl.metadata_hash)
-                    |hash|
-                {
-                    if (maybe_metadata_map)
-                        |mm|
-                    {
-                        if (mm.get(hash))
-                            |metadata_value|
-                        {
-                            std.debug.print(
-                                "{s}    metadata:\n",
-                                .{child_prefix},
-                            );
-                            render_metadata_value(
-                                allocator,
-                                metadata_value,
-                                child_prefix,
-                                6,
-                            );
-                        }
-                    }
-                }
-            }
-        },
-        .gap => |gp| {
-            const bounds_str = std.fmt.allocPrint(
-                allocator,
-                " [{d:.2}s - {d:.2}s]",
-                .{ gp.bounds_s[0], gp.bounds_s[1] },
-            )
-            catch "";
-            defer if (bounds_str.len > 0)
-            {
-                allocator.free(bounds_str);
-            };
-
-            std.debug.print(
-                "{s}{s}Gap: {s}{s}\n",
-                .{ prefix, connector, name, bounds_str },
-            );
-
-            // Display markers if present
-            if (gp.markers.len > 0)
-            {
-                std.debug.print(
-                    "{s}    markers: {} marker(s)\n",
-                    .{ child_prefix, gp.markers.len },
-                );
-            }
-        },
-        .warp => |wp| {
-            std.debug.print(
-                "{s}{s}Warp: {s}\n",
-                .{ prefix, connector, name },
-            );
-
-            render_serializable_item(
-                allocator,
-                wp.child.*,
-                child_prefix,
-                true,
-                chars,
-                show_metadata,
-                maybe_metadata_map,
-            );
-        },
-        .transition => |tr| {
-            std.debug.print(
-                "{s}{s}Transition: {s} (kind: {s})\n",
-                .{ prefix, connector, name, tr.kind },
-            );
-
-            // Render transition's container children
-            for (tr.container.children, 0..)
-                |child, i|
-            {
-                const child_is_last = (i == tr.container.children.len - 1);
-                render_serializable_item(
-                    allocator,
-                    child,
-                    child_prefix,
-                    child_is_last,
-                    chars,
-                    show_metadata,
-                    maybe_metadata_map,
-                );
-            }
-        },
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var out: std.Io.Writer.Allocating = .init(arena.allocator());
+    if (@TypeOf(content) == *schema.Collection)
+    {
+        try render_collection(&out.writer, arena.allocator(), content, options);
     }
+    else
+    {
+        try render_timeline(&out.writer, arena.allocator(), content, options);
+    }
+    try std.testing.expectEqualStrings(expected, out.written());
+}
+
+test "hierarchy_text_render: a timeline"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const tl = try test_timeline(arena.allocator());
+
+    try expect_rendered(
+        \\Timeline: edit
+        \\|
+        \\+-- Stack: (tracks)
+        \\    +-- Track: V1 (2 children)
+        \\        +-- Clip: shot [0.00s - 2.00s] (0 - 48 @ 24 hz)
+        \\        |       media: a.mov
+        \\        |       markers: 1 marker(s)
+        \\        |         [1] note (green) [0.50s - 1.00s]
+        \\        +-- Gap: (unnamed) [0.00s - 1.00s]
+        \\
+    ,
+        tl,
+        .{ .chars = .ascii },
+    );
+}
+
+test "hierarchy_text_render: a timeline with metadata"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const tl = try test_timeline(arena.allocator());
+
+    try expect_rendered(
+        \\Timeline: edit
+        \\  metadata:
+        \\    own: 1
+        \\|
+        \\+-- Stack: (tracks)
+        \\    +-- Track: V1 (2 children)
+        \\        +-- Clip: shot [0.00s - 2.00s] (0 - 48 @ 24 hz)
+        \\        |       media: a.mov
+        \\        |       metadata:
+        \\        |         scene: "001"
+        \\        |         takes:
+        \\        |           [
+        \\        |             1
+        \\        |             2
+        \\        |           ]
+        \\        |         camera:
+        \\        |           id: "A"
+        \\        |       markers: 1 marker(s)
+        \\        |         [1] note (green) [0.50s - 1.00s]
+        \\        |             metadata:
+        \\        |               true
+        \\        +-- Gap: (unnamed) [0.00s - 1.00s]
+        \\
+    ,
+        tl,
+        .{ .chars = .ascii, .show_metadata = true },
+    );
+}
+
+test "hierarchy_text_render: a collection"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    const tl = try test_timeline(allocator);
+
+    const collection = try allocator.create(schema.Collection);
+    collection.* = .{
+        .name = "selects",
+        .description = "picks",
+        .children = try allocator.dupe(
+            Handle,
+            &.{ .init(tl), tl.tracks.children[0].track.children[1] },
+        ),
+    };
+    try expect_rendered(
+        \\Collection: selects
+        \\  description: picks
+        \\|
+        \\+-- Timeline: edit
+        \\|   +-- Stack: (tracks)
+        \\|       +-- Track: V1 (2 children)
+        \\|           +-- Clip: shot [0.00s - 2.00s] (0 - 48 @ 24 hz)
+        \\|           |       media: a.mov
+        \\|           |       markers: 1 marker(s)
+        \\|           |         [1] note (green) [0.50s - 1.00s]
+        \\|           +-- Gap: (unnamed) [0.00s - 1.00s]
+        \\+-- Gap: (unnamed) [0.00s - 1.00s]
+        \\
+    ,
+        collection,
+        .{ .chars = .ascii },
+    );
 }

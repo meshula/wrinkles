@@ -21,7 +21,6 @@ const sampling = @import("sampling");
 const format_m = @import("format.zig");
 
 const ascii = @import("ascii.zig");
-const serializable = @import("serializable.zig");
 const versioning = @import("versioning.zig");
 const json_metadata = @import("../json_metadata.zig");
 
