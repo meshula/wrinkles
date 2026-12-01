@@ -383,6 +383,9 @@ table MetadataMap {
 // =============================================================================
 
 table Timeline {
+    // Document schema version (versioning.CURRENT_SCHEMA_VERSION).  Keep
+    // changes FlatBuffers-compatible, or see
+    // binary.OLDEST_READABLE_SCHEMA_VERSION.
     schema_version: uint32 = 1;
     name: string;
     children: [ComposableWrapper];

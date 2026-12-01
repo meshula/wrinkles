@@ -1542,7 +1542,7 @@ fn serializable_to_markers(
 }
 
 // ----------------------------------------------------------------------------
-// Version Upgrade Functions
+// OTIO Import Fixups
 // ----------------------------------------------------------------------------
 
 /// Recursively fix transitions in a composable (add containers and kind
@@ -1593,11 +1593,10 @@ fn fix_transitions_in_composable(
     }
 }
 
-/// The v0 -> v1 change for timelines (v0 is OTIO-JSON-shaped data): fill in
-/// transition containers and kinds.  Called from
-/// `versioning.DocumentUpgrades`,
-/// which owns the version number.
-pub fn fix_v0_transitions(
+/// Fill in transition kinds missing from timelines imported from OTIO JSON
+/// (OTIO transitions need not name their kind).  Called by the OTIO JSON
+/// importer (legacy_json.zig).
+pub fn fix_otio_transitions(
     allocator: std.mem.Allocator,
     timeline: *SerializableTimeline,
 ) !void
@@ -1700,35 +1699,6 @@ pub const SerializableRoot = struct {
                     .collection = try serializable_to_collection(allocator, c),
                 },
         };
-    }
-
-    /// Bring a freshly read root up to the current schema version, applying
-    /// the steps in `versioning.DocumentUpgrades`.  Every read path calls
-    /// this, so callers always receive current data regardless of source.
-    ///
-    /// `error.SchemaVersionNewerThanSupported` for data newer than this
-    /// library (the newer library must downgrade it first);
-    /// `error.UpgradeNotSupported` for data older than the oldest readable
-    /// version of its root kind.
-    pub fn finalize(
-        self: *@This(),
-        allocator: std.mem.Allocator,
-    ) !void
-    {
-        const oldest: u32 = switch (self.content) {
-            .timeline => versioning.OLDEST_TIMELINE_VERSION,
-            .collection => versioning.OLDEST_COLLECTION_VERSION,
-        };
-        if (self.schema_version < oldest)
-        {
-            return error.UpgradeNotSupported;
-        }
-        try versioning.upgrade_with(
-            versioning.DocumentUpgrades,
-            allocator,
-            self,
-            versioning.CURRENT_SCHEMA_VERSION,
-        );
     }
 };
 
@@ -3194,61 +3164,6 @@ test "gap serialization: round-trip"
     try std.testing.expectEqualStrings("TestGap", gap_ptr.name);
     try std.testing.expectEqual(2.5, gap_ptr.bounds_s.start.as(f64));
     try std.testing.expectEqual(7.5, gap_ptr.bounds_s.end.as(f64));
-}
-
-test "serializable: SerializableRoot.finalize upgrades and enforces the oldest version"
-{
-    const allocator = std.testing.allocator;
-
-    // A v0 timeline is upgraded to the current version.
-    var v0: SerializableRoot = .{
-        .schema_version = 0,
-        .content = .{
-            .timeline = .{
-                .name = "",
-                .children = &.{},
-                .presentation_space_discrete_partitions = .{},
-            },
-        },
-    };
-    try v0.finalize(allocator);
-    try std.testing.expectEqual(
-        versioning.CURRENT_SCHEMA_VERSION,
-        v0.schema_version,
-    );
-
-    // Current data is left untouched.
-    var current: SerializableRoot = .{
-        .content = .{ .collection = .{ .children = &.{} } },
-    };
-    try current.finalize(allocator);
-    try std.testing.expectEqual(
-        versioning.CURRENT_SCHEMA_VERSION,
-        current.schema_version,
-    );
-
-    // Collections did not exist before OLDEST_COLLECTION_VERSION.
-    if (versioning.OLDEST_COLLECTION_VERSION > 0)
-    {
-        var too_old: SerializableRoot = .{
-            .schema_version = versioning.OLDEST_COLLECTION_VERSION - 1,
-            .content = .{ .collection = .{ .children = &.{} } },
-        };
-        try std.testing.expectError(
-            error.UpgradeNotSupported,
-            too_old.finalize(allocator),
-        );
-    }
-
-    // Newer than this library: unreadable.
-    var newer: SerializableRoot = .{
-        .schema_version = versioning.CURRENT_SCHEMA_VERSION + 1,
-        .content = .{ .collection = .{ .children = &.{} } },
-    };
-    try std.testing.expectError(
-        error.SchemaVersionNewerThanSupported,
-        newer.finalize(allocator),
-    );
 }
 
 /// Test hooks for `convert`: rename every clip.

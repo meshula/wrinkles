@@ -4,12 +4,17 @@
 //! (timeline or collection).  Any change to the format, including to nested
 //! types, bumps that one version.
 //!
+//! Only the current version has a parser.  Older TLA/TLCA text is upgraded
+//! by single-version text steps (bytes in, bytes out) before it is parsed,
+//! and writing an older version runs the downgrade steps over the current
+//! text (see `ascii.zig`).  TLB/TLCB relies on FlatBuffers schema evolution
+//! instead (see `binary.OLDEST_READABLE_SCHEMA_VERSION`).
+//!
 //! This module provides:
 //! - `CURRENT_SCHEMA_VERSION`, the version this library reads and writes
-//! - `DocumentUpgrades` / `DocumentDowngrades`: comptime tables of
-//!   single-version steps on the whole document (`SerializableRoot`),
-//!   checked for completeness at compile time
-//! - `upgrade_with` / `downgrade_with`, which walk those tables
+//! - `TextUpgrades` / `TextDowngrades`: comptime tables of single-version
+//!   text steps, checked for completeness at compile time
+//! - `upgrade_with` / `downgrade_with`, which walk such tables
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -38,9 +43,14 @@ pub const CURRENT_SCHEMA_VERSION: u32 = 1;
 //
 // To add a schema version:
 // 1. Bump `CURRENT_SCHEMA_VERSION`.
-// 2. Add the `N-1 -> N` step to `DocumentUpgrades` (a transform, or
-//    `.none`); a transform handles each root kind it affects.
-// 3. Optionally add the `N -> N-1` step to `DocumentDowngrades`.
+// 2. Add the `N-1 -> N` step to `TextUpgrades` (a transform, or `.none`),
+//    and the `N -> N-1` step to `TextDowngrades` if older versions should
+//    stay writable.  A step rewrites the document text; it may leave the
+//    root `.schema_version` alone (the driver updates it).
+// 3. Add a golden pair under `test_files/versioning/`
+//    (`vN-1_<name>.tla` <-> `vN_<name>.tla`).
+// 4. If the TLB change is not FlatBuffers-compatible, freeze the old TLB
+//    reader (see `binary.OLDEST_READABLE_SCHEMA_VERSION`).
 
 /// Errors produced when moving data between schema versions.
 pub const VersionError = error{
@@ -384,72 +394,41 @@ pub fn downgrade_targets(
     }
 }
 
-const serializable = @import("serializable.zig");
-const SerializableRoot = serializable.SerializableRoot;
+/// A TLA/TLCA document's text at `schema_version`.  Text steps replace
+/// `bytes` (allocating the new text with the allocator they are given).
+pub const TextDocument = struct {
+    schema_version: u32,
+    bytes: []const u8,
+};
 
-/// Oldest timeline document version that can be read.  v0 is
-/// OTIO-JSON-shaped data produced by the legacy importer.
-pub const OLDEST_TIMELINE_VERSION: u32 = 0;
+/// Oldest timeline document version that can be read.
+pub const OLDEST_TIMELINE_VERSION: u32 = 1;
 
-/// Oldest collection document version that can be read.  Collections were
-/// introduced in v1.
+/// Oldest collection document version that can be read.
 pub const OLDEST_COLLECTION_VERSION: u32 = 1;
 
-/// v0 -> v1: fill in transition containers missing from OTIO-JSON-shaped
-/// timelines.  (No v0 collections exist; `SerializableRoot.finalize` rejects
-/// them before the table runs.)
-fn upgrade_document_v0_to_v1(
-    allocator: Allocator,
-    root: *SerializableRoot,
-) anyerror!void
-{
-    switch (root.content) {
-        .timeline => |*timeline|
-            try serializable.fix_v0_transitions(
-                allocator,
-                timeline,
-            ),
-        .collection => return VersionError.UpgradeNotSupported,
-    }
-}
+/// Text upgrade steps.  None are registered yet.
+pub const TextUpgrades = TransformTable(TextDocument, .upgrade, &.{});
 
-/// Document upgrade steps.  Each step handles every root kind it applies
-/// to; the version lives on the root.
-pub const DocumentUpgrades = TransformTable(
-    SerializableRoot,
-    .upgrade,
-    &.{
-        .{
-            .from = 0,
-            .to = 1,
-            .change = .{ .transform = upgrade_document_v0_to_v1 },
-        },
-    },
-);
-
-/// Document downgrade steps.  None are registered yet.
-pub const DocumentDowngrades = TransformTable(
-    SerializableRoot,
-    .downgrade,
-    &.{},
-);
+/// Text downgrade steps.  None are registered yet.
+pub const TextDowngrades = TransformTable(TextDocument, .downgrade, &.{});
 
 comptime {
     const oldest = @min(OLDEST_TIMELINE_VERSION, OLDEST_COLLECTION_VERSION);
     if (
         upgrade_table_problem(
-            DocumentUpgrades,
+            TextUpgrades,
             oldest,
             CURRENT_SCHEMA_VERSION,
         )
     ) |problem|
     {
-        @compileError("DocumentUpgrades: " ++ problem);
+        @compileError("TextUpgrades: " ++ problem);
     }
-    if (downgrade_table_problem(DocumentDowngrades, CURRENT_SCHEMA_VERSION))
+    if (downgrade_table_problem(TextDowngrades, CURRENT_SCHEMA_VERSION))
         |problem|
     {
-        @compileError("DocumentDowngrades: " ++ problem);
+        @compileError("TextDowngrades: " ++ problem);
     }
 }
 
@@ -476,62 +455,19 @@ fn at_least(
 
 /// Schema versions a timeline document can be written as, newest first.
 pub const TIMELINE_WRITE_VERSIONS = at_least(
-    downgrade_targets(DocumentDowngrades, CURRENT_SCHEMA_VERSION),
+    downgrade_targets(TextDowngrades, CURRENT_SCHEMA_VERSION),
     OLDEST_TIMELINE_VERSION,
 );
 
 /// Schema versions a collection document can be written as, newest first.
 pub const COLLECTION_WRITE_VERSIONS = at_least(
-    downgrade_targets(DocumentDowngrades, CURRENT_SCHEMA_VERSION),
+    downgrade_targets(TextDowngrades, CURRENT_SCHEMA_VERSION),
     OLDEST_COLLECTION_VERSION,
 );
 
 // ----------------------------------------------------------------------------
 // Tests
 // ----------------------------------------------------------------------------
-
-test "versioning: DocumentUpgrades is a no-op at the current version"
-{
-    const allocator = std.testing.allocator;
-
-    var root: SerializableRoot = .{
-        .content = .{
-            .timeline = .{
-                .name = "",
-                .children = &.{},
-                .presentation_space_discrete_partitions = .{},
-            },
-        },
-    };
-
-    try upgrade_with(
-        DocumentUpgrades,
-        allocator,
-        &root,
-        CURRENT_SCHEMA_VERSION,
-    );
-    try std.testing.expectEqual(CURRENT_SCHEMA_VERSION, root.schema_version);
-}
-
-test "versioning: DocumentUpgrades rejects data newer than supported"
-{
-    const allocator = std.testing.allocator;
-
-    var root: SerializableRoot = .{
-        .schema_version = CURRENT_SCHEMA_VERSION + 1,
-        .content = .{ .collection = .{ .children = &.{} } },
-    };
-
-    try std.testing.expectError(
-        VersionError.SchemaVersionNewerThanSupported,
-        upgrade_with(
-            DocumentUpgrades,
-            allocator,
-            &root,
-            CURRENT_SCHEMA_VERSION,
-        ),
-    );
-}
 
 /// Stand-in for a versioned schema type: records which transforms ran, in
 /// order, and the version each one saw.

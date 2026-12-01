@@ -22,6 +22,7 @@ const format_m = @import("format.zig");
 
 const ascii = @import("ascii.zig");
 const serializable = @import("serializable.zig");
+const versioning = @import("versioning.zig");
 const json_metadata = @import("../json_metadata.zig");
 
 const SerializableObjectTypes = enum {
@@ -1414,9 +1415,6 @@ test "read_from_file with all_except_metadata on OTIO JSON file"
 // Codec interface (see adapter.zig)
 // ----------------------------------------------------------------------------
 
-/// Schema version of data converted from OTIO JSON.
-const OTIO_JSON_VERSION: u32 = 0;
-
 /// Name of the track created when a non-timeline OTIO root (e.g. a bare
 /// Clip) is wrapped in a timeline.
 const WRAPPER_TRACK_NAME = "Track-001";
@@ -1620,13 +1618,16 @@ pub const TimelineCodec = struct {
         const source = try reader.allocRemaining(allocator, .unlimited);
         defer allocator.free(source);
 
-        // OTIO JSON is schema version 0; the adapter upgrades it.
+        var content = try otio_json_to_serializable_timeline(
+            allocator,
+            source,
+        );
+        errdefer content.deinit(allocator);
+        try serializable.fix_otio_transitions(allocator, &content);
+
         return .{
-            .schema_version = OTIO_JSON_VERSION,
-            .content = try otio_json_to_serializable_timeline(
-                allocator,
-                source,
-            ),
+            .schema_version = versioning.CURRENT_SCHEMA_VERSION,
+            .content = content,
         };
     }
 };
@@ -1647,6 +1648,59 @@ fn test_import(
     var reader: std.Io.Reader = .fixed(bytes);
     const doc = try TimelineCodec.read(allocator, &reader, .{});
     return doc.content;
+}
+
+test "legacy_json: imported transitions without a kind get the default"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const original = try std.Io.Dir.cwd().readFileAlloc(
+        std.testing.io,
+        "otio_sample_data/transition.otio",
+        allocator,
+        .unlimited,
+    );
+    // drop the transition kind
+    const without_kind = try std.mem.replaceOwned(
+        u8,
+        allocator,
+        original,
+        "\"transition_type\": \"SMPTE_Dissolve\"",
+        "\"transition_type\": \"\"",
+    );
+    try std.testing.expect(!std.mem.eql(u8, original, without_kind));
+
+    var reader: std.Io.Reader = .fixed(without_kind);
+    const doc = try TimelineCodec.read(allocator, &reader, .{});
+    try std.testing.expectEqual(
+        versioning.CURRENT_SCHEMA_VERSION,
+        doc.schema_version,
+    );
+
+    var transitions: usize = 0;
+    for (doc.content.children)
+        |child|
+    {
+        if (child != .track)
+        {
+            continue;
+        }
+        for (child.track.children)
+            |item|
+        {
+            if (item == .transition)
+            {
+                try std.testing.expectEqualStrings(
+                    "SMPTE_Dissolve",
+                    item.transition.kind,
+                );
+                transitions += 1;
+            }
+        }
+    }
+    try std.testing.expect(transitions > 0);
 }
 
 test "legacy_json: whole-number float rates infer discrete partitions"

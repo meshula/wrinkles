@@ -30,8 +30,11 @@
 //! and agreement with the `FormatDescriptor` flags, are checked at compile
 //! time (see "Codec dispatch" below).
 //!
-//! Every read applies `ReadOptions.content_filter` and upgrades the result
-//! to `versioning.CURRENT_SCHEMA_VERSION` (`SerializableRoot.finalize`).
+//! Every read applies `ReadOptions.content_filter`, and returns a root at
+//! `versioning.CURRENT_SCHEMA_VERSION`: codecs upgrade older documents
+//! (TLA/TLCA with text steps; TLB/TLCB through FlatBuffers evolution).
+//! Writing an older `WriteOptions.target_version` is supported by codecs
+//! that declare a `Downgrades` table (TLA/TLCA).
 //!
 //! ## Memory Ownership
 //!
@@ -222,13 +225,12 @@ pub fn descriptor(
 /// content (see serializable.zig).
 pub const SerializableRoot = serializable_types.SerializableRoot;
 
-/// Apply the read-side content filter and bring `root` up to the current
-/// schema version.  Every read path calls this.
+/// Apply the read-side content filter.  Every read path calls this.
 fn finish_read(
     root: *SerializableRoot,
     allocator: std.mem.Allocator,
     options: ReadOptions,
-) !void
+) void
 {
     if (options.content_filter == .all_except_metadata)
     {
@@ -237,7 +239,6 @@ fn finish_read(
             .collection => |*c| c.drop_metadata(allocator),
         }
     }
-    try root.finalize(allocator);
 }
 
 // ============================================================================
@@ -419,95 +420,71 @@ pub fn read_root(
                 };
                 errdefer root.deinit(allocator);
 
-                try finish_read(&root, allocator, options);
+                finish_read(&root, allocator, options);
                 return root;
             }
         },
     }
 }
 
-/// A root ready to encode: either the caller's root, or an owned downgraded
-/// copy of it.
-const PreparedRoot = struct {
-    root: SerializableRoot,
-    owned: bool,
-
-    fn deinit(
-        self: *@This(),
-        allocator: std.mem.Allocator,
-    ) void
-    {
-        if (self.owned)
-        {
-            self.root.deinit(allocator);
-        }
-    }
-};
-
-/// Bring `root` to `target_version` for writing, using the given downgrade
-/// tables.  `root` itself is never modified.
-fn prepare_for_write_with(
-    comptime DocumentDowngrades: type,
-    allocator: std.mem.Allocator,
+/// The schema version to write `root` as in `format`:
+/// `maybe_target_version`, or the current version.
+///
+/// Codecs that can write older versions declare `Downgrades` (a
+/// `versioning` text downgrade table, see ascii.zig); the others can only
+/// write the current version.  Checked before anything is written.
+fn write_version(
+    comptime format: FileFormat,
     root: SerializableRoot,
     maybe_target_version: ?u32,
-) !PreparedRoot
+) !u32
 {
-    const target = maybe_target_version orelse return .{
-        .root = root,
-        .owned = false,
-    };
-    const current = root.schema_version;
+    const current = versioning.CURRENT_SCHEMA_VERSION;
+    const target = maybe_target_version orelse return current;
     if (target == current)
     {
-        return .{ .root = root, .owned = false };
+        return current;
     }
     if (target > current)
     {
         return error.DowngradeTargetIsNewer;
     }
 
-    // Check the whole chain (and that the root kind existed at `target`)
-    // before paying for a copy.
+    const ns = comptime codec_namespace(format).?;
+    if (comptime !@hasDecl(ns, "Downgrades"))
+    {
+        return error.DowngradeNotSupported;
+    }
     const oldest: u32 = switch (root.content) {
         .timeline => versioning.OLDEST_TIMELINE_VERSION,
         .collection => versioning.OLDEST_COLLECTION_VERSION,
     };
     if (
         target < oldest
-        or !versioning.downgrade_supported(
-            DocumentDowngrades,
-            current,
-            target,
-        )
+        or !versioning.downgrade_supported(ns.Downgrades, current, target)
     )
     {
         return error.DowngradeNotSupported;
     }
-
-    var copy = try root.clone(allocator);
-    errdefer copy.deinit(allocator);
-    try versioning.downgrade_with(
-        DocumentDowngrades,
-        allocator,
-        &copy,
-        target,
-    );
-    return .{ .root = copy, .owned = true };
+    return target;
 }
 
-fn prepare_for_write(
-    allocator: std.mem.Allocator,
+/// `write_version` for a runtime `format` (bundles and read-only formats
+/// are left to `write_root` to reject).
+fn check_write_version(
+    format: FileFormat,
     root: SerializableRoot,
     maybe_target_version: ?u32,
-) !PreparedRoot
+) !void
 {
-    return try prepare_for_write_with(
-        versioning.DocumentDowngrades,
-        allocator,
-        root,
-        maybe_target_version,
-    );
+    switch (format) {
+        inline else => |fmt| {
+            if (comptime !descriptor(fmt).is_bundle and has_write(fmt))
+            {
+                _ = try write_version(fmt, root, maybe_target_version);
+            }
+        },
+    }
 }
 
 /// Write a serializable root to `writer` in `format`, at
@@ -546,21 +523,19 @@ pub fn write_root(
                     return error.NotACollectionFormat;
                 }
 
-                var prepared = try prepare_for_write(
-                    allocator,
+                const version = try write_version(
+                    fmt,
                     root,
                     options.target_version,
                 );
-                defer prepared.deinit(allocator);
-
                 const content = if (comptime desc.is_collection) (
-                    prepared.root.content.collection
+                    root.content.collection
                 )
-                else prepared.root.content.timeline;
+                else root.content.timeline;
                 try ns.write(
                     allocator,
                     .{
-                        .schema_version = prepared.root.schema_version,
+                        .schema_version = version,
                         .content = content,
                     },
                     writer,
@@ -650,15 +625,9 @@ pub fn write_root_to_file(
         return;
     }
 
-    // Downgrade before creating the file, so a failure leaves nothing behind.
-    var prepared = try prepare_for_write(
-        allocator,
-        root,
-        options.target_version,
-    );
-    defer prepared.deinit(allocator);
-    var prepared_options = options;
-    prepared_options.target_version = null;
+    // Check the target version before creating the file, so a failure
+    // leaves nothing behind.
+    try check_write_version(format, root, options.target_version);
 
     const file = try std.Io.Dir.cwd().createFile(io, file_path, .{});
     defer file.close(io);
@@ -667,7 +636,7 @@ pub fn write_root_to_file(
     var file_writer = file.writer(io, &write_buffer);
     const writer = &file_writer.interface;
 
-    try write_root(allocator, prepared.root, writer, format, prepared_options);
+    try write_root(allocator, root, writer, format, options);
     try writer.flush();
 }
 
@@ -1661,91 +1630,6 @@ test "adapter: target_version"
     try std.testing.expectEqualStrings(before, after);
 }
 
-/// A made-up timeline downgrade from the current version to the one before
-/// it, which renames the timeline.
-fn fake_downgrade_rename(
-    allocator: std.mem.Allocator,
-    root: *SerializableRoot,
-) anyerror!void
-{
-    const timeline = &root.content.timeline;
-    const renamed = try std.fmt.allocPrint(
-        allocator,
-        "{s} (v{d})",
-        .{ timeline.name, root.schema_version - 1 },
-    );
-    allocator.free(timeline.name);
-    timeline.name = renamed;
-}
-
-test "adapter: writing an older version downgrades a copy"
-{
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-
-    const current = versioning.CURRENT_SCHEMA_VERSION;
-    const FakeDocumentDowngrades = versioning.TransformTable(
-        SerializableRoot,
-        .downgrade,
-        &.{
-            .{
-                .from = current,
-                .to = current - 1,
-                .change = .{ .transform = fake_downgrade_rename },
-            },
-        },
-    );
-
-    var root = try serializable.read_from_file(
-        allocator,
-        io,
-        TEST_TIMELINE_METADATA_PATH,
-        .{},
-    );
-    defer root.deinit(allocator);
-    const before = try root_as_text(allocator, root);
-    defer allocator.free(before);
-    const original_name = try allocator.dupe(u8, root.content.timeline.name);
-    defer allocator.free(original_name);
-
-    var prepared = try prepare_for_write_with(
-        FakeDocumentDowngrades,
-        allocator,
-        root,
-        current - 1,
-    );
-    defer prepared.deinit(allocator);
-
-    try std.testing.expect(prepared.owned);
-    try std.testing.expectEqual(current - 1, prepared.root.schema_version);
-    const expected_name = try std.fmt.allocPrint(
-        allocator,
-        "{s} (v{d})",
-        .{ original_name, current - 1 },
-    );
-    defer allocator.free(expected_name);
-    try std.testing.expectEqualStrings(
-        expected_name,
-        prepared.root.content.timeline.name,
-    );
-
-    // The downgraded copy encodes with the older version number.
-    const text = try root_as_text(allocator, prepared.root);
-    defer allocator.free(text);
-    const header = try std.fmt.allocPrint(
-        allocator,
-        ".schema_version = {d},",
-        .{current - 1},
-    );
-    defer allocator.free(header);
-    try std.testing.expect(std.mem.startsWith(u8, text, header));
-
-    // The caller's data is untouched.
-    const after = try root_as_text(allocator, root);
-    defer allocator.free(after);
-    try std.testing.expectEqualStrings(before, after);
-}
-
 /// Test helper: a TLCA document with one nested timeline.  `root_version`
 /// and `nested_version` are inserted verbatim (e.g. ".schema_version = 1,"
 /// or "").
@@ -1951,44 +1835,6 @@ test "adapter: content_filter all_except_metadata drops metadata"
         .{ .content_filter = .all_except_metadata },
     );
     try std.testing.expect(without_md.content.timeline.metadata_map == null);
-}
-
-test "adapter: older schema versions are upgraded on read"
-{
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
-    const io = std.testing.io;
-
-    var tmp = std.testing.tmpDir(.{});
-    defer tmp.cleanup();
-
-    // Rewrite a known-good file as schema_version 0.
-    const source = try std.Io.Dir.cwd().readFileAlloc(
-        io,
-        TEST_TIMELINE_PATH,
-        allocator,
-        .unlimited,
-    );
-    const v1_header = ".schema_version = 1,";
-    try std.testing.expect(std.mem.startsWith(u8, source, v1_header));
-    const v0_source = try std.mem.concat(
-        allocator,
-        u8,
-        &.{ ".schema_version = 0,", source[v1_header.len..] },
-    );
-
-    try tmp.dir.writeFile(
-        io,
-        .{ .sub_path = "v0.tla", .data = v0_source },
-    );
-    const path = try tmp_path(allocator, tmp, "v0.tla");
-
-    const root = try serializable.read_from_file(allocator, io, path, .{});
-    try std.testing.expectEqual(
-        versioning.CURRENT_SCHEMA_VERSION,
-        root.schema_version,
-    );
 }
 
 test "adapter: FileFormat.from_path"

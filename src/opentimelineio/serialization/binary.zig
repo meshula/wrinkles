@@ -25,6 +25,7 @@ const tlb = @import("tlb_schema").tlb;
 // local
 const ascii = @import("ascii.zig");
 const serializable = @import("serializable.zig");
+const versioning = @import("versioning.zig");
 const format_m = @import("format.zig");
 
 /// Metadata types from serialization module
@@ -64,6 +65,38 @@ fn lap(
 pub const TLB_MAGIC: [4]u8 = .{ 'O', 'T', 'F', 'B' };
 pub const TLB_FORMAT_VERSION: u32 = 1;
 pub const TLB_HEADER_SIZE: usize = 16;
+
+/// Oldest schema version a TLB/TLCB buffer can have and still be read by
+/// this (current) reader.
+///
+/// TLB relies on FlatBuffers schema evolution: a schema version change that
+/// only adds optional fields (or deprecates old ones) in `tlb.fbs` keeps
+/// older buffers readable, so this stays put.  A change that is not
+/// FlatBuffers-compatible must copy the old generated reader to
+/// `tlb_schema/tlb_vN.zig`, convert older buffers with it, and raise this.
+/// Older versions cannot be written as TLB.
+pub const OLDEST_READABLE_SCHEMA_VERSION: u32 = 1;
+
+/// Accept a decoded document's schema version and report it as current
+/// (see `OLDEST_READABLE_SCHEMA_VERSION`).
+fn as_current_version(
+    allocator: Allocator,
+    doc: anytype,
+) !@TypeOf(doc)
+{
+    var result = doc;
+    errdefer result.content.deinit(allocator);
+    if (result.schema_version > versioning.CURRENT_SCHEMA_VERSION)
+    {
+        return error.SchemaVersionNewerThanSupported;
+    }
+    if (result.schema_version < OLDEST_READABLE_SCHEMA_VERSION)
+    {
+        return error.UpgradeNotSupported;
+    }
+    result.schema_version = versioning.CURRENT_SCHEMA_VERSION;
+    return result;
+}
 
 // Magic(4) + Version(4) + MetadataOffset(8)
 // ----------------------------------------------------------------------------
@@ -4513,10 +4546,13 @@ pub const TimelineCodec = struct {
         const buffer = try reader.allocRemaining(allocator, .unlimited);
         defer allocator.free(buffer);
 
-        return try deserialize_to_serializable_timeline(
+        return try as_current_version(
             allocator,
-            buffer,
-            options.content_filter,
+            try deserialize_to_serializable_timeline(
+                allocator,
+                buffer,
+                options.content_filter,
+            ),
         );
     }
 
@@ -4546,7 +4582,10 @@ pub const CollectionCodec = struct {
         const buffer = try reader.allocRemaining(allocator, .unlimited);
         defer allocator.free(buffer);
 
-        return try deserialize_collection(allocator, buffer);
+        return try as_current_version(
+            allocator,
+            try deserialize_collection(allocator, buffer),
+        );
     }
 
     pub fn write(

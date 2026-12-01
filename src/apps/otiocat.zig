@@ -242,7 +242,8 @@ pub fn usage(
         \\                        using hash references (TLA/TLCA output only)
         \\  -M, --no-metadata     Omit all metadata from output
         \\  --target-version=N    Write schema version N instead of the current
-        \\                        version (downgrades a copy of the data)
+        \\                        version (downgrades the written text; TLA/TLCA
+        \\                        only, TLB/TLCB always write the current one)
         \\  --list-target-versions  Print the schema versions that can be
         \\                        written, then exit
         \\
@@ -322,6 +323,11 @@ fn print_target_versions(
         }
         try w.writeByte('\n');
     }
+    try w.writeAll(
+        "Older versions are written as TLA/TLCA text only (including "
+        ++ "bundles with TLA\ncontent); TLB/TLCB always write the current "
+        ++ "version.\n",
+    );
     try w.flush();
 }
 

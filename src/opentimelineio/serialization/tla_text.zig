@@ -384,6 +384,43 @@ pub fn parse(
     };
 }
 
+/// The source text of the value of the root field `name` (e.g.
+/// `"schema_version"`), or null if the document has no such field.
+///
+/// Stops at the first match and builds nothing, so a field written first
+/// costs one line of scanning.  `allocator` is only used to unescape
+/// `.@"quoted"` field names; use an arena.
+pub fn root_field_span(
+    allocator: std.mem.Allocator,
+    source: [:0]const u8,
+    name: []const u8,
+) ParseError!?[]const u8
+{
+    var parser: Parser = .{ .allocator = allocator, .source = source };
+    parser.skip_whitespace();
+    var close: u8 = 0;
+    if (std.mem.startsWith(u8, parser.rest(), ".{"))
+    {
+        parser.index += 2;
+        close = '}';
+    }
+
+    var first = true;
+    while (try parser.next_item(close, &first))
+    {
+        const field = try parser.tag();
+        try parser.expect('=');
+        parser.skip_whitespace();
+        const start = parser.index;
+        try parser.skip_value();
+        if (std.mem.eql(u8, field, name))
+        {
+            return source[start..parser.index];
+        }
+    }
+    return null;
+}
+
 const Parser = struct {
     allocator: std.mem.Allocator,
     source: [:0]const u8,
@@ -1155,6 +1192,37 @@ test "tla_text: errors"
         &diagnostics,
     ) catch {};
     try std.testing.expectEqual(@as(usize, 4), diagnostics.line);
+}
+
+test "tla_text: root_field_span finds root fields only"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const source =
+        \\.name = ".version = 9",
+        \\.child = .{ .version = 8 },
+        \\.meta = { "version": 7 },
+        \\.version = 3,
+        \\.after = 1,
+    ;
+    try std.testing.expectEqualStrings(
+        "3",
+        (try root_field_span(allocator, source, "version")).?,
+    );
+    try std.testing.expectEqualStrings(
+        ".{ .version = 8 }",
+        (try root_field_span(allocator, source, "child")).?,
+    );
+    try std.testing.expectEqual(
+        null,
+        try root_field_span(allocator, source, "missing"),
+    );
+    try std.testing.expectEqualStrings(
+        "2",
+        (try root_field_span(allocator, ".{ .version = 2 }", "version")).?,
+    );
 }
 
 test "tla_text: number_string metadata is rejected on write"

@@ -1105,13 +1105,54 @@ fn write_document(
     defer arena.deinit();
     const scratch = arena.allocator();
 
+    const current = versioning.CURRENT_SCHEMA_VERSION;
+    if (doc.schema_version == current)
+    {
+        return write_current(
+            Content,
+            scratch,
+            doc.content,
+            metadata_mode,
+            writer,
+        );
+    }
+
+    // an older version: write the current text, then downgrade it
+    var buffer: std.Io.Writer.Allocating = .init(scratch);
+    try write_current(
+        Content,
+        scratch,
+        doc.content,
+        metadata_mode,
+        &buffer.writer,
+    );
+    try writer.writeAll(
+        try downgrade_text(
+            versioning.TextDowngrades,
+            current,
+            scratch,
+            buffer.written(),
+            doc.schema_version,
+        ),
+    );
+}
+
+/// Write `content` as a current-version TLA/TLCA document.
+fn write_current(
+    comptime Content: type,
+    scratch: std.mem.Allocator,
+    content: Content,
+    metadata_mode: format_m.WriteOptions.MetadataMode,
+    writer: *std.Io.Writer,
+) !void
+{
     const Core = serializable.Core;
-    const version = doc.schema_version;
+    const version = versioning.CURRENT_SCHEMA_VERSION;
     switch (metadata_mode) {
         .hash_reference => {
             try tla_text.write(
                 writer,
-                document_layout(Core, doc.content, version),
+                document_layout(Core, content, version),
             );
         },
         .no_metadata => {
@@ -1122,7 +1163,7 @@ fn write_document(
                 StripMetadata,
                 &hooks,
                 scratch,
-                doc.content,
+                content,
             );
             try tla_text.write(
                 writer,
@@ -1141,7 +1182,7 @@ fn write_document(
                 InlineMetadata,
                 &hooks,
                 scratch,
-                doc.content,
+                content,
             );
             try tla_text.write(
                 writer,
@@ -1534,6 +1575,98 @@ test "collection serialization: tlca to tlcb cross-format"
 // Codec interface (see adapter.zig)
 // ----------------------------------------------------------------------------
 
+// ----------------------------------------------------------------------------
+// Schema versions: text steps (see versioning.zig)
+// ----------------------------------------------------------------------------
+
+/// The root `.schema_version` of TLA/TLCA text.
+fn text_schema_version(
+    scratch: std.mem.Allocator,
+    source: [:0]const u8,
+) !u32
+{
+    const span = (
+        try tla_text.root_field_span(scratch, source, "schema_version")
+        orelse return error.MissingField
+    );
+    return std.fmt.parseInt(u32, span, 0) catch error.InvalidNumber;
+}
+
+/// `source` with its root `.schema_version` set to `version`.
+fn with_schema_version(
+    scratch: std.mem.Allocator,
+    source: []const u8,
+    version: u32,
+) ![:0]const u8
+{
+    const terminated = try scratch.dupeSentinel(u8, source, 0);
+    const span = (
+        try tla_text.root_field_span(scratch, terminated, "schema_version")
+        orelse return error.MissingField
+    );
+    const start = @intFromPtr(span.ptr) - @intFromPtr(terminated.ptr);
+    return try std.fmt.allocPrintSentinel(
+        scratch,
+        "{s}{d}{s}",
+        .{ source[0..start], version, source[start + span.len ..] },
+        0,
+    );
+}
+
+/// Bring TLA/TLCA `source` up to `current` with the text steps in
+/// `Upgrades`.  Text already at `current` is returned as is.
+///
+/// `noinline`: this is a cold path, and inlining it into `parse_tla`
+/// measurably slows the parse that follows (about 7% on large files read
+/// without metadata).
+noinline fn upgrade_text(
+    comptime Upgrades: type,
+    comptime current: u32,
+    scratch: std.mem.Allocator,
+    source: [:0]const u8,
+    oldest: u32,
+) ![:0]const u8
+{
+    const version = try text_schema_version(scratch, source);
+    if (version == current)
+    {
+        return source;
+    }
+    if (version > current)
+    {
+        return error.SchemaVersionNewerThanSupported;
+    }
+    if (version < oldest)
+    {
+        return error.UpgradeNotSupported;
+    }
+
+    var doc: versioning.TextDocument = .{
+        .schema_version = version,
+        .bytes = source,
+    };
+    try versioning.upgrade_with(Upgrades, scratch, &doc, current);
+    return try with_schema_version(scratch, doc.bytes, current);
+}
+
+/// Bring current-version TLA/TLCA `text` down to `target` with the text
+/// steps in `Downgrades`.
+fn downgrade_text(
+    comptime Downgrades: type,
+    comptime current: u32,
+    scratch: std.mem.Allocator,
+    text: []const u8,
+    target: u32,
+) ![]const u8
+{
+    var doc: versioning.TextDocument = .{
+        .schema_version = current,
+        .bytes = text,
+    };
+    try versioning.downgrade_with(Downgrades, scratch, &doc, target);
+    return try with_schema_version(scratch, doc.bytes, target);
+}
+
 /// Parse a TLA document with layout `Layout` from `reader` and convert it
 /// to a `Document(Content)`.  The result owns all of its memory and is
 /// freed with its `deinit`.
@@ -1543,6 +1676,9 @@ test "collection serialization: tlca to tlcb cross-format"
 /// deep-copied into `allocator`, which also takes ownership of the strings
 /// the parser leaves pointing into the source.  The position of a syntax
 /// error is logged.
+///
+/// Older documents are upgraded with `versioning.TextUpgrades` before they
+/// are parsed, so the result is always at the current schema version.
 fn parse_tla(
     comptime Layout: type,
     comptime Content: type,
@@ -1561,8 +1697,27 @@ fn parse_tla(
         0,
     );
 
+    const is_collection = comptime std.mem.eql(
+        u8,
+        Layout.schema_name,
+        "Collection",
+    );
+    const current_source = try upgrade_text(
+        versioning.TextUpgrades,
+        versioning.CURRENT_SCHEMA_VERSION,
+        scratch,
+        source,
+        if (is_collection) versioning.OLDEST_COLLECTION_VERSION
+        else versioning.OLDEST_TIMELINE_VERSION,
+    );
+
     var diagnostics: tla_text.Diagnostics = .{};
-    const parsed = tla_text.parse(Layout, scratch, source, &diagnostics)
+    const parsed = tla_text.parse(
+        Layout,
+        scratch,
+        current_source,
+        &diagnostics,
+    )
     catch |err| {
         log.warn(
             "{t} at line {d}, column {d}",
@@ -1585,6 +1740,9 @@ fn parse_tla(
 
 /// TLA: timeline document in TLA text.
 pub const TimelineCodec = struct {
+    /// Older versions are written by downgrading the current text.
+    pub const Downgrades = versioning.TextDowngrades;
+
     pub fn read(
         allocator: std.mem.Allocator,
         reader: *std.Io.Reader,
@@ -1630,6 +1788,9 @@ pub const TimelineCodec = struct {
 
 /// TLCA: collection document in TLA text.
 pub const CollectionCodec = struct {
+    /// Older versions are written by downgrading the current text.
+    pub const Downgrades = versioning.TextDowngrades;
+
     pub fn read(
         allocator: std.mem.Allocator,
         reader: *std.Io.Reader,
@@ -1662,3 +1823,141 @@ pub const CollectionCodec = struct {
         );
     }
 };
+
+/// Made-up text step for a fake schema version 2 that renames marker
+/// `color` to `marker_color`.
+fn fake_upgrade_marker_color(
+    allocator: std.mem.Allocator,
+    doc: *versioning.TextDocument,
+) anyerror!void
+{
+    doc.bytes = try std.mem.replaceOwned(
+        u8,
+        allocator,
+        doc.bytes,
+        ".color = ",
+        ".marker_color = ",
+    );
+}
+
+/// The reverse of `fake_upgrade_marker_color`.
+fn fake_downgrade_marker_color(
+    allocator: std.mem.Allocator,
+    doc: *versioning.TextDocument,
+) anyerror!void
+{
+    doc.bytes = try std.mem.replaceOwned(
+        u8,
+        allocator,
+        doc.bytes,
+        ".marker_color = ",
+        ".color = ",
+    );
+}
+
+const FakeTextUpgrades = versioning.TransformTable(
+    versioning.TextDocument,
+    .upgrade,
+    &.{
+        .{
+            .from = 1,
+            .to = 2,
+            .change = .{ .transform = fake_upgrade_marker_color },
+        },
+    },
+);
+
+const FakeTextDowngrades = versioning.TransformTable(
+    versioning.TextDocument,
+    .downgrade,
+    &.{
+        .{
+            .from = 2,
+            .to = 1,
+            .change = .{ .transform = fake_downgrade_marker_color },
+        },
+    },
+);
+
+test "tla: text steps upgrade older documents before parsing"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const v1: [:0]const u8 =
+        \\.schema_version = 1,
+        \\.name = "v1 file with \".color = \" in a string",
+        \\.markers = [
+        \\    .{ .marked_range = [0, 1], .color = "red" },
+        \\],
+        \\
+    ;
+
+    const upgraded = try upgrade_text(FakeTextUpgrades, 2, allocator, v1, 1);
+    try std.testing.expectEqual(2, try text_schema_version(allocator, upgraded));
+    try std.testing.expect(
+        std.mem.indexOf(u8, upgraded, ".marker_color = \"red\"") != null,
+    );
+
+    // text already at the current version is used as is
+    try std.testing.expectEqual(
+        upgraded.ptr,
+        (try upgrade_text(FakeTextUpgrades, 2, allocator, upgraded, 1)).ptr,
+    );
+
+    // too new, too old, unversioned
+    try std.testing.expectError(
+        error.SchemaVersionNewerThanSupported,
+        upgrade_text(FakeTextUpgrades, 0, allocator, v1, 0),
+    );
+    try std.testing.expectError(
+        error.UpgradeNotSupported,
+        upgrade_text(FakeTextUpgrades, 2, allocator, v1, 2),
+    );
+    try std.testing.expectError(
+        error.MissingField,
+        upgrade_text(FakeTextUpgrades, 2, allocator, ".name = \"\",", 1),
+    );
+
+    // and back down again
+    const downgraded = try downgrade_text(
+        FakeTextDowngrades,
+        2,
+        allocator,
+        upgraded,
+        1,
+    );
+    try std.testing.expectEqualStrings(v1, downgraded);
+}
+
+test "tla: the current version reads and writes without text steps"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const tl = try coverage_timeline(allocator);
+    const text = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+    try std.testing.expect(
+        std.mem.startsWith(
+            u8,
+            text,
+            std.fmt.comptimePrint(
+                ".schema_version = {d},\n",
+                .{versioning.CURRENT_SCHEMA_VERSION},
+            ),
+        ),
+    );
+
+    // a newer document is rejected before parsing
+    const newer = try with_schema_version(
+        allocator,
+        text,
+        versioning.CURRENT_SCHEMA_VERSION + 1,
+    );
+    try std.testing.expectError(
+        error.SchemaVersionNewerThanSupported,
+        test_decode(TimelineCodec, allocator, newer),
+    );
+}
