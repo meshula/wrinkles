@@ -1279,18 +1279,158 @@ pub fn read_from_string(
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    const result = try std.json.parseFromSliceLeaky(
-        std.json.Value,
-        allocator,
-        json_source,
-        .{},
-    );
+    const result = try parse_otio_json(allocator, json_source);
+    if (result != .object)
+    {
+        return error.NotAnOtioSchemaObject;
+    }
 
     return read_otio_object(
         in_allocator,
         result.object,
         content_filter,
     );
+}
+
+/// Parse OTIO JSON.  OTIO's writer (RapidJSON with `kWriteNanAndInfFlag`)
+/// writes non-finite numbers as the bare tokens `NaN`, `Infinity` and
+/// `-Infinity`, which are not JSON, and its reader (`kParseNanAndInfFlag`)
+/// also accepts `Inf` and `-Inf`.  If the standard parse fails, those
+/// tokens are replaced by placeholder strings, the text is parsed again,
+/// and the placeholders are turned back into floats.  Allocates with
+/// `arena`.
+fn parse_otio_json(
+    arena: std.mem.Allocator,
+    source: []const u8,
+) !std.json.Value
+{
+    return std.json.parseFromSliceLeaky(std.json.Value, arena, source, .{})
+    catch |err| {
+        if (err != error.SyntaxError)
+        {
+            return err;
+        }
+        const rewritten = (
+            try replace_non_finite(arena, source)
+            orelse return err
+        );
+        var value = try std.json.parseFromSliceLeaky(
+            std.json.Value,
+            arena,
+            rewritten,
+            .{},
+        );
+        restore_non_finite(&value);
+        return value;
+    };
+}
+
+/// Placeholder strings for non-finite numbers (a NUL byte cannot occur in
+/// OTIO strings), and the values they stand for.
+/// The tokens are exactly those RapidJSON's `kParseNanAndInfFlag` accepts,
+/// longest first.
+const NON_FINITE = [_]struct { []const []const u8, []const u8, f64 }{
+    .{ &.{ "-Infinity", "-Inf" }, "\\u0000-inf", -std.math.inf(f64) },
+    .{ &.{ "Infinity", "Inf" }, "\\u0000inf", std.math.inf(f64) },
+    .{ &.{"NaN"}, "\\u0000nan", std.math.nan(f64) },
+};
+
+/// `source` with bare non-finite number tokens (outside strings) replaced
+/// by placeholder strings, or null if there are none.
+fn replace_non_finite(
+    arena: std.mem.Allocator,
+    source: []const u8,
+) !?[]const u8
+{
+    var result: std.ArrayList(u8) = .empty;
+    var replaced = false;
+    var in_string = false;
+    var i: usize = 0;
+    scan: while (i < source.len)
+    {
+        const char = source[i];
+        if (in_string)
+        {
+            if (char == '\\')
+            {
+                try result.appendSlice(arena, source[i..@min(i + 2, source.len)]);
+                i += 2;
+                continue;
+            }
+            in_string = char != '"';
+        }
+        else if (char == '"')
+        {
+            in_string = true;
+        }
+        else
+        {
+            for (NON_FINITE)
+                |entry|
+            {
+                for (entry[0])
+                    |token|
+                {
+                    const end = i + token.len;
+                    const at_token = (
+                        std.mem.startsWith(u8, source[i..], token)
+                        and (end == source.len or !std.ascii.isAlphanumeric(source[end]))
+                    );
+                    if (at_token)
+                    {
+                        try result.print(arena, "\"{s}\"", .{entry[1]});
+                        replaced = true;
+                        i = end;
+                        continue :scan;
+                    }
+                }
+            }
+        }
+        try result.append(arena, char);
+        i += 1;
+    }
+    return if (replaced) result.items else null;
+}
+
+/// Turn the placeholder strings of `replace_non_finite` back into floats.
+fn restore_non_finite(
+    value: *std.json.Value,
+) void
+{
+    switch (value.*) {
+        .string => |str| {
+            if (str.len == 0 or str[0] != 0)
+            {
+                return;
+            }
+            inline for (NON_FINITE)
+                |entry|
+            {
+                // the placeholder as parsed: "\u0000" is one NUL byte
+                if (std.mem.eql(u8, str[1..], entry[1]["\\u0000".len..]))
+                {
+                    value.* = .{ .float = entry[2] };
+                    return;
+                }
+            }
+        },
+        .array => |arr| {
+            for (arr.items)
+                |*item|
+            {
+                restore_non_finite(item);
+            }
+        },
+        .object => |obj| {
+            var iter = obj.iterator();
+            while (iter.next())
+                |entry|
+            {
+                restore_non_finite(entry.value_ptr);
+            }
+        },
+        else => {},
+    }
 }
 
 test "read_from_file test (simple)"
@@ -1531,6 +1671,43 @@ fn test_import(
     var reader: std.Io.Reader = .fixed(bytes);
     const doc = try TimelineCodec.read(allocator, &reader, .{});
     return doc.content;
+}
+
+test "legacy_json: non-finite numbers and huge integers are read"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    // a token inside a string is left alone
+    const value = try parse_otio_json(
+        allocator,
+        "{\"a\": NaN, \"b\": [-Infinity, Inf], \"c\": \"NaN Inf\"}",
+    );
+    try std.testing.expect(std.math.isNan(value.object.get("a").?.float));
+    const b = value.object.get("b").?.array.items;
+    try std.testing.expectEqual(-std.math.inf(f64), b[0].float);
+    try std.testing.expectEqual(std.math.inf(f64), b[1].float);
+    try std.testing.expectEqualStrings("NaN Inf", value.object.get("c").?.string);
+
+    // the sample OTIO writes with them
+    const tl = try test_import(allocator, "otio_sample_data/big_int.otio");
+    const clip = tl.tracks.children[0].track.children[0].clip;
+    const meta = clip.maybe_metadata_json.?.object;
+    const floats = meta.get("float").?.object;
+    // too big for an i64: kept as a float
+    try std.testing.expect(
+        meta.get("int_test").?.object.get("int128").?.float > 1e38,
+    );
+    try std.testing.expectEqual(
+        std.math.inf(f64),
+        floats.get("floatinf").?.float,
+    );
+    try std.testing.expectEqual(
+        -std.math.inf(f64),
+        floats.get("floatneginf").?.float,
+    );
+    try std.testing.expect(std.math.isNan(floats.get("floatnan").?.float));
 }
 
 test "legacy_json: imported transitions without a kind get the default"
