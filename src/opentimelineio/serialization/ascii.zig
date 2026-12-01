@@ -37,6 +37,7 @@ const format_m = @import("format.zig");
 const tla_text = @import("tla_text.zig");
 const bounds_m = @import("bounds.zig");
 const reflect = @import("reflect.zig");
+const metadata_map = @import("metadata_map.zig");
 
 const log = std.log.scoped(.tla);
 
@@ -193,7 +194,7 @@ const RootMap = struct {};
 const WriteRules = struct {
     scratch: std.mem.Allocator,
     metadata_mode: MetadataMode,
-    collector: MetadataCollector,
+    collector: metadata_map.Collector,
 
     pub fn field_name(
         comptime name: []const u8,
@@ -263,7 +264,7 @@ const WriteRules = struct {
                 .name = value.name,
                 .metadata_map = (
                     if (self.metadata_mode == .no_metadata) null
-                    else own_entries(value.metadata_map)
+                    else metadata_map.own_entries(value.metadata_map)
                 ),
                 .tracks = value.tracks,
                 .discrete_space_partitions = value.discrete_space_partitions,
@@ -288,61 +289,6 @@ const WriteRules = struct {
             },
             .inline_metadata => file.metadata = json,
             .no_metadata => {},
-        }
-    }
-};
-
-/// The object of a timeline's / collection's own metadata, or null.
-fn own_entries(
-    maybe_json: ?std.json.Value,
-) ?std.json.ObjectMap
-{
-    const json = maybe_json orelse return null;
-    return switch (json) {
-        .object => |obj| if (obj.count() > 0) obj else null,
-        else => null,
-    };
-}
-
-/// Builds a document's metadata map: clip and marker metadata by content
-/// hash, plus the root's own entries.
-const MetadataCollector = struct {
-    scratch: std.mem.Allocator,
-    map: std.json.ObjectMap = .empty,
-
-    /// Store `json` under its content hash (once); return the key.
-    fn add(
-        self: *MetadataCollector,
-        json: std.json.Value,
-    ) error{OutOfMemory}![]const u8
-    {
-        const key = json_metadata.hash_key(json);
-        const entry = try self.map.getOrPut(self.scratch, &key);
-        if (!entry.found_existing)
-        {
-            entry.key_ptr.* = try self.scratch.dupe(u8, &key);
-            entry.value_ptr.* = json;
-        }
-        return entry.key_ptr.*;
-    }
-
-    /// Add the root's own entries under their own keys (an entry with a
-    /// key already in the map is already there).
-    fn add_own(
-        self: *MetadataCollector,
-        maybe_json: ?std.json.Value,
-    ) error{OutOfMemory}!void
-    {
-        const obj = own_entries(maybe_json) orelse return;
-        var iter = obj.iterator();
-        while (iter.next())
-            |entry|
-        {
-            const slot = try self.map.getOrPut(self.scratch, entry.key_ptr.*);
-            if (!slot.found_existing)
-            {
-                slot.value_ptr.* = entry.value_ptr.*;
-            }
         }
     }
 };
@@ -445,7 +391,6 @@ fn write_current(
             else content.metadata_map,
         );
     }
-    const map = rules.collector.map;
     const header: struct {
         schema_version: u32,
         name: []const u8 = "",
@@ -455,7 +400,7 @@ fn write_current(
         .schema_version = versioning.CURRENT_SCHEMA_VERSION,
         .name = content.name,
         .description = if (is_collection) content.description else "",
-        .metadata_map = if (map.count() > 0) map else null,
+        .metadata_map = rules.collector.result(),
     };
     try tla_text.write_with(writer, header, &rules);
     try writer.writeAll(body.written());
@@ -475,12 +420,8 @@ fn ReadRules(
     const Map = if (skip) SkippedValue else std.json.ObjectMap;
 
     return struct {
-        scratch: std.mem.Allocator,
-        /// The document's metadata map, once it has been read.
-        maybe_map: ?std.json.ObjectMap = null,
+        resolver: metadata_map.Resolver,
         map_seen: bool = false,
-        /// Keys of the map that clips and markers refer to.
-        referenced: std.StringHashMapUnmanaged(void) = .empty,
 
         const Self = @This();
 
@@ -516,7 +457,7 @@ fn ReadRules(
                     {
                         if (!self.map_seen)
                         {
-                            self.maybe_map = file;
+                            self.resolver.maybe_map = file;
                         }
                     }
                     self.map_seen = true;
@@ -585,67 +526,25 @@ fn ReadRules(
         }
 
         /// The metadata of a clip or marker: inline, or its hash's entry in
-        /// the document's map.
+        /// the document's map (see `metadata_map.Resolver`).
         fn metadata(
             self: *Self,
             maybe_hash: ?[]const u8,
             maybe_inline: ?Meta,
         ) tla_text.ConversionError!?std.json.Value
         {
-            if (maybe_hash != null and maybe_inline != null)
-            {
-                return error.ConflictingClipMetadata;
-            }
             if (skip)
             {
+                if (maybe_hash != null and maybe_inline != null)
+                {
+                    return error.ConflictingClipMetadata;
+                }
                 return null;
             }
             else
             {
-                if (maybe_inline)
-                    |value|
-                {
-                    return value;
-                }
-                const hash = maybe_hash orelse return null;
-                const map = (
-                    self.maybe_map
-                    orelse return error.UnknownMetadataHash
-                );
-                const entry = map.getEntry(hash) orelse {
-                    return error.UnknownMetadataHash;
-                };
-                try self.referenced.put(self.scratch, entry.key_ptr.*, {});
-                return entry.value_ptr.*;
+                return try self.resolver.resolve(maybe_hash, maybe_inline);
             }
-        }
-
-        /// The map's entries that no clip or marker refers to (the root's
-        /// own metadata), or null.
-        fn unreferenced(
-            self: *const Self,
-        ) error{OutOfMemory}!?std.json.Value
-        {
-            const map = self.maybe_map orelse return null;
-            var result: std.json.ObjectMap = .empty;
-            var iter = map.iterator();
-            while (iter.next())
-                |entry|
-            {
-                if (!self.referenced.contains(entry.key_ptr.*))
-                {
-                    try result.put(
-                        self.scratch,
-                        entry.key_ptr.*,
-                        entry.value_ptr.*,
-                    );
-                }
-            }
-            if (result.count() == 0)
-            {
-                return null;
-            }
-            return .{ .object = result };
         }
     };
 }
@@ -665,7 +564,7 @@ fn parse_content(
         else TimelineDocument(RootMap)
     );
 
-    var rules: ReadRules(skip) = .{ .scratch = scratch };
+    var rules: ReadRules(skip) = .{ .resolver = .{ .scratch = scratch } };
     var diagnostics: tla_text.Diagnostics = .{};
     const document = tla_text.parse_with(
         Document,
@@ -689,13 +588,15 @@ fn parse_content(
             orelse return err
         );
         rules = .{
-            .scratch = scratch,
-            .maybe_map = try tla_text.parse_span(
-                std.json.ObjectMap,
-                scratch,
-                source,
-                span,
-            ),
+            .resolver = .{
+                .scratch = scratch,
+                .maybe_map = try tla_text.parse_span(
+                    std.json.ObjectMap,
+                    scratch,
+                    source,
+                    span,
+                ),
+            },
             .map_seen = true,
         };
         break :retry try tla_text.parse_with(
@@ -707,7 +608,7 @@ fn parse_content(
         );
     };
 
-    const own = try rules.unreferenced();
+    const own = try rules.resolver.unreferenced();
     const result = try scratch.create(@typeInfo(Content).pointer.child);
     result.* = (
         if (is_collection) .{
@@ -938,6 +839,7 @@ pub const CollectionCodec = struct {
 // ----------------------------------------------------------------------------
 
 const topology = @import("topology");
+const fixtures = @import("test_fixtures.zig");
 
 /// Test helper: encode `content` with a codec namespace into an owned
 /// buffer.
@@ -1018,294 +920,6 @@ fn test_read_file(
     );
     defer allocator.free(bytes);
     return try test_decode(Codec, allocator, bytes);
-}
-
-fn test_interval(
-    start: f64,
-    end: f64,
-) opentime.ContinuousInterval
-{
-    return .init(.{ .start = start, .end = end });
-}
-
-fn test_json(
-    allocator: std.mem.Allocator,
-    text: []const u8,
-) !std.json.Value
-{
-    return try std.json.parseFromSliceLeaky(
-        std.json.Value,
-        allocator,
-        text,
-        .{},
-    );
-}
-
-/// Test helper: a handle to a heap copy of `value`.
-fn test_handle(
-    allocator: std.mem.Allocator,
-    value: anytype,
-) !Handle
-{
-    const ptr = try allocator.create(@TypeOf(value));
-    ptr.* = value;
-    return .init(ptr);
-}
-
-/// A timeline that uses every type, field and union variant the format can
-/// write, at non-default values (so none is omitted).  Allocate with an
-/// arena.
-fn coverage_timeline(
-    allocator: std.mem.Allocator,
-) !*Timeline
-{
-    const markers = try allocator.dupe(
-        Marker,
-        &.{
-            .{
-                .name = "m",
-                .marked_range = test_interval(0, 1),
-                .color = .blue,
-                .comment = "note",
-                .maybe_metadata_json = try test_json(
-                    allocator,
-                    "{\"marker\": 1}",
-                ),
-            },
-        },
-    );
-    const rate_24: sampling.SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 24 },
-        .start_index = 1,
-    };
-    const rate_ntsc: sampling.SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Rational = .{ .num = 24000, .den = 1001 } },
-    };
-    const clip_metadata = try test_json(allocator, "{\"scene\": \"001\"}");
-
-    // one clip per media data reference / domain variant
-    const media_variants = [_]MediaReference{
-        .{
-            .data_reference = .{ .uri = .{ .target_uri = "file:///a.mov" } },
-            .maybe_bounds_s = test_interval(0, 10),
-            .domain = .picture,
-            .maybe_discrete_partition = rate_24,
-            .interpolating = .snap,
-        },
-        .{
-            .data_reference = .{
-                .signal = .{
-                    .signal_generator = .{
-                        .frequency_hz = 440,
-                        .amplitude = 0.5,
-                        .duration_s = .init(2),
-                        .signal = .sine,
-                    },
-                },
-            },
-            .maybe_bounds_s = test_interval(0, 2),
-            .domain = .audio,
-            .maybe_discrete_partition = rate_24,
-            .bounds_write_policy = .continuous,
-        },
-        .{
-            .data_reference = .{
-                .signal = .{
-                    .signal_generator = .{
-                        .frequency_hz = 1,
-                        .duration_s = .init(1),
-                        .signal = .ramp,
-                    },
-                },
-            },
-            .maybe_bounds_s = null,
-            .domain = .time,
-        },
-        .{
-            .data_reference = .{
-                .image_sequence = .{
-                    .target_url_base = "file:///seq/",
-                    .name_prefix = "shot.",
-                    .name_suffix = ".exr",
-                    .frame_zero_padding = 4,
-                    .missing_frame_policy = .hold,
-                },
-            },
-            .maybe_bounds_s = null,
-            .domain = .metadata,
-        },
-        .{
-            .data_reference = .null,
-            .maybe_bounds_s = null,
-            .domain = .{ .other = "custom" },
-        },
-    };
-
-    var children: std.ArrayList(Handle) = .empty;
-    for (media_variants, 0..)
-        |media, i|
-    {
-        try children.append(
-            allocator,
-            try test_handle(
-                allocator,
-                Clip{
-                    .name = "clip",
-                    .maybe_bounds_s = test_interval(0, 1),
-                    .bounds_write_policy = (
-                        if (i == 0) .discrete else .automatic
-                    ),
-                    .media = media,
-                    // two clips share metadata: stored once
-                    .maybe_metadata_json = (
-                        if (i < 2) clip_metadata else null
-                    ),
-                    .markers = markers,
-                },
-            ),
-        );
-    }
-
-    try children.append(
-        allocator,
-        try test_handle(
-            allocator,
-            schema.Gap{
-                .name = "gap",
-                .bounds_s = test_interval(0, std.math.inf(f64)),
-                .markers = markers,
-            },
-        ),
-    );
-
-    const mappings = [_]topology.Mapping{
-        (topology.MappingAffine{
-            .input_bounds_val = test_interval(0, 1),
-            .input_to_output_xform = .{
-                .offset = .init(0.5),
-                .scale = .init(2),
-            },
-        }).mapping(),
-        (topology.MappingCurveLinearMonotonic{
-            .input_to_output_curve = .{
-                .knots = try allocator.dupe(
-                    curve.ControlPoint,
-                    &.{
-                        .init(.{ .in = 1, .out = 3 }),
-                        .init(.{ .in = 2, .out = 4 }),
-                    },
-                ),
-            },
-        }).mapping(),
-        (topology.MappingEmpty{
-            .defined_range = test_interval(2, 3),
-        }).mapping(),
-    };
-    try children.append(
-        allocator,
-        try test_handle(
-            allocator,
-            schema.Warp{
-                .name = "warp",
-                .child = children.items[0],
-                .transform = .{
-                    .mappings = try allocator.dupe(
-                        topology.Mapping,
-                        &mappings,
-                    ),
-                },
-            },
-        ),
-    );
-
-    try children.append(
-        allocator,
-        try test_handle(
-            allocator,
-            schema.Transition{
-                .name = "transition",
-                .container = .{
-                    .name = "transition container",
-                    .maybe_bounds_s = test_interval(0, 1),
-                    .children = try allocator.dupe(
-                        Handle,
-                        children.items[0..1],
-                    ),
-                    .markers = markers,
-                },
-                .kind = "dissolve",
-                .maybe_bounds_s = test_interval(0, 1),
-            },
-        ),
-    );
-
-    const track = try test_handle(
-        allocator,
-        schema.Track{
-            .name = "track",
-            .maybe_bounds_s = test_interval(0, 100),
-            .children = children.items,
-            .markers = markers,
-        },
-    );
-    const stack = try test_handle(
-        allocator,
-        Stack{
-            .name = "stack",
-            .maybe_bounds_s = test_interval(0, 50),
-            .children = try allocator.dupe(Handle, &.{track}),
-            .markers = markers,
-        },
-    );
-
-    const result = try allocator.create(Timeline);
-    result.* = .{
-        .name = "coverage",
-        .tracks = .{
-            .name = "top",
-            .maybe_bounds_s = test_interval(0, 25),
-            .children = try allocator.dupe(Handle, &.{stack}),
-            .markers = markers,
-        },
-        .discrete_space_partitions = .{
-            .presentation = .{ .picture = rate_ntsc, .audio = rate_24 },
-        },
-        .markers = markers,
-        .metadata_map = try test_json(allocator, "{\"own\": {\"k\": 1}}"),
-    };
-    return result;
-}
-
-/// A collection holding one item of every kind.  Allocate with an arena.
-fn coverage_collection(
-    allocator: std.mem.Allocator,
-) !*Collection
-{
-    const tl = try coverage_timeline(allocator);
-    const stack = tl.tracks.children[0];
-    const track = stack.stack.children[0];
-
-    var items: std.ArrayList(Handle) = .empty;
-    try items.append(allocator, .init(tl));
-    try items.append(allocator, stack);
-    try items.append(allocator, track);
-    for (track.track.children[4..])
-        |child|
-    {
-        try items.append(allocator, child);
-    }
-
-    const result = try allocator.create(Collection);
-    result.* = .{
-        .name = "coverage",
-        .description = "every collection item kind",
-        .children = items.items,
-        .maybe_metadata_json = try test_json(
-            allocator,
-            "{\"collection\": true}",
-        ),
-    };
-    return result;
 }
 
 /// Serialize `content` (a `*Timeline` or `*Collection`) in every metadata
@@ -1413,7 +1027,7 @@ test "tla: every type, field and variant round-trips in every mode"
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    const tl = try coverage_timeline(allocator);
+    const tl = try fixtures.coverage_timeline(allocator);
     const text = try expect_all_modes_round_trip(allocator, tl);
 
     inline for (
@@ -1460,7 +1074,7 @@ test "tla: data the v1 writers dropped is kept"
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    const original = try coverage_timeline(allocator);
+    const original = try fixtures.coverage_timeline(allocator);
     const text = try test_encode(
         TimelineCodec,
         allocator,
@@ -1514,7 +1128,7 @@ test "tla: fixtures round-trip in every metadata mode"
 {
     const io = std.testing.io;
 
-    const fixtures = [_][]const u8{
+    const fixture_paths = [_][]const u8{
         "test_files/just_clip_ntsc.tla",
         "test_files/just_clip_with_metadata.tla",
         "test_files/just_transition.tla",
@@ -1533,7 +1147,7 @@ test "tla: fixtures round-trip in every metadata mode"
         "otio_sample_data/transition.tla",
     };
 
-    for (fixtures)
+    for (fixture_paths)
         |path|
     {
         var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
@@ -1559,7 +1173,7 @@ test "tlca: every collection item kind round-trips in every mode"
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    const collection = try coverage_collection(allocator);
+    const collection = try fixtures.coverage_collection(allocator);
     const text = try expect_all_modes_round_trip(allocator, collection);
 
     try expect_all_names_serialized(
@@ -1591,12 +1205,12 @@ test "tlca: fixtures round-trip in every metadata mode"
 {
     const io = std.testing.io;
 
-    const fixtures = [_][]const u8{
+    const fixture_paths = [_][]const u8{
         "test_files/collection_with_metadata.tlca",
         "test_files/sample_collection.tlca",
     };
 
-    for (fixtures)
+    for (fixture_paths)
         |path|
     {
         var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
@@ -1630,7 +1244,7 @@ test "tla: reading owns its memory and leaks nothing"
     const text = try test_encode(
         TimelineCodec,
         arena.allocator(),
-        try coverage_timeline(arena.allocator()),
+        try fixtures.coverage_timeline(arena.allocator()),
         .hash_reference,
     );
 
@@ -1654,7 +1268,7 @@ test "tla: reading owns its memory and leaks nothing"
     const collection_text = try test_encode(
         CollectionCodec,
         arena.allocator(),
-        try coverage_collection(arena.allocator()),
+        try fixtures.coverage_collection(arena.allocator()),
         .inline_metadata,
     );
     const collection = try test_decode(
@@ -1724,7 +1338,7 @@ test "tla: every metadata mode keeps markers"
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    const tl = try coverage_timeline(allocator);
+    const tl = try fixtures.coverage_timeline(allocator);
     const hashed = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
     const expected = std.mem.count(u8, hashed, ".marked_range");
     try std.testing.expect(expected > 0);
@@ -1750,8 +1364,8 @@ test "tla: inline metadata reads back like hash references"
         |Codec|
     {
         const original = (
-            if (Codec == TimelineCodec) try coverage_timeline(allocator)
-            else try coverage_collection(allocator)
+            if (Codec == TimelineCodec) try fixtures.coverage_timeline(allocator)
+            else try fixtures.coverage_collection(allocator)
         );
         const hashed = try test_encode(Codec, allocator, original, .hash_reference);
         const inlined = try test_encode(
@@ -1781,7 +1395,7 @@ test "tla: inline clip metadata with content filters and conflicts"
     const original = try test_encode(
         TimelineCodec,
         allocator,
-        try coverage_timeline(allocator),
+        try fixtures.coverage_timeline(allocator),
         .hash_reference,
     );
     const hash_start = std.mem.indexOf(u8, original, ".metadata_hash = ").?;
@@ -1858,7 +1472,7 @@ test "tla: a metadata map after the clips is still read"
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    const tl = try coverage_timeline(allocator);
+    const tl = try fixtures.coverage_timeline(allocator);
     const original = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
 
     // move the `.metadata_map = {...},` field to the end
@@ -1989,7 +1603,7 @@ test "tla: the current version reads and writes without text steps"
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    const tl = try coverage_timeline(allocator);
+    const tl = try fixtures.coverage_timeline(allocator);
     const text = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
     try std.testing.expect(
         std.mem.startsWith(

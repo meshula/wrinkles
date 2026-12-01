@@ -3,6 +3,34 @@
 const std = @import("std");
 const serialization = @import("opentimelineio").serialization;
 
+/// Read `path` (in its format) and write it as TLA text.
+fn as_tla_text(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    path: []const u8,
+) ![]u8
+{
+    var handle = try serialization.read_from_file(allocator, io, path, .{});
+    defer handle.deinit(allocator);
+    if (handle != .timeline)
+    {
+        return error.UnexpectedCollection;
+    }
+
+    var buffer: std.Io.Writer.Allocating = .init(allocator);
+    defer buffer.deinit();
+    try serialization.write_to_writer(
+        allocator,
+        handle,
+        &buffer.writer,
+        .tla,
+        .{},
+    );
+    return try buffer.toOwnedSlice();
+}
+
+/// True if the TLA and TLB files read to the same timeline (the same TLA
+/// text when written again).
 fn testRoundtrip(
     allocator: std.mem.Allocator,
     io: std.Io,
@@ -10,71 +38,11 @@ fn testRoundtrip(
     tlb_path: []const u8,
 ) !bool
 {
-    // Parse TLA using the serializable API
-    var from_tla = try serialization.serializable.read_from_file(
-        allocator,
-        io,
-        tla_path,
-        .{},
-    );
-    defer from_tla.deinit(allocator);
-    if (!from_tla.is_timeline())
-    {
-        return error.UnexpectedCollection;
-    }
-
-    // Serialize TLA to string using an allocating writer
-    var tla_buffer = std.Io.Writer.Allocating.init(allocator);
-    defer tla_buffer.deinit();
-
-    try serialization.serializable.write_to_writer(
-        allocator,
-        from_tla,
-        &tla_buffer.writer,
-        .tla,
-        .{},
-    );
-    const tla_output = try tla_buffer.toOwnedSlice();
-    defer allocator.free(tla_output);
-
-    // Parse TLB
-    const tlb_content = try std.Io.Dir.cwd().readFileAlloc(
-        io,
-        tlb_path,
-        allocator,
-        .limited(std.math.maxInt(usize)),
-    );
-    defer allocator.free(tlb_content);
-
-    const tlb_doc = (
-        try serialization.binary.deserialize_to_serializable_timeline(
-            allocator,
-            tlb_content,
-            .all,
-        )
-    );
-    var from_tlb: serialization.serializable.Root = .{
-        .schema_version = tlb_doc.schema_version,
-        .content = .{ .timeline = tlb_doc.content },
-    };
-    defer from_tlb.deinit(allocator);
-
-    // Serialize TLB to string using an allocating writer
-    var tlb_buffer = std.Io.Writer.Allocating.init(allocator);
-    defer tlb_buffer.deinit();
-
-    try serialization.serializable.write_to_writer(
-        allocator,
-        from_tlb,
-        &tlb_buffer.writer,
-        .tla,
-        .{},
-    );
-    const tlb_output = try tlb_buffer.toOwnedSlice();
-    defer allocator.free(tlb_output);
-
-    // Compare
-    return std.mem.eql(u8, tla_output, tlb_output);
+    const from_tla = try as_tla_text(allocator, io, tla_path);
+    defer allocator.free(from_tla);
+    const from_tlb = try as_tla_text(allocator, io, tlb_path);
+    defer allocator.free(from_tlb);
+    return std.mem.eql(u8, from_tla, from_tlb);
 }
 
 pub fn main(

@@ -225,22 +225,6 @@ pub fn descriptor(
 /// content (see serializable.zig).
 pub const SerializableRoot = serializable_types.SerializableRoot;
 
-/// Apply the read-side content filter.  Every read path calls this.
-fn finish_read(
-    root: *SerializableRoot,
-    allocator: std.mem.Allocator,
-    options: ReadOptions,
-) void
-{
-    if (options.content_filter == .all_except_metadata)
-    {
-        switch (root.content) {
-            .timeline => |*t| t.drop_metadata(allocator),
-            .collection => |*c| c.drop_metadata(allocator),
-        }
-    }
-}
-
 // ============================================================================
 // Codec dispatch
 // ============================================================================
@@ -253,9 +237,7 @@ fn finish_read(
 //     pub fn write(allocator, Document(T), *std.Io.Writer, WriteOptions)
 // !void
 //
-// where `T` is `*schema.Timeline` / `*schema.Collection` (schema codecs:
-// TLA/TLCA, OTIO), or, until TLB moves to schema types,
-// `SerializableTimeline` / `SerializableCollection`.  Schema codecs apply
+// where `T` is `*schema.Timeline` / `*schema.Collection`.  Codecs apply
 // `ReadOptions.content_filter` themselves.
 //
 // A format is read-only if its codec has no `write`; it has no collection
@@ -299,29 +281,6 @@ fn SchemaDocument(
         if (descriptor(format).is_collection) *schema.Collection
         else *schema.Timeline,
     );
-}
-
-/// The Serializable document type for `format`'s root.
-fn SerialDocument(
-    comptime format: FileFormat,
-) type
-{
-    return serializable_types.Document(
-        if (descriptor(format).is_collection) (
-            serializable_types.SerializableCollection
-        )
-        else serializable_types.SerializableTimeline,
-    );
-}
-
-/// True if `format`'s codec reads and writes schema types.
-fn is_schema_codec(
-    comptime format: FileFormat,
-) bool
-{
-    const ns = codec_namespace(format).?;
-    const ret = @typeInfo(@TypeOf(ns.read)).@"fn".return_type.?;
-    return @typeInfo(ret).error_union.payload == SchemaDocument(format);
 }
 
 fn has_read(
@@ -396,10 +355,7 @@ comptime {
         const ns = codec_namespace(fmt) orelse @compileError(
             tag ++ ": codec has no namespace for its root type",
         );
-        const Data = (
-            if (is_schema_codec(fmt)) SchemaDocument(fmt)
-            else SerialDocument(fmt)
-        );
+        const Data = SchemaDocument(fmt);
 
         if (!@hasDecl(ns, "read"))
         {
@@ -448,89 +404,15 @@ pub fn read_root(
             }
             else
             {
-                if (comptime is_schema_codec(fmt))
-                {
-                    var handle = try read_handle(
-                        allocator,
-                        reader,
-                        fmt,
-                        options,
-                    );
-                    defer handle.deinit(allocator);
-                    return try SerializableRoot.from_schema_handle(
-                        allocator,
-                        handle,
-                    );
-                }
-                return try read_serial(fmt, allocator, reader, options);
+                var handle = try read_handle(allocator, reader, fmt, options);
+                defer handle.deinit(allocator);
+                return try SerializableRoot.from_schema_handle(
+                    allocator,
+                    handle,
+                );
             }
         },
     }
-}
-
-/// Read with a codec that still reads Serializable types.
-fn read_serial(
-    comptime format: FileFormat,
-    allocator: std.mem.Allocator,
-    reader: *std.Io.Reader,
-    options: ReadOptions,
-) !SerializableRoot
-{
-    const ns = comptime codec_namespace(format).?;
-    const doc = try ns.read(allocator, reader, options);
-    var root: SerializableRoot = .{
-        .schema_version = doc.schema_version,
-        .content = if (comptime descriptor(format).is_collection) .{
-            .collection = doc.content,
-        }
-        else .{ .timeline = doc.content },
-    };
-    errdefer root.deinit(allocator);
-
-    finish_read(&root, allocator, options);
-    return root;
-}
-
-/// Write with a codec that still writes Serializable types.
-fn write_serial(
-    comptime format: FileFormat,
-    allocator: std.mem.Allocator,
-    root: SerializableRoot,
-    writer: *std.Io.Writer,
-    options: WriteOptions,
-) !void
-{
-    const ns = comptime codec_namespace(format).?;
-    if (comptime descriptor(format).is_collection)
-    {
-        if (root.content != .collection)
-        {
-            return error.NotATimelineFormat;
-        }
-    }
-    else if (root.content != .timeline)
-    {
-        return error.NotACollectionFormat;
-    }
-
-    const version = try write_version(
-        format,
-        descriptor(format).is_collection,
-        options.target_version,
-    );
-    const content = if (comptime descriptor(format).is_collection) (
-        root.content.collection
-    )
-    else root.content.timeline;
-    try ns.write(
-        allocator,
-        .{
-            .schema_version = version,
-            .content = content,
-        },
-        writer,
-        options,
-    );
 }
 
 /// The schema version to write `root` as in `format`:
@@ -613,17 +495,11 @@ pub fn read_handle(
             {
                 return error.BundleRequiresFileAccess;
             }
-            else if (comptime is_schema_codec(fmt))
+            else
             {
                 const ns = comptime codec_namespace(fmt).?;
                 const doc = try ns.read(allocator, reader, options);
                 return .init(doc.content);
-            }
-            else
-            {
-                var root = try read_serial(fmt, allocator, reader, options);
-                defer root.deinit(allocator);
-                return try root.to_schema_handle(allocator);
             }
         },
     }
@@ -650,7 +526,7 @@ pub fn write_handle(
             {
                 return error.FormatIsReadOnly;
             }
-            else if (comptime is_schema_codec(fmt))
+            else
             {
                 const content = if (comptime desc.is_collection) (
                     switch (handle) {
@@ -676,15 +552,6 @@ pub fn write_handle(
                     writer,
                     options,
                 );
-            }
-            else
-            {
-                var root = try SerializableRoot.from_schema_handle(
-                    allocator,
-                    handle,
-                );
-                defer root.deinit(allocator);
-                try write_serial(fmt, allocator, root, writer, options);
             }
         },
     }
@@ -713,19 +580,9 @@ pub fn write_root(
             }
             else
             {
-                if (comptime is_schema_codec(fmt))
-                {
-                    var handle = try root.to_schema_handle(allocator);
-                    defer handle.deinit(allocator);
-                    return try write_handle(
-                        allocator,
-                        handle,
-                        writer,
-                        fmt,
-                        options,
-                    );
-                }
-                try write_serial(fmt, allocator, root, writer, options);
+                var handle = try root.to_schema_handle(allocator);
+                defer handle.deinit(allocator);
+                try write_handle(allocator, handle, writer, fmt, options);
             }
         },
     }

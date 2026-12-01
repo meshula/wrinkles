@@ -102,4 +102,5 @@ test
     _ = @import("tla_text.zig");
     _ = @import("bounds.zig");
     _ = @import("reflect.zig");
+    _ = @import("metadata_map.zig");
 }
