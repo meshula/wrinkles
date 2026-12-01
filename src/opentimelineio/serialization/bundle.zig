@@ -22,6 +22,7 @@ const zip = std.zip;
 
 const utils = @import("bundle_utils.zig");
 const serializable = @import("serializable.zig");
+const schema = @import("../schema.zig");
 const format_m = @import("format.zig");
 const adapter = @import("adapter.zig");
 
@@ -68,9 +69,8 @@ const ZipEntry = struct {
 // Public API
 // ----------------------------------------------------------------------------
 
-/// Read a .tlz or .tlcz bundle.  The content entry is decoded with
-/// `adapter.read_root`, so the result owns its memory, honors `options`, and
-/// is at the current schema version.
+/// Read a .tlz or .tlcz bundle as a serializable root (see
+/// `read_from_file`).
 pub fn read_root_from_file(
     allocator: std.mem.Allocator,
     io: std.Io,
@@ -78,6 +78,28 @@ pub fn read_root_from_file(
     bundle_format: format_m.FileFormat,
     options: format_m.ReadOptions,
 ) !adapter.SerializableRoot
+{
+    var handle = try read_from_file(
+        allocator,
+        io,
+        filepath,
+        bundle_format,
+        options,
+    );
+    defer handle.deinit(allocator);
+    return try adapter.SerializableRoot.from_schema_handle(allocator, handle);
+}
+
+/// Read a .tlz or .tlcz bundle.  The content entry is decoded with
+/// `adapter.read_handle`, so the result owns its memory, honors `options`,
+/// and is at the current schema version.
+pub fn read_from_file(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    filepath: []const u8,
+    bundle_format: format_m.FileFormat,
+    options: format_m.ReadOptions,
+) !adapter.CompositionItemHandle
 {
     const bundle_desc = adapter.descriptor(bundle_format);
     std.debug.assert(bundle_desc.is_bundle);
@@ -228,7 +250,7 @@ pub fn read_root_from_file(
 
     const content = maybe_content orelse return TlzError.NoContentFile;
     var content_reader: std.Io.Reader = .fixed(content);
-    return try adapter.read_root(
+    return try adapter.read_handle(
         allocator,
         &content_reader,
         maybe_content_format.?,
@@ -236,16 +258,32 @@ pub fn read_root_from_file(
     );
 }
 
-/// Write a .tlz or .tlcz bundle.  The content entry is encoded with
-/// `adapter.write_root` in `options.bundle_options.content_format`.
-///
-/// Media references are resolved per `bundle_options.media_policy`; found
-/// files are copied into media/ and their URIs rewritten in the bundled
-/// content.  `root` is not modified.
+/// Write a serializable root as a .tlz or .tlcz bundle (see
+/// `write_to_file`).
 pub fn write_root_to_file(
     allocator: std.mem.Allocator,
     io: std.Io,
     root: adapter.SerializableRoot,
+    filepath: []const u8,
+    bundle_format: format_m.FileFormat,
+    options: format_m.WriteOptions,
+) !void
+{
+    var handle = try root.to_schema_handle(allocator);
+    defer handle.deinit(allocator);
+    try write_to_file(allocator, io, handle, filepath, bundle_format, options);
+}
+
+/// Write a .tlz or .tlcz bundle.  The content entry is encoded with
+/// `adapter.write_handle` in `options.bundle_options.content_format`.
+///
+/// Media references are resolved per `bundle_options.media_policy`; found
+/// files are copied into media/ and their URIs rewritten in the bundled
+/// content.  The tree under `handle` is unchanged afterwards.
+pub fn write_to_file(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    handle: adapter.CompositionItemHandle,
     filepath: []const u8,
     bundle_format: format_m.FileFormat,
     options: format_m.WriteOptions,
@@ -282,7 +320,6 @@ pub fn write_root_to_file(
     };
 
     var media_files: std.ArrayList(MediaFile) = .empty;
-    var working = root;
 
     if (bundle_opts.media_policy != .all_missing)
     {
@@ -294,17 +331,14 @@ pub fn write_root_to_file(
             .policy = bundle_opts.media_policy,
             .maybe_base_dir = bundle_opts.media_base_dir,
         };
-        switch (working.content) {
-            .timeline => |*tl| try collector.walk_timeline(tl),
-            .collection => |*coll| try collector.walk_collection(coll),
-        }
+        try collector.walk(handle);
     }
 
     var content_writer: std.Io.Writer.Allocating = .init(arena_alloc);
     defer content_writer.deinit();
-    try adapter.write_root(
+    try adapter.write_handle(
         arena_alloc,
-        working,
+        handle,
         &content_writer.writer,
         content_format,
         options,
@@ -546,7 +580,7 @@ const UriRestore = struct {
     original: []const u8,
 };
 
-/// Walks a serializable root, loads referenced media files and rewrites
+/// Walks a schema tree, loads referenced media files and rewrites
 /// their URIs to point into media/, recording each rewrite for restoration.
 const MediaCollector = struct {
     allocator: std.mem.Allocator,
@@ -556,66 +590,44 @@ const MediaCollector = struct {
     policy: utils.MediaReferencePolicy,
     maybe_base_dir: ?[]const u8,
 
-    fn walk_timeline(
+    fn walk(
         self: *@This(),
-        timeline: *serializable.SerializableTimeline,
-    ) !void
+        handle: adapter.CompositionItemHandle,
+    ) anyerror!void
     {
-        try self.walk_children(timeline.children);
-    }
-
-    fn walk_collection(
-        self: *@This(),
-        collection: *serializable.SerializableCollection,
-    ) !void
-    {
-        for (collection.children)
-            |*child|
-        {
-            switch (child.*) {
-                .timeline => |*tl| try self.walk_timeline(tl),
-                .clip => |*cl| try self.walk_clip(cl),
-                .track => |*tr| try self.walk_children(tr.children),
-                .stack => |*st| try self.walk_children(st.children),
-                .warp => |*wp| try self.walk_composable(wp.child),
-                .transition => |*tx|
-                    try self.walk_children(tx.container.children),
-                .gap => {},
-            }
+        switch (handle) {
+            .clip => |clip| try self.walk_clip(clip),
+            .gap => {},
+            .track => |track| try self.walk_children(track.children),
+            .stack => |stack| try self.walk_children(stack.children),
+            .warp => |warp| try self.walk(warp.child),
+            .transition => |transition| {
+                try self.walk_children(transition.container.children);
+            },
+            .timeline => |timeline| {
+                try self.walk_children(timeline.tracks.children);
+            },
+            .collection => |collection| {
+                try self.walk_children(collection.children);
+            },
         }
     }
 
     fn walk_children(
         self: *@This(),
-        children: []serializable.SerializableComposable,
+        children: []const adapter.CompositionItemHandle,
     ) anyerror!void
     {
         for (children)
-            |*child|
+            |child|
         {
-            try self.walk_composable(child);
-        }
-    }
-
-    fn walk_composable(
-        self: *@This(),
-        composable: *serializable.SerializableComposable,
-    ) anyerror!void
-    {
-        switch (composable.*) {
-            .clip => |*cl| try self.walk_clip(cl),
-            .track => |*tr| try self.walk_children(tr.children),
-            .stack => |*st| try self.walk_children(st.children),
-            .warp => |*wp| try self.walk_composable(wp.child),
-            .transition => |*tx|
-                try self.walk_children(tx.container.children),
-            .gap => {},
+            try self.walk(child);
         }
     }
 
     fn walk_clip(
         self: *@This(),
-        clip: *serializable.SerializableClip,
+        clip: *schema.Clip,
     ) !void
     {
         if (clip.media.data_reference == .uri)

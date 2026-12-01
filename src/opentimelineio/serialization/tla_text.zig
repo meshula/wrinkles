@@ -16,16 +16,32 @@
 //! map fields by name (missing fields take their defaults, unknown fields
 //! are an error), null optional fields are omitted when writing, and
 //! `SkippedValue` consumes any value while parsing without building it.
+//!
+//! `write_with` / `parse_with` take a `rules` value (see `NoRules`) that can
+//! rename fields, omit fields at their default value, and swap a type for a
+//! file-side view of it (`File(T)`, with `to_file` / `from_file`).
 
 const std = @import("std");
 
 /// Parses any value and discards it, without allocating.
 pub const SkippedValue = struct {};
 
-pub const WriteError = std.Io.Writer.Error || error{InvalidMetadataValue};
-
-pub const ParseError = error{
+/// Errors a `rules` conversion (`to_file` / `from_file`) may return.
+pub const ConversionError = error{
     OutOfMemory,
+    MissingDiscretePartition,
+    DiscretePartitionRequired,
+    UnknownMetadataHash,
+    ConflictingClipMetadata,
+};
+
+pub const WriteError = (
+    std.Io.Writer.Error
+    || ConversionError
+    || error{InvalidMetadataValue}
+);
+
+pub const ParseError = ConversionError || error{
     UnexpectedCharacter,
     UnknownField,
     DuplicateField,
@@ -45,12 +61,69 @@ pub const Diagnostics = struct {
 
 const INDENT = "    ";
 
-
 const JSON_KEYWORDS: std.StaticStringMap(std.json.Value) = .initComptime(.{
     .{ "null", .null },
     .{ "true", std.json.Value{ .bool = true } },
     .{ "false", std.json.Value{ .bool = false } },
 });
+
+// ----------------------------------------------------------------------------
+// Rules
+// ----------------------------------------------------------------------------
+
+/// The identity rules: field names as declared, every non-null field
+/// written, no file views.  A rules value provides the same declarations;
+/// `to_file` / `from_file` are called with it (it may be a pointer to carry
+/// state, such as an allocator or a metadata map).
+pub const NoRules = struct {
+    /// Name of field `name` in the file.
+    pub fn field_name(
+        comptime name: []const u8,
+    ) []const u8
+    {
+        return name;
+    }
+
+    /// Omit fields whose value equals their declared default.
+    pub const omit_defaults = false;
+
+    /// The type `T` is written as (`T` itself: no view).
+    pub fn File(
+        comptime T: type,
+    ) type
+    {
+        return T;
+    }
+
+    pub fn to_file(
+        _: NoRules,
+        comptime T: type,
+        value: T,
+    ) ConversionError!T
+    {
+        return value;
+    }
+
+    pub fn from_file(
+        _: NoRules,
+        comptime T: type,
+        file: T,
+    ) ConversionError!T
+    {
+        return file;
+    }
+};
+
+/// The rules type behind a rules value (or pointer to one).
+fn RulesType(
+    comptime R: type,
+) type
+{
+    return switch (@typeInfo(R)) {
+        .pointer => |ptr| ptr.child,
+        else => R,
+    };
+}
 
 // ----------------------------------------------------------------------------
 // Writer
@@ -63,14 +136,30 @@ pub fn write(
     value: anytype,
 ) WriteError!void
 {
+    try write_with(writer, value, NoRules{});
+}
+
+/// `write` with `rules` (see `NoRules`).
+pub fn write_with(
+    writer: *std.Io.Writer,
+    value: anytype,
+    rules: anytype,
+) WriteError!void
+{
     const T = @TypeOf(value);
+    const Rules = RulesType(@TypeOf(rules));
+    if (Rules.File(T) != T)
+    {
+        return write_with(writer, try rules.to_file(T, value), rules);
+    }
+
     if (@typeInfo(T) == .@"struct" and T != std.json.ObjectMap)
     {
-        try write_fields(writer, value, 0);
+        try write_fields(writer, value, 0, rules);
     }
     else
     {
-        try write_value(writer, value, 0);
+        try write_value(writer, value, 0, rules);
         try writer.writeAll("\n");
     }
 }
@@ -87,40 +176,73 @@ fn write_indent(
     }
 }
 
-/// Write each non-null field of `value` as `.name = value,` on its own line.
+/// Write each non-null field of `value` as `.name = value,` on its own line
+/// (skipping fields at their default if `rules` says so).
 fn write_fields(
     writer: *std.Io.Writer,
     value: anytype,
     level: usize,
+    rules: anytype,
 ) WriteError!void
 {
+    const Rules = RulesType(@TypeOf(rules));
     const info = @typeInfo(@TypeOf(value)).@"struct";
-    inline for (info.field_names, info.field_types)
-        |name, FieldType|
+    inline for (info.field_names, info.field_types, info.field_attrs)
+        |name, FieldType, attrs|
     {
         const field_value = @field(value, name);
         const is_null = switch (@typeInfo(FieldType)) {
             .optional => field_value == null,
             else => false,
         };
-        if (!is_null)
+        const at_default = Rules.omit_defaults and (
+            if (comptime attrs.defaultValue(FieldType))
+                |default|
+                is_default(field_value, default)
+            else
+                false
+        );
+        if (!is_null and !at_default)
         {
             try write_indent(writer, level);
-            try write_tag(writer, name);
+            try write_tag(writer, comptime Rules.field_name(name));
             try writer.writeAll(" = ");
-            try write_value(writer, field_value, level);
+            try write_value(writer, field_value, level, rules);
             try writer.writeAll(",\n");
         }
     }
+}
+
+/// True if `value` equals `default` (for scalars, enums and slices; other
+/// types are never considered at their default).
+fn is_default(
+    value: anytype,
+    default: @TypeOf(value),
+) bool
+{
+    return switch (@typeInfo(@TypeOf(value))) {
+        .bool, .int, .float, .@"enum" => value == default,
+        .pointer => |ptr| ptr.size == .slice and (
+            if (ptr.child == u8) std.mem.eql(u8, value, default)
+            else value.len == 0 and default.len == 0
+        ),
+        else => false,
+    };
 }
 
 fn write_value(
     writer: *std.Io.Writer,
     value: anytype,
     level: usize,
+    rules: anytype,
 ) WriteError!void
 {
     const T = @TypeOf(value);
+    const Rules = RulesType(@TypeOf(rules));
+    if (Rules.File(T) != T)
+    {
+        return write_value(writer, try rules.to_file(T, value), level, rules);
+    }
     if (T == std.json.Value)
     {
         return write_json(writer, value, level);
@@ -141,7 +263,7 @@ fn write_value(
             if (value)
                 |inner|
             {
-                try write_value(writer, inner, level);
+                try write_value(writer, inner, level, rules);
             }
             else
             {
@@ -156,17 +278,24 @@ fn write_value(
                 }
                 else
                 {
-                    try write_items(writer, value, level, is_number(ptr.child));
+                    try write_items(
+                        writer,
+                        value,
+                        level,
+                        is_number(Rules.File(ptr.child)),
+                        rules,
+                    );
                 }
             },
-            .one => try write_value(writer, value.*, level),
+            .one => try write_value(writer, value.*, level, rules),
             else => @compileError("unsupported pointer: " ++ @typeName(T)),
         },
         .array => |arr| try write_items(
             writer,
             &value,
             level,
-            is_number(arr.child),
+            is_number(Rules.File(arr.child)),
+            rules,
         ),
         .@"struct" => {
             if (@typeInfo(T).@"struct".field_names.len == 0)
@@ -174,7 +303,7 @@ fn write_value(
                 return writer.writeAll(".{}");
             }
             try writer.writeAll(".{\n");
-            try write_fields(writer, value, level + 1);
+            try write_fields(writer, value, level + 1, rules);
             try write_indent(writer, level);
             try writer.writeAll("}");
         },
@@ -189,7 +318,7 @@ fn write_value(
                     if (@TypeOf(payload) != void)
                     {
                         try writer.writeAll("(");
-                        try write_value(writer, payload, level);
+                        try write_value(writer, payload, level, rules);
                         try writer.writeAll(")");
                     }
                 },
@@ -260,6 +389,7 @@ fn write_items(
     items: anytype,
     level: usize,
     inline_items: bool,
+    rules: anytype,
 ) WriteError!void
 {
     if (items.len == 0)
@@ -276,12 +406,12 @@ fn write_items(
             {
                 try writer.writeAll(", ");
             }
-            try write_value(writer, item, level);
+            try write_value(writer, item, level, rules);
         }
         else
         {
             try write_indent(writer, level + 1);
-            try write_value(writer, item, level + 1);
+            try write_value(writer, item, level + 1, rules);
             try writer.writeAll(",\n");
         }
     }
@@ -324,7 +454,7 @@ fn write_json(
                     else => {},
                 }
             }
-            try write_items(writer, arr.items, level, all_scalars);
+            try write_items(writer, arr.items, level, all_scalars, NoRules{});
         },
         .object => |obj| try write_object(writer, obj, level),
     }
@@ -371,8 +501,20 @@ pub fn parse(
     maybe_diagnostics: ?*Diagnostics,
 ) ParseError!T
 {
+    return try parse_with(T, allocator, source, maybe_diagnostics, NoRules{});
+}
+
+/// `parse` with `rules` (see `NoRules`).
+pub fn parse_with(
+    comptime T: type,
+    allocator: std.mem.Allocator,
+    source: [:0]const u8,
+    maybe_diagnostics: ?*Diagnostics,
+    rules: anytype,
+) ParseError!T
+{
     var parser: Parser = .{ .allocator = allocator, .source = source };
-    return parser.parse_document(T) catch
+    return parser.parse_document(T, rules) catch
         |err|
     {
         if (maybe_diagnostics)
@@ -421,6 +563,23 @@ pub fn root_field_span(
     return null;
 }
 
+/// Parse the value at `span` (a slice of `source`, e.g. from
+/// `root_field_span`) as a `T`.  Allocates like `parse`.
+pub fn parse_span(
+    comptime T: type,
+    allocator: std.mem.Allocator,
+    source: [:0]const u8,
+    span: []const u8,
+) ParseError!T
+{
+    var parser: Parser = .{
+        .allocator = allocator,
+        .source = source,
+        .index = @intFromPtr(span.ptr) - @intFromPtr(source.ptr),
+    };
+    return try parser.parse_value(T, NoRules{});
+}
+
 const Parser = struct {
     allocator: std.mem.Allocator,
     source: [:0]const u8,
@@ -448,15 +607,25 @@ const Parser = struct {
     fn parse_document(
         self: *Parser,
         comptime T: type,
+        rules: anytype,
     ) ParseError!T
     {
+        const Rules = RulesType(@TypeOf(rules));
+        if (Rules.File(T) != T)
+        {
+            return try rules.from_file(
+                T,
+                try self.parse_document(Rules.File(T), rules),
+            );
+        }
+
         self.skip_whitespace();
         const braced = std.mem.startsWith(u8, self.rest(), ".{");
         const result = (
             if (@typeInfo(T) == .@"struct" and !braced)
-                try self.parse_fields(T, 0)
+                try self.parse_fields(T, 0, rules)
             else
-                try self.parse_value(T)
+                try self.parse_value(T, rules)
         );
         self.skip_whitespace();
         if (self.peek() != 0)
@@ -676,8 +845,17 @@ const Parser = struct {
     fn parse_value(
         self: *Parser,
         comptime T: type,
+        rules: anytype,
     ) ParseError!T
     {
+        const Rules = RulesType(@TypeOf(rules));
+        if (Rules.File(T) != T)
+        {
+            return try rules.from_file(
+                T,
+                try self.parse_value(Rules.File(T), rules),
+            );
+        }
         if (T == SkippedValue)
         {
             try self.skip_value();
@@ -717,18 +895,18 @@ const Parser = struct {
                     }
                     self.index = saved;
                 }
-                return try self.parse_value(opt.child);
+                return try self.parse_value(opt.child, rules);
             },
             .@"enum" => {
                 return std.meta.stringToEnum(T, try self.tag()) orelse {
                     return error.InvalidTag;
                 };
             },
-            .@"union" => return try self.parse_union(T),
+            .@"union" => return try self.parse_union(T, rules),
             .@"struct" => {
                 try self.expect('.');
                 try self.expect('{');
-                return try self.parse_fields(T, '}');
+                return try self.parse_fields(T, '}', rules);
             },
             .pointer => |ptr| switch (ptr.size) {
                 .slice => {
@@ -736,17 +914,17 @@ const Parser = struct {
                     {
                         return try self.parse_string();
                     }
-                    return try self.parse_slice(ptr.child);
+                    return try self.parse_slice(ptr.child, rules);
                 },
                 .one => {
                     const result = try self.allocator.create(ptr.child);
-                    result.* = try self.parse_value(ptr.child);
+                    result.* = try self.parse_value(ptr.child, rules);
                     return result;
                 },
                 else => @compileError("unsupported pointer: " ++ @typeName(T)),
             },
             .array => |arr| {
-                const items = try self.parse_slice(arr.child);
+                const items = try self.parse_slice(arr.child, rules);
                 if (items.len != arr.len)
                 {
                     return error.WrongArrayLength;
@@ -760,6 +938,7 @@ const Parser = struct {
     fn parse_union(
         self: *Parser,
         comptime T: type,
+        rules: anytype,
     ) ParseError!T
     {
         const name = try self.tag();
@@ -774,7 +953,7 @@ const Parser = struct {
                     return @unionInit(T, field_name, {});
                 }
                 try self.expect('(');
-                const payload = try self.parse_value(FieldType);
+                const payload = try self.parse_value(FieldType, rules);
                 try self.expect(')');
                 return @unionInit(T, field_name, payload);
             }
@@ -787,8 +966,10 @@ const Parser = struct {
         self: *Parser,
         comptime T: type,
         close: u8,
+        rules: anytype,
     ) ParseError!T
     {
+        const Rules = RulesType(@TypeOf(rules));
         const info = @typeInfo(T).@"struct";
         var result: T = undefined;
         var seen: std.StaticBitSet(info.field_names.len) = .empty;
@@ -802,7 +983,8 @@ const Parser = struct {
             inline for (info.field_names, info.field_types, 0..)
                 |field_name, FieldType, index|
             {
-                if (!found and std.mem.eql(u8, name, field_name))
+                const file_name = comptime Rules.field_name(field_name);
+                if (!found and std.mem.eql(u8, name, file_name))
                 {
                     if (seen.isSet(index))
                     {
@@ -810,7 +992,7 @@ const Parser = struct {
                     }
                     seen.set(index);
                     @field(result, field_name) = (
-                        try self.parse_value(FieldType)
+                        try self.parse_value(FieldType, rules)
                     );
                     found = true;
                 }
@@ -851,6 +1033,7 @@ const Parser = struct {
     fn parse_slice(
         self: *Parser,
         comptime Item: type,
+        rules: anytype,
     ) ParseError![]Item
     {
         try self.expect('[');
@@ -858,7 +1041,10 @@ const Parser = struct {
         var first = true;
         while (try self.next_item(']', &first))
         {
-            try items.append(self.allocator, try self.parse_value(Item));
+            try items.append(
+                self.allocator,
+                try self.parse_value(Item, rules),
+            );
         }
         return try items.toOwnedSlice(self.allocator);
     }
@@ -1223,6 +1409,102 @@ test "tla_text: root_field_span finds root fields only"
         "2",
         (try root_field_span(allocator, ".{ .version = 2 }", "version")).?,
     );
+    const child = (try root_field_span(allocator, source, "child")).?;
+    const node = try parse_span(
+        struct { version: u8 },
+        allocator,
+        source,
+        child,
+    );
+    try std.testing.expectEqual(@as(u8, 8), node.version);
+}
+
+/// Test rules: drop a `maybe_` prefix, omit defaults, and write
+/// `TestOrdinate` as a bare number.
+const TestRules = struct {
+    pub fn field_name(
+        comptime name: []const u8,
+    ) []const u8
+    {
+        return (
+            if (comptime std.mem.startsWith(u8, name, "maybe_")) name[6..]
+            else name
+        );
+    }
+
+    pub const omit_defaults = true;
+
+    pub fn File(
+        comptime T: type,
+    ) type
+    {
+        return if (T == TestOrdinate) f64 else T;
+    }
+
+    pub fn to_file(
+        _: TestRules,
+        comptime T: type,
+        value: T,
+    ) ConversionError!File(T)
+    {
+        return if (T == TestOrdinate) value.v else value;
+    }
+
+    pub fn from_file(
+        _: TestRules,
+        comptime T: type,
+        file: File(T),
+    ) ConversionError!T
+    {
+        return if (T == TestOrdinate) .{ .v = file } else file;
+    }
+};
+
+const TestOrdinate = struct { v: f64 };
+
+const TestRulesDoc = struct {
+    name: []const u8 = "",
+    maybe_start: ?TestOrdinate = null,
+    points: []const TestOrdinate = &.{},
+    count: u8 = 0,
+    kind: TestEnum = .picture,
+};
+
+test "tla_text: rules rename fields, omit defaults and map file views"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const doc: TestRulesDoc = .{
+        .maybe_start = .{ .v = 1.5 },
+        .points = &.{ .{ .v = 0 }, .{ .v = 2 } },
+        .kind = .audio,
+    };
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    try write_with(&out.writer, doc, TestRules{});
+    try std.testing.expectEqualStrings(
+        \\.start = 1.5,
+        \\.points = [0, 2],
+        \\.kind = .audio,
+        \\
+        ,
+        out.written(),
+    );
+
+    const text = try allocator.dupeSentinel(u8, out.written(), 0);
+    const back = try parse_with(
+        TestRulesDoc,
+        allocator,
+        text,
+        null,
+        TestRules{},
+    );
+    try std.testing.expectEqual(@as(f64, 1.5), back.maybe_start.?.v);
+    try std.testing.expectEqual(@as(usize, 2), back.points.len);
+    try std.testing.expectEqual(@as(f64, 2), back.points[1].v);
+    try std.testing.expectEqual(@as(u8, 0), back.count);
+    try std.testing.expectEqual(TestEnum.audio, back.kind);
 }
 
 test "tla_text: number_string metadata is rejected on write"

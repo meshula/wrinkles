@@ -148,3 +148,15 @@ pub const WriteOptions = struct {
         dryrun: bool = false,
     };
 };
+
+/// What a codec reads and writes: the document's schema version and one
+/// kind of root content.
+pub fn Document(
+    comptime Content: type,
+) type
+{
+    return struct {
+        schema_version: u32,
+        content: Content,
+    };
+}

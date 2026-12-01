@@ -99,4 +99,7 @@ test
     _ = versioning;
     _ = @import("format.zig");
     _ = @import("serializable.zig");
+    _ = @import("tla_text.zig");
+    _ = @import("bounds.zig");
+    _ = @import("reflect.zig");
 }

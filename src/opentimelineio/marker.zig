@@ -8,6 +8,8 @@ const std = @import("std");
 const opentime = @import("opentime");
 const string = @import("string_stuff");
 
+const json_metadata = @import("json_metadata.zig");
+
 /// Standard marker colors matching OTIO 1.0
 pub const MarkerColor = enum {
     pink,
@@ -55,6 +57,11 @@ pub const Marker = struct {
     {
         allocator.free(self.name);
         allocator.free(self.comment);
+        if (self.maybe_metadata_json)
+            |metadata|
+        {
+            json_metadata.deinit(allocator, metadata);
+        }
     }
 };
 

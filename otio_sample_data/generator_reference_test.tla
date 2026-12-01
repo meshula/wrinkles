@@ -1,7 +1,10 @@
-.schema_version = 1,
+.schema_version = 2,
 .name = "transition_test",
-.children = [
-],
-.presentation_space_discrete_partitions = .{},
-.markers = [
-],
+.tracks = .{
+    .name = "tracks",
+    .children = [],
+},
+.discrete_space_partitions = .{
+    .presentation = .{
+    },
+},

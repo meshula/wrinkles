@@ -764,9 +764,31 @@ fn read_media_reference(
     return .null_picture;
 }
 
+/// The owned copy of `obj`'s non-empty `metadata` object, or null (also
+/// for `.all_except_metadata`).
+fn read_metadata(
+    allocator: std.mem.Allocator,
+    obj: std.json.ObjectMap,
+    content_filter: format_m.ReadOptions.ContentFilter,
+) !?std.json.Value
+{
+    if (content_filter == .all_except_metadata)
+    {
+        return null;
+    }
+    const meta_val = obj.get("metadata") orelse return null;
+    if (meta_val != .object or meta_val.object.count() == 0)
+    {
+        return null;
+    }
+    // meta_val lives in the JSON parse arena; the caller must own its copy
+    return try json_metadata.clone(allocator, meta_val);
+}
+
 fn read_markers(
     allocator: std.mem.Allocator,
     markers_array: std.json.Array,
+    content_filter: format_m.ReadOptions.ContentFilter,
 ) ![]otio.Marker
 {
     if (markers_array.items.len == 0)
@@ -832,6 +854,11 @@ fn read_markers(
             .marked_range = marked_range,
             .color = color,
             .comment = comment,
+            .maybe_metadata_json = try read_metadata(
+                allocator,
+                marker_obj,
+                content_filter,
+            ),
         };
     }
 
@@ -945,6 +972,7 @@ fn read_otio_object(
                             try read_markers(
                                 allocator,
                                 arr,
+                                content_filter,
                             ),
                         else => try allocator.alloc(otio.Marker, 0),
                     }
@@ -973,6 +1001,7 @@ fn read_otio_object(
                             try read_markers(
                                 allocator,
                                 arr,
+                                content_filter,
                             ),
                         else => try allocator.alloc(otio.Marker, 0),
                     }
@@ -1009,6 +1038,7 @@ fn read_otio_object(
                             try read_markers(
                                 allocator,
                                 arr,
+                                content_filter,
                             ),
                         else => try allocator.alloc(otio.Marker, 0),
                     }
@@ -1044,31 +1074,10 @@ fn read_otio_object(
 
             const maybe_rate = _read_rate(obj);
 
-            // Read metadata if present (store raw JSON value)
-            // Skip if options specify all_except_metadata
-            const maybe_metadata: ?std.json.Value = (
-                if (content_filter == .all_except_metadata) null
-                else if (obj.get("metadata"))
-                    |meta_val|
-                    blk: {
-                        // Only store non-empty metadata objects
-                        if (
-                            std.meta.activeTag(meta_val) == .object
-                            and meta_val.object.count() > 0
-                        )
-                        {
-                            // meta_val lives in the JSON parse arena; the
-                            // clip
-                            // must own its copy.
-                            break :blk try json_metadata.clone(
-                                allocator,
-                                meta_val,
-                            );
-                        }
-                        break :blk null;
-                    }
-                else
-                    null
+            const maybe_metadata = try read_metadata(
+                allocator,
+                obj,
+                content_filter,
             );
 
             // Read markers if present
@@ -1080,6 +1089,7 @@ fn read_otio_object(
                             try read_markers(
                                 allocator,
                                 arr,
+                                content_filter,
                             ),
                         else => try allocator.alloc(otio.Marker, 0),
                     }
@@ -1139,6 +1149,7 @@ fn read_otio_object(
                             try read_markers(
                                 allocator,
                                 arr,
+                                content_filter,
                             ),
                         else => try allocator.alloc(otio.Marker, 0),
                     }
@@ -1201,8 +1212,9 @@ fn read_otio_object(
                     }
             );
 
-            // Handle missing kind field (use transition_type or default)
-            const kind = (
+            // Handle a missing or empty kind (use transition_type or the
+            // default)
+            var kind = (
                 if (try maybe_string(allocator, obj, "kind"))
                     |k|
                     k
@@ -1210,8 +1222,13 @@ fn read_otio_object(
                     |tt|
                     tt
                 else
-                    try allocator.dupe(u8, "SMPTE_Dissolve")
+                    ""
             );
+            if (kind.len == 0)
+            {
+                allocator.free(kind);
+                kind = try allocator.dupe(u8, DEFAULT_TRANSITION_KIND);
+            }
 
             tx.* = .{
                 .name = name,
@@ -1415,192 +1432,64 @@ test "read_from_file with all_except_metadata on OTIO JSON file"
 // Codec interface (see adapter.zig)
 // ----------------------------------------------------------------------------
 
+/// Kind of an OTIO transition that names none.
+const DEFAULT_TRANSITION_KIND = "SMPTE_Dissolve";
+
 /// Name of the track created when a non-timeline OTIO root (e.g. a bare
 /// Clip) is wrapped in a timeline.
 const WRAPPER_TRACK_NAME = "Track-001";
 
-fn wrap_in_timeline(
+/// The OTIO root `handle` as a timeline (taking ownership of it): a
+/// timeline as is, a stack as the timeline's tracks, a track as its only
+/// track, and any other item wrapped in a track.  Collections are
+/// `error.UnsupportedRootObject`.
+fn as_timeline(
     allocator: std.mem.Allocator,
-    composable: serializable.SerializableComposable,
-    timeline_name: []const u8,
-    meta_map: *serializable.MetadataMap,
-) !serializable.SerializableTimeline
+    handle: otio.CompositionItemHandle,
+) !*otio.schema.Timeline
 {
-    const track_children = try allocator.alloc(
-        serializable.SerializableComposable,
-        1,
-    );
+    var owned = handle;
+    errdefer owned.deinit(allocator);
 
-    track_children[0] = composable;
-
-    const ser_track = serializable.SerializableTrack{
-        .name = try allocator.dupe(u8, WRAPPER_TRACK_NAME),
-        .children = track_children,
-    };
-
-    const timeline_children = try allocator.alloc(
-        serializable.SerializableComposable,
-        1,
-    );
-    timeline_children[0] = .{ .track = ser_track };
-
-    return serializable.SerializableTimeline{
-        .name = try allocator.dupe(u8, timeline_name),
-        .children = timeline_children,
-        .presentation_space_discrete_partitions = .{},
-        .metadata_map = (
-            if (meta_map.count() > 0) meta_map.*
-            else null
-        ),
-    };
-}
-
-/// Convert OTIO JSON to serializable.SerializableTimeline, preserving
-/// metadata.
-///
-/// This function converts OTIO JSON to serializable.SerializableTimeline
-/// without going through
-/// the runtime Schema, which would lose metadata. Use this for file
-/// conversion
-/// tools that need to preserve metadata (e.g., otiocat).
-///
-/// Non-Timeline root objects (Clip, Track, Warp, etc.) are automatically
-/// wrapped in a synthetic Timeline/Track structure for a complete schema.
-fn otio_json_to_serializable_timeline(
-    allocator: std.mem.Allocator,
-    json_source: []const u8,
-) !serializable.SerializableTimeline
-{
-    // Parse OTIO JSON to runtime Schema (clips contain metadata)
-    var composition_handle = try read_from_string(
-        allocator,
-        json_source,
-        .all,
-    );
-    defer composition_handle.deinit(allocator);
-
-    // Create metadata map and context for accumulating clip metadata
-    var metadata_map: serializable.MetadataMap = .empty;
-    var meta_ctx = serializable.MetadataContext{
-        .allocator = allocator,
-        .metadata_map = &metadata_map,
-    };
-
-    // Convert to serializable.SerializableTimeline based on root object type
-    const intermediate_tl: serializable.SerializableTimeline = switch (
-        composition_handle
-    )
-    {
-        .timeline => |tl|
-            try serializable.SerializableTimeline.from(
-                allocator,
-                tl,
-            ),
-
-        .clip => |clip_ptr|
-            try wrap_in_timeline(
-                allocator,
-                .{
-                    .clip = try serializable.SerializableClip.from(
-                        allocator,
-                        clip_ptr.*,
-                        &meta_ctx,
-                    ),
-                },
-                clip_ptr.name,
-                &metadata_map,
-            ),
-
-        .gap => |gap_ptr|
-            try wrap_in_timeline(
-                allocator,
-                .{
-                    .gap = try serializable.SerializableGap.from(
-                        allocator,
-                        gap_ptr.*,
-                    ),
-                },
-                gap_ptr.name,
-                &metadata_map,
-            ),
-
-        .track => |track_ptr| blk: {
-            // Track goes directly into timeline children (no wrapper track)
-            const ser_track = try serializable.SerializableTrack.from(
-                allocator,
-                track_ptr.*,
-                &meta_ctx,
-            );
-            const timeline_children = try allocator.alloc(
-                serializable.SerializableComposable,
-                1,
-            );
-            timeline_children[0] = .{ .track = ser_track };
-
-            break :blk serializable.SerializableTimeline{
-                .name = try allocator.dupe(u8, track_ptr.name),
-                .children = timeline_children,
-                .presentation_space_discrete_partitions = .{},
-                .metadata_map = if (metadata_map.count() > 0) (
-                    metadata_map
-                )
-                else null,
-            };
-        },
-
-        .stack => |stack_ptr| blk: {
-            // Stack children become timeline children directly
-            const ser_stack = try serializable.SerializableStack.from(
-                allocator,
-                stack_ptr.*,
-                &meta_ctx,
-            );
-
-            break :blk serializable.SerializableTimeline{
-                .name = try allocator.dupe(u8, stack_ptr.name),
-                .children = ser_stack.children,
-                .presentation_space_discrete_partitions = .{},
-                .metadata_map = if (metadata_map.count() > 0) (
-                    metadata_map
-                )
-                else null,
-            };
-        },
-
-        .warp => |warp_ptr|
-            try wrap_in_timeline(
-                allocator,
-                .{
-                    .warp = try serializable.SerializableWarp.from(
-                        allocator,
-                        warp_ptr.*,
-                        &meta_ctx,
-                    ),
-                },
-                warp_ptr.name,
-                &metadata_map,
-            ),
-
-        .transition => |trans_ptr|
-            try wrap_in_timeline(
-                allocator,
-                .{
-                    .transition = try serializable.SerializableTransition.from(
-                        allocator,
-                        trans_ptr.*,
-                        &meta_ctx,
-                    ),
-                },
-                trans_ptr.name,
-                &metadata_map,
-            ),
-
-        // Collections cannot be converted to timeline - use
-        // serialize_collection instead
+    const name = switch (handle) {
+        .timeline => |tl| return tl,
         .collection => return error.UnsupportedRootObject,
+        inline else => |item| item.name,
     };
 
-    return intermediate_tl;
+    const result = try allocator.create(otio.schema.Timeline);
+    errdefer allocator.destroy(result);
+    result.* = .{ .name = try allocator.dupe(u8, name) };
+    errdefer allocator.free(result.name);
+
+    switch (handle) {
+        .stack => |stack| {
+            result.tracks = stack.*;
+            allocator.destroy(stack);
+        },
+        .track => {
+            result.tracks.children = try allocator.dupe(
+                otio.CompositionItemHandle,
+                &.{handle},
+            );
+        },
+        else => {
+            const track = try allocator.create(otio.schema.Track);
+            errdefer allocator.destroy(track);
+            track.* = .{
+                .name = try allocator.dupe(u8, WRAPPER_TRACK_NAME),
+                .children = try allocator.dupe(
+                    otio.CompositionItemHandle,
+                    &.{handle},
+                ),
+            };
+            result.tracks.children = try allocator.dupe(
+                otio.CompositionItemHandle,
+                &.{.init(track)},
+            );
+        },
+    }
+    return result;
 }
 
 /// OTIO: legacy OpenTimelineIO v1 JSON.  Read-only; timeline roots only
@@ -1610,24 +1499,19 @@ pub const TimelineCodec = struct {
         allocator: std.mem.Allocator,
         reader: *std.Io.Reader,
         options: format_m.ReadOptions,
-    ) !serializable.Document(serializable.SerializableTimeline)
+    ) !format_m.Document(*otio.schema.Timeline)
     {
-        // all_except_metadata is applied by the adapter after conversion.
-        _ = options;
-
         const source = try reader.allocRemaining(allocator, .unlimited);
         defer allocator.free(source);
 
-        var content = try otio_json_to_serializable_timeline(
+        const handle = try read_from_string(
             allocator,
             source,
+            options.content_filter,
         );
-        errdefer content.deinit(allocator);
-        try serializable.fix_otio_transitions(allocator, &content);
-
         return .{
             .schema_version = versioning.CURRENT_SCHEMA_VERSION,
-            .content = content,
+            .content = try as_timeline(allocator, handle),
         };
     }
 };
@@ -1636,7 +1520,7 @@ pub const TimelineCodec = struct {
 fn test_import(
     allocator: std.mem.Allocator,
     path: []const u8,
-) !serializable.SerializableTimeline
+) !*otio.schema.Timeline
 {
     const bytes = try std.Io.Dir.cwd().readFileAlloc(
         std.testing.io,
@@ -1680,7 +1564,7 @@ test "legacy_json: imported transitions without a kind get the default"
     );
 
     var transitions: usize = 0;
-    for (doc.content.children)
+    for (doc.content.tracks.children)
         |child|
     {
         if (child != .track)
@@ -1708,28 +1592,33 @@ test "legacy_json: whole-number float rates infer discrete partitions"
     const allocator = std.testing.allocator;
 
     // OTIO writes `"rate": 24.0`; that must be treated like `"rate": 24`.
-    var timeline = try test_import(
+    const timeline = try test_import(
         allocator,
         "test_files/simple_cut_with_markers.otio",
     );
-    defer timeline.deinit(allocator);
+    defer
+    {
+        timeline.deinit(allocator);
+        allocator.destroy(timeline);
+    }
 
-    const clip = timeline.children[0].track.children[0].clip;
-    try std.testing.expect(clip.bounds_s.? == .discrete);
-    try std.testing.expect(clip.media.discrete_partition != null);
+    const clip = timeline.tracks.children[0].track.children[0].clip;
+    try std.testing.expect(clip.media.maybe_discrete_partition != null);
 }
 
 test "legacy_json: a bare root object is wrapped in Track-001"
 {
     const allocator = std.testing.allocator;
 
-    var timeline = try test_import(allocator, "test_files/just_clip.otio");
-    defer timeline.deinit(allocator);
+    const timeline = try test_import(allocator, "test_files/just_clip.otio");
+    defer
+    {
+        timeline.deinit(allocator);
+        allocator.destroy(timeline);
+    }
 
-    try std.testing.expectEqual(@as(usize, 1), timeline.children.len);
-    try std.testing.expectEqualStrings(
-        WRAPPER_TRACK_NAME,
-        timeline.children[0].track.name,
-    );
-    try std.testing.expect(timeline.children[0].track.children[0] == .clip);
+    const tracks = timeline.tracks.children;
+    try std.testing.expectEqual(@as(usize, 1), tracks.len);
+    try std.testing.expectEqualStrings(WRAPPER_TRACK_NAME, tracks[0].track.name);
+    try std.testing.expect(tracks[0].track.children[0] == .clip);
 }

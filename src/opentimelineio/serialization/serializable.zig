@@ -23,6 +23,7 @@ const domain_mod = @import("../domain.zig");
 
 const versioning = @import("versioning.zig");
 const json_metadata = @import("../json_metadata.zig");
+const reflect = @import("reflect.zig");
 
 // Re-export curve control point for convenience
 const CurveControlPoint = curve.ControlPoint;
@@ -1189,64 +1190,6 @@ pub const MetadataContext = struct {
     allocator: std.mem.Allocator,
     metadata_map: *MetadataMap,
 
-    /// Recursively serialize JSON to bytes for hashing
-    fn serialize_json_for_hash(
-        json_val: std.json.Value,
-        writer: anytype,
-    ) void
-    {
-        switch (json_val) {
-            .null => writer.writeAll("null") catch {},
-            .bool => |b| writer.print("{}", .{b}) catch {},
-            .integer => |i| writer.print("{}", .{i}) catch {},
-            .float => |f| writer.print("{d}", .{f}) catch {},
-            .string => |s| {
-                writer.writeAll("\"") catch {};
-                writer.writeAll(s) catch {};
-                writer.writeAll("\"") catch {};
-            },
-            .number_string => |s| writer.writeAll(s) catch {},
-            .array => |arr| {
-                writer.writeAll("[") catch {};
-                for (arr.items, 0..)
-                    |item, i|
-                {
-                    if (i > 0)
-                    {
-                        writer.writeAll(",") catch {};
-                    }
-                    serialize_json_for_hash(
-                        item,
-                        writer,
-                    );
-                }
-                writer.writeAll("]") catch {};
-            },
-            .object => |obj| {
-                writer.writeAll("{") catch {};
-                var iter = obj.iterator();
-                var first = true;
-                while (iter.next())
-                    |entry|
-                {
-                    if (!first)
-                    {
-                        writer.writeAll(",") catch {};
-                    }
-                    first = false;
-                    writer.writeAll("\"") catch {};
-                    writer.writeAll(entry.key_ptr.*) catch {};
-                    writer.writeAll("\":") catch {};
-                    serialize_json_for_hash(
-                        entry.value_ptr.*,
-                        writer,
-                    );
-                }
-                writer.writeAll("}") catch {};
-            },
-        }
-    }
-
     /// Merge the entries of a JSON object into the map under their existing
     /// keys.  Keys already present (e.g. added by a clip) are left as-is.
     pub fn merge_json_object(
@@ -1275,33 +1218,10 @@ pub const MetadataContext = struct {
         }
     }
 
-    /// Content hash key of `json_val`: the first 8 bytes of the Blake3 hash
-    /// of its JSON text, as 16 lowercase hex characters.
-    pub fn hash_key(
-        json_val: std.json.Value,
-    ) [16]u8
-    {
-        // Serialize JSON to string for hashing
-        var hash_buffer: [32 * 1024]u8 = undefined;
-        var stream: std.Io.Writer = .fixed(&hash_buffer);
-        serialize_json_for_hash(json_val, &stream);
+    /// Content hash key of a metadata value (see `json_metadata.hash_key`).
+    pub const hash_key = json_metadata.hash_key;
 
-        var hasher = std.crypto.hash.Blake3.init(.{});
-        hasher.update(stream.buffered());
-        var hash_bytes: [8]u8 = undefined;
-        hasher.final(&hash_bytes);
-
-        var result: [16]u8 = undefined;
-        _ = std.fmt.bufPrint(
-            &result,
-            "{x:0>16}",
-            .{std.mem.readInt(u64, &hash_bytes, .big)},
-        )
-        catch unreachable;
-        return result;
-    }
-
-    /// Add metadata to the map and return its Blake3 hash key as a hex
+    /// Add metadata to the map and return its content hash key as a hex
     /// string.
     /// If metadata with the same hash already exists, just returns the
     /// existing key.
@@ -1541,73 +1461,6 @@ fn serializable_to_markers(
     return markers;
 }
 
-// ----------------------------------------------------------------------------
-// OTIO Import Fixups
-// ----------------------------------------------------------------------------
-
-/// Recursively fix transitions in a composable (add containers and kind
-/// fields)
-fn fix_transitions_in_composable(
-    allocator: std.mem.Allocator,
-    composable: *SerializableComposable,
-) !void
-{
-    switch (composable.*) {
-        .transition => |*trans| {
-            // Ensure kind field is not empty (default to "SMPTE_Dissolve")
-            if (trans.kind.len == 0)
-            {
-                trans.kind = try allocator.dupe(u8, "SMPTE_Dissolve");
-            }
-
-            // Fix transitions in container children recursively
-            for (trans.container.children)
-                |*child|
-            {
-                try fix_transitions_in_composable(allocator, child);
-            }
-        },
-        .track => |*track| {
-            // Recursively fix transitions in track children
-            for (track.children)
-                |*child|
-            {
-                try fix_transitions_in_composable(allocator, child);
-            }
-        },
-        .stack => |*stack| {
-            // Recursively fix transitions in stack children
-            for (stack.children)
-                |*child|
-            {
-                try fix_transitions_in_composable(allocator, child);
-            }
-        },
-        .warp => |*warp| {
-            // Recursively fix transitions in warp child
-            try fix_transitions_in_composable(allocator, warp.child);
-        },
-        .clip, .gap => {
-            // Clips and gaps have no children to recurse into
-        },
-    }
-}
-
-/// Fill in transition kinds missing from timelines imported from OTIO JSON
-/// (OTIO transitions need not name their kind).  Called by the OTIO JSON
-/// importer (legacy_json.zig).
-pub fn fix_otio_transitions(
-    allocator: std.mem.Allocator,
-    timeline: *SerializableTimeline,
-) !void
-{
-    for (timeline.children)
-        |*child|
-    {
-        try fix_transitions_in_composable(allocator, child);
-    }
-}
-
 /// A serialized document: one schema version for the whole file, and its
 /// root content (a timeline or a collection).
 pub const SerializableRoot = struct {
@@ -1702,17 +1555,8 @@ pub const SerializableRoot = struct {
     }
 };
 
-/// What a codec reads and writes: the document's schema version and one
-/// kind of root content.
-pub fn Document(
-    comptime Content: type,
-) type
-{
-    return struct {
-        schema_version: u32,
-        content: Content,
-    };
-}
+/// What a codec reads and writes (see `format.Document`).
+pub const Document = @import("format.zig").Document;
 
 /// How `convert` treats values whose type is the same in source and
 /// destination and that contain nothing the hooks override.
@@ -1957,102 +1801,8 @@ fn reaches_override_visiting(
     };
 }
 
-/// Deep-copy a serializable value of type `T` so the copy owns all of its
-/// memory (every slice, string, pointer and metadata map is duplicated) and
-/// can be freed with its `deinit` independently of `value`.
-///
-/// Works by reflection, so new fields on serializable types are copied
-/// automatically.  On OutOfMemory the partial copy is leaked.
-pub fn deep_clone(
-    comptime T: type,
-    allocator: std.mem.Allocator,
-    value: T,
-) error{OutOfMemory}!T
-{
-    if (T == MetadataValue)
-    {
-        return try json_metadata.clone(allocator, value);
-    }
-    if (T == MetadataMap)
-    {
-        return (try json_metadata.clone(allocator, .{ .object = value })).object;
-    }
-
-    switch (@typeInfo(T)) {
-        .int, .float, .bool, .@"enum", .void, .comptime_int, .comptime_float => {
-            return value;
-        },
-        .optional => |info| {
-            const inner = value orelse return null;
-            return try deep_clone(info.child, allocator, inner);
-        },
-        .array => |info| {
-            var result: T = undefined;
-            for (value, 0..)
-                |item, i|
-            {
-                result[i] = try deep_clone(info.child, allocator, item);
-            }
-            return result;
-        },
-        .pointer => |info|
-            switch (info.size) {
-                .one => {
-                    const result = try allocator.create(info.child);
-                    result.* = try deep_clone(info.child, allocator, value.*);
-                    return result;
-                },
-                .slice => {
-                    const result = try allocator.alloc(info.child, value.len);
-                    for (value, 0..)
-                        |item, i|
-                    {
-                        result[i] = try deep_clone(
-                            info.child,
-                            allocator,
-                            item,
-                        );
-                    }
-                    return result;
-                },
-                else =>
-                    @compileError(
-                        "deep_clone: unsupported pointer type "
-                        ++ @typeName(T),
-                    ),
-            },
-        .@"struct" => |info| {
-            var result: T = undefined;
-            inline for (info.field_names, info.field_types, info.field_attrs)
-                |name, FieldType, attrs|
-            {
-                if (comptime attrs.@"comptime")
-                {
-                    continue;
-                }
-                @field(result, name) = try deep_clone(
-                    FieldType,
-                    allocator,
-                    @field(value, name),
-                );
-            }
-            return result;
-        },
-        .@"union" => {
-            switch (value) {
-                inline else => |payload, tag| {
-                    return @unionInit(
-                        T,
-                        @tagName(tag),
-                        try deep_clone(@TypeOf(payload), allocator, payload),
-                    );
-                },
-            }
-        },
-        else =>
-            @compileError("deep_clone: unsupported type " ++ @typeName(T)),
-    }
-}
+/// Deep copy (see `reflect.deep_clone`).
+pub const deep_clone = reflect.deep_clone;
 
 // ----------------------------------------------------------------------------
 // Conversion Functions: Serializable → Schema

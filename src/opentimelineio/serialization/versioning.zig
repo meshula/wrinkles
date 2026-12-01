@@ -21,7 +21,7 @@ const Allocator = std.mem.Allocator;
 
 /// The schema version this library reads and writes.  Bump this, and add
 /// the matching upgrade steps below, whenever the format changes.
-pub const CURRENT_SCHEMA_VERSION: u32 = 1;
+pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 
 // ----------------------------------------------------------------------------
 // Schema-Version Transform Tables
@@ -401,11 +401,14 @@ pub const TextDocument = struct {
     bytes: []const u8,
 };
 
-/// Oldest timeline document version that can be read.
-pub const OLDEST_TIMELINE_VERSION: u32 = 1;
+/// Oldest timeline document version that can be read.  v2 writes the
+/// schema types directly; v1 files are re-converted from their `.otio`
+/// sources rather than upgraded.
+pub const OLDEST_TIMELINE_VERSION: u32 = 2;
 
-/// Oldest collection document version that can be read.
-pub const OLDEST_COLLECTION_VERSION: u32 = 1;
+/// Oldest collection document version that can be read (see
+/// `OLDEST_TIMELINE_VERSION`).
+pub const OLDEST_COLLECTION_VERSION: u32 = 2;
 
 /// Text upgrade steps.  None are registered yet.
 pub const TextUpgrades = TransformTable(TextDocument, .upgrade, &.{});

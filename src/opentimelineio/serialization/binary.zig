@@ -75,7 +75,7 @@ pub const TLB_HEADER_SIZE: usize = 16;
 /// FlatBuffers-compatible must copy the old generated reader to
 /// `tlb_schema/tlb_vN.zig`, convert older buffers with it, and raise this.
 /// Older versions cannot be written as TLB.
-pub const OLDEST_READABLE_SCHEMA_VERSION: u32 = 1;
+pub const OLDEST_READABLE_SCHEMA_VERSION: u32 = 2;
 
 /// Accept a decoded document's schema version and report it as current
 /// (see `OLDEST_READABLE_SCHEMA_VERSION`).
@@ -3613,7 +3613,7 @@ test "flatbufs: direct flatbuffers roundtrip"
     const timeline_ref = try builder.writeTable(
         tlb.Timeline,
         .{
-            .schema_version = 1,
+            .schema_version = versioning.CURRENT_SCHEMA_VERSION,
             .name = "Test Timeline",
             .children = &[_]tlb.ComposableWrapper{gap_wrapper},
         },
@@ -3644,7 +3644,10 @@ test "flatbufs: direct flatbuffers roundtrip"
 
     // Verify timeline
     try std.testing.expectEqualStrings("Test Timeline", fb_timeline.name().?);
-    try std.testing.expectEqual(@as(u32, 1), fb_timeline.schema_version());
+    try std.testing.expectEqual(
+        versioning.CURRENT_SCHEMA_VERSION,
+        fb_timeline.schema_version(),
+    );
 
     // Verify children
     const children = fb_timeline.children().?;
@@ -3696,7 +3699,7 @@ test "tlb: metadata_offset written correctly when metadata present"
     var buffer: std.Io.Writer.Allocating = .init(allocator);
     defer buffer.deinit();
     try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
+        .{ .schema_version = versioning.CURRENT_SCHEMA_VERSION, .content = timeline },
         allocator,
         &buffer.writer,
     );
@@ -3723,7 +3726,7 @@ test "tlb: metadata_offset is 0 when no metadata"
     var buffer: std.Io.Writer.Allocating = .init(allocator);
     defer buffer.deinit();
     try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
+        .{ .schema_version = versioning.CURRENT_SCHEMA_VERSION, .content = timeline },
         allocator,
         &buffer.writer,
     );
@@ -3760,7 +3763,7 @@ test "tlb: round-trip with metadata preserved"
     var buffer: std.Io.Writer.Allocating = .init(allocator);
     defer buffer.deinit();
     try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
+        .{ .schema_version = versioning.CURRENT_SCHEMA_VERSION, .content = timeline },
         allocator,
         &buffer.writer,
     );
@@ -3819,7 +3822,7 @@ test "tlb: round-trip without metadata (skip on read)"
     var buffer: std.Io.Writer.Allocating = .init(allocator);
     defer buffer.deinit();
     try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
+        .{ .schema_version = versioning.CURRENT_SCHEMA_VERSION, .content = timeline },
         allocator,
         &buffer.writer,
     );
@@ -3856,7 +3859,7 @@ test "tlb: empty metadata_map serialization"
     var buffer: std.Io.Writer.Allocating = .init(allocator);
     defer buffer.deinit();
     try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
+        .{ .schema_version = versioning.CURRENT_SCHEMA_VERSION, .content = timeline },
         allocator,
         &buffer.writer,
     );
@@ -3911,7 +3914,7 @@ test "tlb: large metadata handling"
     var buffer: std.Io.Writer.Allocating = .init(allocator);
     defer buffer.deinit();
     try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
+        .{ .schema_version = versioning.CURRENT_SCHEMA_VERSION, .content = timeline },
         allocator,
         &buffer.writer,
     );
@@ -3971,7 +3974,7 @@ test "tlb: complex nested metadata round-trip"
     var buffer: std.Io.Writer.Allocating = .init(allocator);
     defer buffer.deinit();
     try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
+        .{ .schema_version = versioning.CURRENT_SCHEMA_VERSION, .content = timeline },
         allocator,
         &buffer.writer,
     );
@@ -4021,7 +4024,7 @@ test "tlb: metadata offset points to correct boundary"
     var buffer: std.Io.Writer.Allocating = .init(allocator);
     defer buffer.deinit();
     try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
+        .{ .schema_version = versioning.CURRENT_SCHEMA_VERSION, .content = timeline },
         allocator,
         &buffer.writer,
     );
@@ -4071,17 +4074,25 @@ test "tlb: metadata offset points to correct boundary"
 // Roundtrip Tests - verify TLA -> TLB -> TLA preserves all data
 // ============================================================================
 
-/// Test helper: encode a SerializableTimeline as TLA text (owned).
+/// Test helper: encode a SerializableTimeline as TLA text (owned), by way
+/// of the schema types.
 fn test_tla_text(
     allocator: Allocator,
     timeline: serializable.SerializableTimeline,
 ) ![]u8
 {
+    const tl = try serializable.serializable_to_timeline(allocator, timeline);
+    defer
+    {
+        tl.deinit(allocator);
+        allocator.destroy(tl);
+    }
+
     var out: std.Io.Writer.Allocating = .init(allocator);
     errdefer out.deinit();
     try ascii.TimelineCodec.write(
         allocator,
-        .{ .schema_version = 1, .content = timeline },
+        .{ .schema_version = versioning.CURRENT_SCHEMA_VERSION, .content = tl },
         &out.writer,
         .{},
     );
@@ -4103,7 +4114,13 @@ fn test_read_tla_file(
     );
     defer allocator.free(bytes);
     var reader: std.Io.Reader = .fixed(bytes);
-    return (try ascii.TimelineCodec.read(allocator, &reader, .{})).content;
+    const tl = (try ascii.TimelineCodec.read(allocator, &reader, .{})).content;
+    defer
+    {
+        tl.deinit(allocator);
+        allocator.destroy(tl);
+    }
+    return try serializable.SerializableTimeline.from(allocator, tl);
 }
 
 /// Test helper: decode TLB bytes to just the timeline content.

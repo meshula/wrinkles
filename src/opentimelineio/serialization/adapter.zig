@@ -249,9 +249,14 @@ fn finish_read(
 // optional `TimelineCodec` and/or `CollectionCodec` namespace, each with an
 // optional `read` and `write`:
 //
-//     pub fn read(allocator, *std.Io.Reader, ReadOptions) !SerializableT
-//     pub fn write(allocator, SerializableT, *std.Io.Writer, WriteOptions)
+//     pub fn read(allocator, *std.Io.Reader, ReadOptions) !Document(T)
+//     pub fn write(allocator, Document(T), *std.Io.Writer, WriteOptions)
 // !void
+//
+// where `T` is `*schema.Timeline` / `*schema.Collection` (schema codecs:
+// TLA/TLCA, OTIO), or, until TLB moves to schema types,
+// `SerializableTimeline` / `SerializableCollection`.  Schema codecs apply
+// `ReadOptions.content_filter` themselves.
 //
 // A format is read-only if its codec has no `write`; it has no collection
 // root if there is no `CollectionCodec`.  Bundles (.tlz/.tlcz) have no codec:
@@ -283,6 +288,40 @@ fn codec_namespace(
         if (@hasDecl(Codec, name)) @field(Codec, name)
         else null
     );
+}
+
+/// The schema-level document type for `format`'s root.
+fn SchemaDocument(
+    comptime format: FileFormat,
+) type
+{
+    return format_m.Document(
+        if (descriptor(format).is_collection) *schema.Collection
+        else *schema.Timeline,
+    );
+}
+
+/// The Serializable document type for `format`'s root.
+fn SerialDocument(
+    comptime format: FileFormat,
+) type
+{
+    return serializable_types.Document(
+        if (descriptor(format).is_collection) (
+            serializable_types.SerializableCollection
+        )
+        else serializable_types.SerializableTimeline,
+    );
+}
+
+/// True if `format`'s codec reads and writes schema types.
+fn is_schema_codec(
+    comptime format: FileFormat,
+) bool
+{
+    const ns = codec_namespace(format).?;
+    const ret = @typeInfo(@TypeOf(ns.read)).@"fn".return_type.?;
+    return @typeInfo(ret).error_union.payload == SchemaDocument(format);
 }
 
 fn has_read(
@@ -357,9 +396,9 @@ comptime {
         const ns = codec_namespace(fmt) orelse @compileError(
             tag ++ ": codec has no namespace for its root type",
         );
-        const Data = serializable_types.Document(
-            if (desc.is_collection) serializable_types.SerializableCollection
-            else serializable_types.SerializableTimeline,
+        const Data = (
+            if (is_schema_codec(fmt)) SchemaDocument(fmt)
+            else SerialDocument(fmt)
         );
 
         if (!@hasDecl(ns, "read"))
@@ -409,22 +448,89 @@ pub fn read_root(
             }
             else
             {
-                const ns = comptime codec_namespace(fmt).?;
-                const doc = try ns.read(allocator, reader, options);
-                var root: SerializableRoot = .{
-                    .schema_version = doc.schema_version,
-                    .content = if (comptime descriptor(fmt).is_collection) .{
-                        .collection = doc.content,
-                    }
-                    else .{ .timeline = doc.content },
-                };
-                errdefer root.deinit(allocator);
-
-                finish_read(&root, allocator, options);
-                return root;
+                if (comptime is_schema_codec(fmt))
+                {
+                    var handle = try read_handle(
+                        allocator,
+                        reader,
+                        fmt,
+                        options,
+                    );
+                    defer handle.deinit(allocator);
+                    return try SerializableRoot.from_schema_handle(
+                        allocator,
+                        handle,
+                    );
+                }
+                return try read_serial(fmt, allocator, reader, options);
             }
         },
     }
+}
+
+/// Read with a codec that still reads Serializable types.
+fn read_serial(
+    comptime format: FileFormat,
+    allocator: std.mem.Allocator,
+    reader: *std.Io.Reader,
+    options: ReadOptions,
+) !SerializableRoot
+{
+    const ns = comptime codec_namespace(format).?;
+    const doc = try ns.read(allocator, reader, options);
+    var root: SerializableRoot = .{
+        .schema_version = doc.schema_version,
+        .content = if (comptime descriptor(format).is_collection) .{
+            .collection = doc.content,
+        }
+        else .{ .timeline = doc.content },
+    };
+    errdefer root.deinit(allocator);
+
+    finish_read(&root, allocator, options);
+    return root;
+}
+
+/// Write with a codec that still writes Serializable types.
+fn write_serial(
+    comptime format: FileFormat,
+    allocator: std.mem.Allocator,
+    root: SerializableRoot,
+    writer: *std.Io.Writer,
+    options: WriteOptions,
+) !void
+{
+    const ns = comptime codec_namespace(format).?;
+    if (comptime descriptor(format).is_collection)
+    {
+        if (root.content != .collection)
+        {
+            return error.NotATimelineFormat;
+        }
+    }
+    else if (root.content != .timeline)
+    {
+        return error.NotACollectionFormat;
+    }
+
+    const version = try write_version(
+        format,
+        descriptor(format).is_collection,
+        options.target_version,
+    );
+    const content = if (comptime descriptor(format).is_collection) (
+        root.content.collection
+    )
+    else root.content.timeline;
+    try ns.write(
+        allocator,
+        .{
+            .schema_version = version,
+            .content = content,
+        },
+        writer,
+        options,
+    );
 }
 
 /// The schema version to write `root` as in `format`:
@@ -435,7 +541,7 @@ pub fn read_root(
 /// write the current version.  Checked before anything is written.
 fn write_version(
     comptime format: FileFormat,
-    root: SerializableRoot,
+    is_collection: bool,
     maybe_target_version: ?u32,
 ) !u32
 {
@@ -455,10 +561,10 @@ fn write_version(
     {
         return error.DowngradeNotSupported;
     }
-    const oldest: u32 = switch (root.content) {
-        .timeline => versioning.OLDEST_TIMELINE_VERSION,
-        .collection => versioning.OLDEST_COLLECTION_VERSION,
-    };
+    const oldest: u32 = (
+        if (is_collection) versioning.OLDEST_COLLECTION_VERSION
+        else versioning.OLDEST_TIMELINE_VERSION
+    );
     if (
         target < oldest
         or !versioning.downgrade_supported(ns.Downgrades, current, target)
@@ -473,7 +579,7 @@ fn write_version(
 /// are left to `write_root` to reject).
 fn check_write_version(
     format: FileFormat,
-    root: SerializableRoot,
+    is_collection: bool,
     maybe_target_version: ?u32,
 ) !void
 {
@@ -481,7 +587,104 @@ fn check_write_version(
         inline else => |fmt| {
             if (comptime !descriptor(fmt).is_bundle and has_write(fmt))
             {
-                _ = try write_version(fmt, root, maybe_target_version);
+                _ = try write_version(
+                    fmt,
+                    is_collection,
+                    maybe_target_version,
+                );
+            }
+        },
+    }
+}
+
+/// Read a schema handle (timeline or collection) in `format` from
+/// `reader`.  The result owns all of its memory and is at the current
+/// schema version.
+pub fn read_handle(
+    allocator: std.mem.Allocator,
+    reader: *std.Io.Reader,
+    format: FileFormat,
+    options: ReadOptions,
+) !CompositionItemHandle
+{
+    switch (format) {
+        inline else => |fmt| {
+            if (comptime descriptor(fmt).is_bundle)
+            {
+                return error.BundleRequiresFileAccess;
+            }
+            else if (comptime is_schema_codec(fmt))
+            {
+                const ns = comptime codec_namespace(fmt).?;
+                const doc = try ns.read(allocator, reader, options);
+                return .init(doc.content);
+            }
+            else
+            {
+                var root = try read_serial(fmt, allocator, reader, options);
+                defer root.deinit(allocator);
+                return try root.to_schema_handle(allocator);
+            }
+        },
+    }
+}
+
+/// Write a schema handle (timeline or collection) to `writer` in `format`,
+/// at `options.target_version` if set.
+pub fn write_handle(
+    allocator: std.mem.Allocator,
+    handle: CompositionItemHandle,
+    writer: *std.Io.Writer,
+    format: FileFormat,
+    options: WriteOptions,
+) !void
+{
+    switch (format) {
+        inline else => |fmt| {
+            const desc = comptime descriptor(fmt);
+            if (comptime desc.is_bundle)
+            {
+                return error.BundleRequiresFileAccess;
+            }
+            else if (comptime !has_write(fmt))
+            {
+                return error.FormatIsReadOnly;
+            }
+            else if (comptime is_schema_codec(fmt))
+            {
+                const content = if (comptime desc.is_collection) (
+                    switch (handle) {
+                        .collection => |c| c,
+                        else => return error.NotATimelineFormat,
+                    }
+                )
+                else switch (handle) {
+                    .timeline => |t| t,
+                    else => return error.NotACollectionFormat,
+                };
+                const ns = comptime codec_namespace(fmt).?;
+                try ns.write(
+                    allocator,
+                    .{
+                        .schema_version = try write_version(
+                            fmt,
+                            desc.is_collection,
+                            options.target_version,
+                        ),
+                        .content = content,
+                    },
+                    writer,
+                    options,
+                );
+            }
+            else
+            {
+                var root = try SerializableRoot.from_schema_handle(
+                    allocator,
+                    handle,
+                );
+                defer root.deinit(allocator);
+                try write_serial(fmt, allocator, root, writer, options);
             }
         },
     }
@@ -510,37 +713,19 @@ pub fn write_root(
             }
             else
             {
-                const ns = comptime codec_namespace(fmt).?;
-                if (comptime desc.is_collection)
+                if (comptime is_schema_codec(fmt))
                 {
-                    if (root.content != .collection)
-                    {
-                        return error.NotATimelineFormat;
-                    }
+                    var handle = try root.to_schema_handle(allocator);
+                    defer handle.deinit(allocator);
+                    return try write_handle(
+                        allocator,
+                        handle,
+                        writer,
+                        fmt,
+                        options,
+                    );
                 }
-                else if (root.content != .timeline)
-                {
-                    return error.NotACollectionFormat;
-                }
-
-                const version = try write_version(
-                    fmt,
-                    root,
-                    options.target_version,
-                );
-                const content = if (comptime desc.is_collection) (
-                    root.content.collection
-                )
-                else root.content.timeline;
-                try ns.write(
-                    allocator,
-                    .{
-                        .schema_version = version,
-                        .content = content,
-                    },
-                    writer,
-                    options,
-                );
+                try write_serial(fmt, allocator, root, writer, options);
             }
         },
     }
@@ -627,7 +812,11 @@ pub fn write_root_to_file(
 
     // Check the target version before creating the file, so a failure
     // leaves nothing behind.
-    try check_write_version(format, root, options.target_version);
+    try check_write_version(
+        format,
+        root.content == .collection,
+        options.target_version,
+    );
 
     const file = try std.Io.Dir.cwd().createFile(io, file_path, .{});
     defer file.close(io);
@@ -653,16 +842,29 @@ pub fn read_from_file(
     options: ReadOptions,
 ) !CompositionItemHandle
 {
-    var root = try read_root_from_file(
+    const format = options.format orelse try FileFormat.from_path(file_path);
+    if (descriptor(format).is_bundle)
+    {
+        return try bundle.read_from_file(
+            allocator,
+            io,
+            file_path,
+            format,
+            options,
+        );
+    }
+
+    const file = try std.Io.Dir.cwd().openFile(io, file_path, .{});
+    defer file.close(io);
+
+    var read_buffer: [16 * 1024]u8 = undefined;
+    var file_reader = file.reader(io, &read_buffer);
+    return try read_handle(
         allocator,
-        io,
-        file_path,
-        options.format orelse try FileFormat.from_path(file_path),
+        &file_reader.interface,
+        format,
         options,
     );
-    defer root.deinit(allocator);
-
-    return try root.to_schema_handle(allocator);
 }
 
 /// Write timeline or collection to file.
@@ -676,11 +878,48 @@ pub fn write_to_file(
 ) !void
 {
     const format = options.format orelse try FileFormat.from_path(file_path);
+    const desc = descriptor(format);
 
-    var root = try SerializableRoot.from_schema_handle(allocator, handle);
-    defer root.deinit(allocator);
+    if (desc.is_read_only)
+    {
+        return error.FormatIsReadOnly;
+    }
+    const is_collection = handle == .collection;
+    if (desc.is_collection and !is_collection)
+    {
+        return error.NotATimelineFormat;
+    }
+    if (!desc.is_collection and handle != .timeline)
+    {
+        return error.NotACollectionFormat;
+    }
 
-    try write_root_to_file(allocator, io, root, file_path, format, options);
+    if (desc.is_bundle)
+    {
+        try bundle.write_to_file(
+            allocator,
+            io,
+            handle,
+            file_path,
+            format,
+            options,
+        );
+        return;
+    }
+
+    // Check the target version before creating the file, so a failure
+    // leaves nothing behind.
+    try check_write_version(format, is_collection, options.target_version);
+
+    const file = try std.Io.Dir.cwd().createFile(io, file_path, .{});
+    defer file.close(io);
+
+    var write_buffer: [16 * 1024]u8 = undefined;
+    var file_writer = file.writer(io, &write_buffer);
+    const writer = &file_writer.interface;
+
+    try write_handle(allocator, handle, writer, format, options);
+    try writer.flush();
 }
 
 /// Read from a reader with explicit format.
@@ -691,10 +930,7 @@ pub fn read_from_reader(
     options: ReadOptions,
 ) !CompositionItemHandle
 {
-    var root = try read_root(allocator, reader, format, options);
-    defer root.deinit(allocator);
-
-    return try root.to_schema_handle(allocator);
+    return try read_handle(allocator, reader, format, options);
 }
 
 /// Write to a writer with explicit format.
@@ -706,10 +942,7 @@ pub fn write_to_writer(
     options: WriteOptions,
 ) !void
 {
-    var root = try SerializableRoot.from_schema_handle(allocator, handle);
-    defer root.deinit(allocator);
-
-    try write_root(allocator, root, writer, format, options);
+    try write_handle(allocator, handle, writer, format, options);
 }
 
 /// Serializable API: read and write the intermediate representation
@@ -1489,7 +1722,12 @@ test "adapter: schema handle round trip preserves metadata"
         // Files whose keys are content hashes round-trip byte for byte.
         if (exact)
         {
-            const expected = try root_as_text(allocator, direct);
+            const expected = try std.Io.Dir.cwd().readFileAlloc(
+                io,
+                path,
+                allocator,
+                .unlimited,
+            );
             defer allocator.free(expected);
             try std.testing.expectEqualStrings(expected, out.written());
         }
@@ -1648,8 +1886,7 @@ fn tlca_source(
         \\    .timeline(.{{
         \\        {s}
         \\        .name = "Nested",
-        \\        .children = [],
-        \\        .presentation_space_discrete_partitions = .{{}},
+        \\        .tracks = .{{ .children = [] }},
         \\    }}),
         \\],
         \\

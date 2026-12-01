@@ -483,9 +483,8 @@ pub fn main(
         },
     };
 
-    // Every input format reads to the same serializable representation,
-    // which preserves metadata hash maps through the conversion.
-    var root = try serialization.serializable.read_from_file(
+    // Every input format reads to the same schema representation.
+    var root = try serialization.read_from_file(
         allocator,
         io,
         state.input_path,
@@ -509,7 +508,7 @@ pub fn main(
     if (state.output_path)
         |path|
     {
-        try serialization.serializable.write_to_file(
+        try serialization.write_to_file(
             allocator,
             io,
             root,
@@ -524,7 +523,7 @@ pub fn main(
         var file_writer = out_file.writer(io, &file_writer_buffer);
         const writer = &file_writer.interface;
 
-        try serialization.serializable.write_to_writer(
+        try serialization.write_to_writer(
             allocator,
             root,
             writer,
@@ -579,7 +578,7 @@ fn expect_roundtrip_through(
     const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    var original = try serialization.serializable.read_from_file(
+    var original = try serialization.read_from_file(
         allocator,
         io,
         path,
@@ -589,7 +588,7 @@ fn expect_roundtrip_through(
 
     var buffer: std.Io.Writer.Allocating = .init(allocator);
     defer buffer.deinit();
-    try serialization.serializable.write_to_writer(
+    try serialization.write_to_writer(
         allocator,
         original,
         &buffer.writer,
@@ -599,7 +598,7 @@ fn expect_roundtrip_through(
     try std.testing.expect(buffer.written().len > 0);
 
     var reader: std.Io.Reader = .fixed(buffer.written());
-    var roundtrip = try serialization.serializable.read_from_reader(
+    var roundtrip = try serialization.read_from_reader(
         allocator,
         &reader,
         format,
@@ -608,12 +607,12 @@ fn expect_roundtrip_through(
     defer roundtrip.deinit(allocator);
 
     try std.testing.expectEqualStrings(
-        original.content.timeline.name,
-        roundtrip.content.timeline.name,
+        original.timeline.name,
+        roundtrip.timeline.name,
     );
     try std.testing.expectEqual(
-        original.content.timeline.children.len,
-        roundtrip.content.timeline.children.len,
+        original.timeline.tracks.children.len,
+        roundtrip.timeline.tracks.children.len,
     );
 }
 
