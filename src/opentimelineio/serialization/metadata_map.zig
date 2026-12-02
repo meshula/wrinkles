@@ -80,19 +80,27 @@ pub const ResolveError = error{
 };
 
 /// Resolves clip and marker metadata against a document's map while it is
-/// read, and recovers the root's own entries afterwards.  Allocates with
-/// `scratch`; results borrow from the map.
+/// read, and recovers the root's own entries afterwards.
+///
+/// The map and everything it hands out are allocated with `allocator` (the
+/// caller's): the first clip or marker that refers to an entry takes it
+/// over, later ones get a copy, and the entries nothing refers to become
+/// the root's own (`take_unreferenced`).  Until then, `deinit` frees what
+/// has not been handed out (for error paths).
 pub const Resolver = struct {
+    /// Allocates the map's values and the copies handed out.
+    allocator: std.mem.Allocator,
+    /// For bookkeeping only.
     scratch: std.mem.Allocator,
     /// The document's metadata map, once it has been read.
     maybe_map: ?std.json.ObjectMap = null,
-    /// Keys of the map that clips and markers refer to.
-    referenced: std.StringHashMapUnmanaged(void) = .empty,
+    /// Keys of the map entries already handed out.
+    taken: std.StringHashMapUnmanaged(void) = .empty,
 
-    /// The metadata of a clip or marker: `maybe_inline`, or the entry of
-    /// `maybe_hash` in the map.  Both at once is
-    /// `error.ConflictingClipMetadata`; a key missing from the map is
-    /// `error.UnknownMetadataHash`.
+    /// The metadata of a clip or marker, owned by the caller:
+    /// `maybe_inline`, or the entry of `maybe_hash` in the map.  Both at
+    /// once is `error.ConflictingClipMetadata`; a key missing from the map
+    /// is `error.UnknownMetadataHash`.
     pub fn resolve(
         self: *Resolver,
         maybe_hash: ?[]const u8,
@@ -113,36 +121,69 @@ pub const Resolver = struct {
         const entry = map.getEntry(hash) orelse {
             return error.UnknownMetadataHash;
         };
-        try self.referenced.put(self.scratch, entry.key_ptr.*, {});
+        const slot = try self.taken.getOrPut(self.scratch, entry.key_ptr.*);
+        if (slot.found_existing)
+        {
+            // taken by an earlier reference, which still holds it
+            return try json_metadata.clone(self.allocator, entry.value_ptr.*);
+        }
         return entry.value_ptr.*;
     }
 
     /// The map's entries that nothing refers to (the root's own metadata),
-    /// or null.
-    pub fn unreferenced(
-        self: *const Resolver,
+    /// owned by the caller, or null.  Frees the rest of the map, so call it
+    /// once, after every clip and marker has been resolved.
+    pub fn take_unreferenced(
+        self: *Resolver,
     ) error{OutOfMemory}!?std.json.Value
     {
-        const map = self.maybe_map orelse return null;
-        var result: std.json.ObjectMap = .empty;
+        var map = self.maybe_map orelse return null;
+        var own: std.json.ObjectMap = .empty;
+        try own.ensureTotalCapacity(self.allocator, map.count() - self.taken.count());
+
         var iter = map.iterator();
         while (iter.next())
             |entry|
         {
-            if (!self.referenced.contains(entry.key_ptr.*))
+            if (self.taken.contains(entry.key_ptr.*))
             {
-                try result.put(
-                    self.scratch,
-                    entry.key_ptr.*,
-                    entry.value_ptr.*,
-                );
+                self.allocator.free(entry.key_ptr.*);
+            }
+            else
+            {
+                own.putAssumeCapacity(entry.key_ptr.*, entry.value_ptr.*);
             }
         }
-        if (result.count() == 0)
+        map.deinit(self.allocator);
+        self.maybe_map = null;
+
+        if (own.count() == 0)
         {
+            own.deinit(self.allocator);
             return null;
         }
-        return .{ .object = result };
+        return .{ .object = own };
+    }
+
+    /// Free the map's entries that have not been handed out (for when
+    /// reading fails).
+    pub fn deinit(
+        self: *Resolver,
+    ) void
+    {
+        var map = self.maybe_map orelse return;
+        var iter = map.iterator();
+        while (iter.next())
+            |entry|
+        {
+            if (!self.taken.contains(entry.key_ptr.*))
+            {
+                json_metadata.deinit(self.allocator, entry.value_ptr.*);
+            }
+            self.allocator.free(entry.key_ptr.*);
+        }
+        map.deinit(self.allocator);
+        self.maybe_map = null;
     }
 };
 
@@ -173,36 +214,44 @@ test "metadata_map: collect, resolve and recover the root's own entries"
 {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    const allocator = arena.allocator();
+    const scratch = arena.allocator();
+    const allocator = std.testing.allocator;
 
     const clip_meta = try std.json.parseFromSliceLeaky(
         std.json.Value,
-        allocator,
+        scratch,
         "{\"scene\": 1}",
         .{},
     );
     const own = try std.json.parseFromSliceLeaky(
         std.json.Value,
-        allocator,
+        scratch,
         "{\"own\": true}",
         .{},
     );
 
-    var collector: Collector = .{ .scratch = allocator };
+    var collector: Collector = .{ .scratch = scratch };
     const key = try collector.add(clip_meta);
     try std.testing.expectEqualStrings(key, try collector.add(clip_meta));
     try collector.add_own(own);
     try std.testing.expectEqual(2, collector.result().?.count());
 
+    // the map as a reader would own it
+    const owned_map = (
+        try json_metadata.clone(allocator, .{ .object = collector.result().? })
+    ).object;
+
     var resolver: Resolver = .{
-        .scratch = allocator,
-        .maybe_map = collector.result(),
+        .allocator = allocator,
+        .scratch = scratch,
+        .maybe_map = owned_map,
     };
-    const resolved = (try resolver.resolve(key, null)).?;
-    try std.testing.expectEqual(1, resolved.object.get("scene").?.integer);
-    const remaining = (try resolver.unreferenced()).?;
-    try std.testing.expectEqual(1, remaining.object.count());
-    try std.testing.expect(remaining.object.get("own") != null);
+    // the first reference takes the entry, the second gets a copy
+    const first = (try resolver.resolve(key, null)).?;
+    defer json_metadata.deinit(allocator, first);
+    const second = (try resolver.resolve(key, null)).?;
+    defer json_metadata.deinit(allocator, second);
+    try std.testing.expectEqual(1, second.object.get("scene").?.integer);
 
     try std.testing.expectError(
         error.ConflictingClipMetadata,
@@ -213,9 +262,36 @@ test "metadata_map: collect, resolve and recover the root's own entries"
         resolver.resolve("0000000000000000", null),
     );
 
+    const remaining = (try resolver.take_unreferenced()).?;
+    defer json_metadata.deinit(allocator, remaining);
+    try std.testing.expectEqual(1, remaining.object.count());
+    try std.testing.expect(remaining.object.get("own") != null);
+
     try std.testing.expectEqualStrings(
         key,
         &hash_to_key(key_to_hash(key).?),
     );
     try std.testing.expectEqual(null, key_to_hash("own"));
+}
+
+test "metadata_map: deinit frees what was not handed out"
+{
+    const allocator = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+
+    const source = try std.json.parseFromSliceLeaky(
+        std.json.Value,
+        arena.allocator(),
+        "{\"a\": {\"x\": [1]}, \"b\": \"s\"}",
+        .{},
+    );
+    var resolver: Resolver = .{
+        .allocator = allocator,
+        .scratch = arena.allocator(),
+        .maybe_map = (try json_metadata.clone(allocator, source)).object,
+    };
+    const taken = (try resolver.resolve("a", null)).?;
+    defer json_metadata.deinit(allocator, taken);
+    resolver.deinit();
 }

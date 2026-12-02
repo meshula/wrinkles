@@ -425,6 +425,15 @@ fn ReadRules(
 
         const Self = @This();
 
+        /// Metadata is allocated with the caller's allocator (see
+        /// `tla_text.json_allocator`), and handed to the result.
+        pub fn json_allocator(
+            self: *const Self,
+        ) std.mem.Allocator
+        {
+            return self.resolver.allocator;
+        }
+
         pub fn field_name(
             comptime name: []const u8,
         ) []const u8
@@ -455,7 +464,16 @@ fn ReadRules(
                 RootMap => root_blk: {
                     if (!skip)
                     {
-                        if (!self.map_seen)
+                        if (self.map_seen)
+                        {
+                            // read ahead of the parse (see `parse_content`)
+                            reflect.free_json(
+                                std.json.ObjectMap,
+                                self.resolver.allocator,
+                                file,
+                            );
+                        }
+                        else
                         {
                             self.resolver.maybe_map = file;
                         }
@@ -550,10 +568,14 @@ fn ReadRules(
 }
 
 /// Parse TLA/TLCA text as `Content` (`*Timeline` or `*Collection`) into
-/// `scratch`.  The result points into `source` and `scratch`.
+/// `scratch`, except for metadata, which is allocated with `allocator` and
+/// owned by the result (each value exactly once; see
+/// `metadata_map.Resolver`).  The rest points into `source` and `scratch`.
+/// A failing parse frees the metadata it read.
 fn parse_content(
     comptime Content: type,
     comptime skip: bool,
+    allocator: std.mem.Allocator,
     scratch: std.mem.Allocator,
     source: [:0]const u8,
 ) !Content
@@ -564,7 +586,11 @@ fn parse_content(
         else TimelineDocument(RootMap)
     );
 
-    var rules: ReadRules(skip) = .{ .resolver = .{ .scratch = scratch } };
+    var rules: ReadRules(skip) = .{
+        .resolver = .{ .allocator = allocator, .scratch = scratch },
+    };
+    errdefer rules.resolver.deinit();
+
     var diagnostics: tla_text.Diagnostics = .{};
     const document = tla_text.parse_with(
         Document,
@@ -587,18 +613,14 @@ fn parse_content(
             try tla_text.root_field_span(scratch, source, "metadata_map")
             orelse return err
         );
-        rules = .{
-            .resolver = .{
-                .scratch = scratch,
-                .maybe_map = try tla_text.parse_span(
-                    std.json.ObjectMap,
-                    scratch,
-                    source,
-                    span,
-                ),
-            },
-            .map_seen = true,
-        };
+        rules.resolver.maybe_map = try tla_text.parse_span(
+            std.json.ObjectMap,
+            scratch,
+            source,
+            span,
+            allocator,
+        );
+        rules.map_seen = true;
         break :retry try tla_text.parse_with(
             Document,
             scratch,
@@ -607,8 +629,9 @@ fn parse_content(
             &rules,
         );
     };
+    errdefer reflect.free_json(Document, allocator, document);
 
-    const own = try rules.resolver.unreferenced();
+    const own = try rules.resolver.take_unreferenced();
     const result = try scratch.create(@typeInfo(Content).pointer.child);
     result.* = (
         if (is_collection) .{
@@ -629,8 +652,9 @@ fn parse_content(
 }
 
 /// Read a TLA/TLCA document from `reader`.  The result owns all of its
-/// memory: parsing happens in a scratch arena (so a rejected document
-/// leaks nothing) and the result is deep-copied into `allocator`.
+/// memory: the structure is parsed in a scratch arena and deep-copied into
+/// `allocator`, and the metadata is parsed straight into `allocator` and
+/// moved into the copy.  A rejected document leaks nothing.
 ///
 /// Older documents are upgraded with `versioning.TextUpgrades` before they
 /// are parsed, so the result is always at the current schema version.
@@ -661,17 +685,31 @@ fn read_document(
     );
 
     const content = switch (options.content_filter) {
-        .all => try parse_content(Content, false, scratch, current_source),
+        .all => try parse_content(
+            Content,
+            false,
+            allocator,
+            scratch,
+            current_source,
+        ),
         .all_except_metadata => try parse_content(
             Content,
             true,
+            allocator,
             scratch,
             current_source,
         ),
     };
+    errdefer reflect.free_json(Content, allocator, content);
+
     return .{
         .schema_version = versioning.CURRENT_SCHEMA_VERSION,
-        .content = try reflect.deep_clone(Content, allocator, content),
+        .content = try reflect.deep_clone_with(
+            Content,
+            .move,
+            allocator,
+            content,
+        ),
     };
 }
 
@@ -1625,5 +1663,34 @@ test "tla: the current version reads and writes without text steps"
     try std.testing.expectError(
         error.SchemaVersionNewerThanSupported,
         test_decode(TimelineCodec, allocator, newer),
+    );
+}
+
+test "tla: a document failing after its metadata was handed out leaks nothing"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const original = try test_encode(
+        TimelineCodec,
+        allocator,
+        try fixtures.coverage_timeline(allocator),
+        .hash_reference,
+    );
+    // the last marker, after every clip took its metadata
+    const at = std.mem.lastIndexOf(u8, original, ".color = .blue").?;
+    const broken = try std.mem.concat(
+        allocator,
+        u8,
+        &.{
+            original[0..at],
+            ".color = .chartreuse",
+            original[at + ".color = .blue".len ..],
+        },
+    );
+    try std.testing.expectError(
+        error.InvalidTag,
+        test_decode(TimelineCodec, std.testing.allocator, broken),
     );
 }

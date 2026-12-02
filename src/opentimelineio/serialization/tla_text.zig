@@ -20,8 +20,14 @@
 //! `write_with` / `parse_with` take a `rules` value (see `NoRules`) that can
 //! rename fields, omit fields at their default value, and swap a type for a
 //! file-side view of it (`File(T)`, with `to_file` / `from_file`).
+//!
+//! A rules value may also declare `json_allocator()`: metadata is then
+//! allocated with it (strings copied out of the source), so it can outlive
+//! the parse allocator, and a failed parse frees the metadata it built.
 
 const std = @import("std");
+
+const reflect = @import("reflect.zig");
 
 /// Parses any value and discards it, without allocating.
 pub const SkippedValue = struct {};
@@ -513,7 +519,15 @@ pub fn parse_with(
     rules: anytype,
 ) ParseError!T
 {
-    var parser: Parser = .{ .allocator = allocator, .source = source };
+    const Rules = RulesType(@TypeOf(rules));
+    var parser: Parser = .{
+        .allocator = allocator,
+        .source = source,
+        .maybe_json_allocator = (
+            if (@hasDecl(Rules, "json_allocator")) rules.json_allocator()
+            else null
+        ),
+    };
     return parser.parse_document(T, rules) catch
         |err|
     {
@@ -564,18 +578,21 @@ pub fn root_field_span(
 }
 
 /// Parse the value at `span` (a slice of `source`, e.g. from
-/// `root_field_span`) as a `T`.  Allocates like `parse`.
+/// `root_field_span`) as a `T`.  Allocates like `parse`; metadata is
+/// allocated with `maybe_json_allocator` if set (see `json_allocator`).
 pub fn parse_span(
     comptime T: type,
     allocator: std.mem.Allocator,
     source: [:0]const u8,
     span: []const u8,
+    maybe_json_allocator: ?std.mem.Allocator,
 ) ParseError!T
 {
     var parser: Parser = .{
         .allocator = allocator,
         .source = source,
         .index = @intFromPtr(span.ptr) - @intFromPtr(source.ptr),
+        .maybe_json_allocator = maybe_json_allocator,
     };
     return try parser.parse_value(T, NoRules{});
 }
@@ -584,6 +601,28 @@ const Parser = struct {
     allocator: std.mem.Allocator,
     source: [:0]const u8,
     index: usize = 0,
+    /// If set, metadata is allocated with it (strings copied) and freed by
+    /// a failing parse.
+    maybe_json_allocator: ?std.mem.Allocator = null,
+
+    /// Free the metadata in `value` if this parser owns metadata (for
+    /// error paths).
+    fn free_json(
+        self: *const Parser,
+        comptime T: type,
+        value: T,
+    ) void
+    {
+        if (comptime !reflect.contains_json(T))
+        {
+            return;
+        }
+        if (self.maybe_json_allocator)
+            |json_allocator|
+        {
+            reflect.free_json(T, json_allocator, value);
+        }
+    }
 
     fn position(
         self: *const Parser,
@@ -758,16 +797,28 @@ const Parser = struct {
         self: *Parser,
     ) ParseError![]const u8
     {
+        return try self.parse_string_with(self.allocator, false);
+    }
+
+    /// A string allocated with `allocator`; with `copy`, never borrowed
+    /// from the source.
+    fn parse_string_with(
+        self: *Parser,
+        allocator: std.mem.Allocator,
+        copy: bool,
+    ) ParseError![]const u8
+    {
         self.skip_whitespace();
         if (self.peek() == '"')
         {
             const literal = try self.scan_quoted();
             if (std.mem.indexOfScalar(u8, literal, '\\') == null)
             {
-                return literal[1 .. literal.len - 1];
+                const content = literal[1 .. literal.len - 1];
+                return if (copy) try allocator.dupe(u8, content) else content;
             }
             return std.zig.string_literal.parseAlloc(
-                self.allocator,
+                allocator,
                 literal,
             )
             catch |err| switch (err) {
@@ -777,22 +828,23 @@ const Parser = struct {
         }
 
         var result: std.ArrayList(u8) = .empty;
+        errdefer result.deinit(allocator);
         var first = true;
         while (try self.next_multiline())
             |line|
         {
             if (!first)
             {
-                try result.append(self.allocator, '\n');
+                try result.append(allocator, '\n');
             }
-            try result.appendSlice(self.allocator, line);
+            try result.appendSlice(allocator, line);
             first = false;
         }
         if (first)
         {
             return error.UnexpectedCharacter;
         }
-        return result.items;
+        return try result.toOwnedSlice(allocator);
     }
 
     /// A `"..."` literal including its quotes.
@@ -851,10 +903,10 @@ const Parser = struct {
         const Rules = RulesType(@TypeOf(rules));
         if (Rules.File(T) != T)
         {
-            return try rules.from_file(
-                T,
-                try self.parse_value(Rules.File(T), rules),
-            );
+            // a failing conversion leaves the view to be freed here
+            const file = try self.parse_value(Rules.File(T), rules);
+            errdefer self.free_json(Rules.File(T), file);
+            return try rules.from_file(T, file);
         }
         if (T == SkippedValue)
         {
@@ -867,16 +919,27 @@ const Parser = struct {
         }
         if (T == std.json.ObjectMap)
         {
-            return switch (try self.parse_json()) {
-                .object => |obj| obj,
-                else => error.UnexpectedCharacter,
-            };
+            const value = try self.parse_json();
+            if (value != .object)
+            {
+                self.free_json(std.json.Value, value);
+                return error.UnexpectedCharacter;
+            }
+            return value.object;
         }
 
         switch (@typeInfo(T)) {
-            .bool => return switch (try self.parse_json()) {
-                .bool => |b| b,
-                else => error.UnexpectedCharacter,
+            .bool => {
+                const text = self.word();
+                if (JSON_KEYWORDS.get(text))
+                    |keyword|
+                {
+                    if (keyword == .bool)
+                    {
+                        return keyword.bool;
+                    }
+                }
+                return error.UnexpectedCharacter;
             },
             .int => return std.fmt.parseInt(T, self.word(), 0) catch {
                 return error.InvalidNumber;
@@ -925,6 +988,7 @@ const Parser = struct {
             },
             .array => |arr| {
                 const items = try self.parse_slice(arr.child, rules);
+                errdefer self.free_json([]arr.child, items);
                 if (items.len != arr.len)
                 {
                     return error.WrongArrayLength;
@@ -954,6 +1018,7 @@ const Parser = struct {
                 }
                 try self.expect('(');
                 const payload = try self.parse_value(FieldType, rules);
+                errdefer self.free_json(FieldType, payload);
                 try self.expect(')');
                 return @unionInit(T, field_name, payload);
             }
@@ -973,6 +1038,17 @@ const Parser = struct {
         const info = @typeInfo(T).@"struct";
         var result: T = undefined;
         var seen: std.StaticBitSet(info.field_names.len) = .empty;
+        errdefer
+        {
+            inline for (info.field_names, info.field_types, 0..)
+                |field_name, FieldType, index|
+            {
+                if (seen.isSet(index))
+                {
+                    self.free_json(FieldType, @field(result, field_name));
+                }
+            }
+        }
 
         var first = true;
         while (try self.next_item(close, &first))
@@ -990,10 +1066,10 @@ const Parser = struct {
                     {
                         return error.DuplicateField;
                     }
-                    seen.set(index);
                     @field(result, field_name) = (
                         try self.parse_value(FieldType, rules)
                     );
+                    seen.set(index);
                     found = true;
                 }
             }
@@ -1038,13 +1114,13 @@ const Parser = struct {
     {
         try self.expect('[');
         var items: std.ArrayList(Item) = .empty;
+        errdefer self.free_json([]Item, items.items);
         var first = true;
         while (try self.next_item(']', &first))
         {
-            try items.append(
-                self.allocator,
-                try self.parse_value(Item, rules),
-            );
+            const item = try self.parse_value(Item, rules);
+            errdefer self.free_json(Item, item);
+            try items.append(self.allocator, item);
         }
         return try items.toOwnedSlice(self.allocator);
     }
@@ -1055,36 +1131,47 @@ const Parser = struct {
         self: *Parser,
     ) ParseError!std.json.Value
     {
+        const owned = self.maybe_json_allocator != null;
+        const allocator = self.maybe_json_allocator orelse self.allocator;
+
         self.skip_whitespace();
         switch (self.peek()) {
             '{' => {
                 self.index += 1;
-                var obj: std.json.ObjectMap = .empty;
+                var result: std.json.Value = .{ .object = .empty };
+                errdefer self.free_json(std.json.Value, result);
                 var first = true;
                 while (try self.next_item('}', &first))
                 {
-                    const key = try self.parse_string();
+                    const key = try self.parse_string_with(allocator, owned);
+                    errdefer if (owned) allocator.free(key);
                     try self.expect(':');
-                    const entry = try obj.getOrPut(self.allocator, key);
-                    if (entry.found_existing)
+                    if (result.object.contains(key))
                     {
                         return error.DuplicateField;
                     }
-                    entry.value_ptr.* = try self.parse_json();
+                    const value = try self.parse_json();
+                    errdefer self.free_json(std.json.Value, value);
+                    try result.object.put(allocator, key, value);
                 }
-                return .{ .object = obj };
+                return result;
             },
             '[' => {
                 self.index += 1;
-                var arr: std.json.Array = .init(self.allocator);
+                var result: std.json.Value = .{ .array = .init(allocator) };
+                errdefer self.free_json(std.json.Value, result);
                 var first = true;
                 while (try self.next_item(']', &first))
                 {
-                    try arr.append(try self.parse_json());
+                    const value = try self.parse_json();
+                    errdefer self.free_json(std.json.Value, value);
+                    try result.array.append(value);
                 }
-                return .{ .array = arr };
+                return result;
             },
-            '"', '\\' => return .{ .string = try self.parse_string() },
+            '"', '\\' => return .{
+                .string = try self.parse_string_with(allocator, owned),
+            },
             else => {},
         }
 
@@ -1415,6 +1502,7 @@ test "tla_text: root_field_span finds root fields only"
         allocator,
         source,
         child,
+        null,
     );
     try std.testing.expectEqual(@as(u8, 8), node.version);
 }
@@ -1505,6 +1593,88 @@ test "tla_text: rules rename fields, omit defaults and map file views"
     try std.testing.expectEqual(@as(f64, 2), back.points[1].v);
     try std.testing.expectEqual(@as(u8, 0), back.count);
     try std.testing.expectEqual(TestEnum.audio, back.kind);
+}
+
+/// Test rules that own metadata (see `json_allocator`).
+const OwningRules = struct {
+    metadata_allocator: std.mem.Allocator,
+
+    pub fn json_allocator(
+        self: OwningRules,
+    ) std.mem.Allocator
+    {
+        return self.metadata_allocator;
+    }
+
+    pub const field_name = NoRules.field_name;
+    pub const omit_defaults = false;
+    pub const File = NoRules.File;
+
+    pub fn from_file(
+        _: OwningRules,
+        comptime T: type,
+        file: T,
+    ) ConversionError!T
+    {
+        return file;
+    }
+};
+
+const OwningDoc = struct {
+    meta: std.json.ObjectMap,
+    items: []const struct { tag: []const u8, data: ?std.json.Value = null },
+    count: u8,
+};
+
+test "tla_text: owned metadata survives the parse and is freed on failure"
+{
+    const allocator = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const rules: OwningRules = .{ .metadata_allocator = allocator };
+
+    // success: the metadata is allocated with `allocator`, strings copied
+    const doc = try parse_with(
+        OwningDoc,
+        arena.allocator(),
+        \\.meta = { "a": ["x", { "b": 1 }], "s": "text" },
+        \\.items = [.{ .tag = "t", .data = { "k": "v" } }],
+        \\.count = 1,
+        ,
+        null,
+        rules,
+    );
+    try std.testing.expectEqualStrings("text", doc.meta.get("s").?.string);
+    reflect.free_json(OwningDoc, allocator, doc);
+
+    // failures after metadata was parsed leak nothing
+    const failing = [_][:0]const u8{
+        // in a later field
+        \\.meta = { "a": [1, 2] }, .items = [], .count = 300,
+        ,
+        // inside a list, after an item with metadata
+        \\.meta = { "a": 1 }, .items = [.{ .tag = "t", .data = [1] }, .{ .bad = 1 }], .count = 1,
+        ,
+        // inside the metadata itself
+        \\.meta = { "a": { "b": [1, "two", .enum] } }, .items = [], .count = 1,
+        ,
+        // a duplicate key
+        \\.meta = { "a": "x", "a": "y" }, .items = [], .count = 1,
+        ,
+        // a missing field, after everything else was parsed
+        \\.meta = { "a": "x" }, .items = [.{ .tag = "t", .data = {} }],
+        ,
+    };
+    for (failing)
+        |source|
+    {
+        if (parse_with(OwningDoc, arena.allocator(), source, null, rules))
+            |_|
+        {
+            return error.TestUnexpectedSuccess;
+        }
+        else |_| {}
+    }
 }
 
 test "tla_text: number_string metadata is rejected on write"

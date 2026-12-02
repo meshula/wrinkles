@@ -528,8 +528,17 @@ inline fn read_children(
         otio.CompositionItemHandle,
         child_count,
     );
-
     var current_index: usize = 0;
+    errdefer
+    {
+        for (new_children[0..current_index])
+            |*child|
+        {
+            child.deinit(allocator);
+        }
+        allocator.free(new_children);
+    }
+
     for (children.array.items)
         |track|
     {
@@ -641,6 +650,8 @@ fn read_media_reference(
             ) orelse "",
         );
 
+        errdefer allocator.free(target_url_base);
+
         const name_prefix = try allocator.dupe(
             u8,
             _read_maybe(
@@ -649,6 +660,7 @@ fn read_media_reference(
                 "name_prefix",
             ) orelse "",
         );
+        errdefer allocator.free(name_prefix);
 
         const name_suffix = try allocator.dupe(
             u8,
@@ -658,6 +670,7 @@ fn read_media_reference(
                 "name_suffix",
             ) orelse "",
         );
+        errdefer allocator.free(name_suffix);
 
         // @TODO: start_frame should be an i64
         const start_frame = _read_maybe(
@@ -796,11 +809,17 @@ fn read_markers(
     }
 
     var markers = try allocator.alloc(otio.Marker, markers_array.items.len);
-    errdefer allocator.free(markers);
-
-    for (markers_array.items, 0..)
-        |marker_val, i|
+    var filled: usize = 0;
+    errdefer
     {
+        free_markers(allocator, markers[0..filled]);
+        allocator.free(markers);
+    }
+
+    for (markers_array.items)
+        |marker_val|
+    {
+        // entries that are not objects are skipped
         const marker_obj = switch (marker_val) {
             .object => |o| o,
             else => continue,
@@ -811,6 +830,7 @@ fn read_markers(
             try maybe_string(allocator, marker_obj, "name")
             orelse ""
         );
+        errdefer allocator.free(marker_name);
 
         // Read marked_range
         const marked_range = (
@@ -847,8 +867,9 @@ fn read_markers(
             try maybe_string(allocator, marker_obj, "comment")
             orelse ""
         );
+        errdefer allocator.free(comment);
 
-        markers[i] = .{
+        markers[filled] = .{
             .name = marker_name,
             .marked_range = marked_range,
             .color = color,
@@ -859,9 +880,53 @@ fn read_markers(
                 content_filter,
             ),
         };
+        filled += 1;
     }
 
+    if (filled != markers.len)
+    {
+        markers = try allocator.realloc(markers, filled);
+    }
     return markers;
+}
+
+/// Free `markers` (their strings and metadata, not the slice).
+fn free_markers(
+    allocator: std.mem.Allocator,
+    markers: []otio.Marker,
+) void
+{
+    for (markers)
+        |*marker|
+    {
+        marker.deinit(allocator);
+    }
+}
+
+/// The markers of OTIO object `obj` (an empty slice if it has none).
+fn read_object_markers(
+    allocator: std.mem.Allocator,
+    obj: std.json.ObjectMap,
+    content_filter: format_m.ReadOptions.ContentFilter,
+) ![]otio.Marker
+{
+    const markers_val = obj.get("markers") orelse {
+        return try allocator.alloc(otio.Marker, 0);
+    };
+    return switch (markers_val) {
+        .array => |arr| try read_markers(allocator, arr, content_filter),
+        else => try allocator.alloc(otio.Marker, 0),
+    };
+}
+
+/// Free markers read by `read_object_markers` (for error paths).
+fn free_object_markers(
+    allocator: std.mem.Allocator,
+    markers: []otio.Marker,
+) void
+{
+    free_markers(allocator, markers);
+    allocator.free(markers);
 }
 
 fn read_otio_object(
@@ -898,6 +963,7 @@ fn read_otio_object(
     );
 
     const name = (try maybe_string(allocator, obj, "name") orelse "");
+    errdefer allocator.free(name);
 
     switch (schema_enum) {
         .Timeline => {
@@ -908,10 +974,16 @@ fn read_otio_object(
                     content_filter,
                 )
             );
+            errdefer
+            {
+                var tracks = so_stack;
+                tracks.deinit(allocator);
+            }
             // Take the whole stack by value, including its markers; the heap
             // cell it was returned in is destroyed below.
             const st = so_stack.stack.*;
             const tl = try allocator.create(otio.Timeline);
+            errdefer allocator.destroy(tl);
 
             // discrete information
             var ddp: otio.schema.DiscretePartitionDomainMap = (
@@ -952,32 +1024,17 @@ fn read_otio_object(
                             defer json_blob.deinit();
 
                             discrete.* = json_blob.value;
-
-                            std.debug.print(
-                                "found: blah {?f}\n",
-                                .{discrete.*},
-                            );
                         }
                     }
                 }
             }
 
-            // Read markers if present
-            const markers = (
-                if (obj.get("markers"))
-                    |markers_val|
-                    switch (markers_val) {
-                        .array => |arr|
-                            try read_markers(
-                                allocator,
-                                arr,
-                                content_filter,
-                            ),
-                        else => try allocator.alloc(otio.Marker, 0),
-                    }
-                else
-                    try allocator.alloc(otio.Marker, 0)
+            const markers = try read_object_markers(
+                allocator,
+                obj,
+                content_filter,
             );
+            errdefer free_object_markers(allocator, markers);
 
             tl.* = .{
                 .name = name,
@@ -991,24 +1048,15 @@ fn read_otio_object(
             return .{ .timeline = tl };
         },
         .Stack => {
-            // Read markers if present
-            const markers = (
-                if (obj.get("markers"))
-                    |markers_val|
-                    switch (markers_val) {
-                        .array => |arr|
-                            try read_markers(
-                                allocator,
-                                arr,
-                                content_filter,
-                            ),
-                        else => try allocator.alloc(otio.Marker, 0),
-                    }
-                else
-                    try allocator.alloc(otio.Marker, 0)
+            const markers = try read_object_markers(
+                allocator,
+                obj,
+                content_filter,
             );
+            errdefer free_object_markers(allocator, markers);
 
             var st = try allocator.create(otio.Stack);
+            errdefer allocator.destroy(st);
             st.* = otio.Stack{
                 .name = name,
                 .children = &.{},
@@ -1028,24 +1076,15 @@ fn read_otio_object(
             return .{ .stack = st };
         },
         .Track => {
-            // Read markers if present
-            const markers = (
-                if (obj.get("markers"))
-                    |markers_val|
-                    switch (markers_val) {
-                        .array => |arr|
-                            try read_markers(
-                                allocator,
-                                arr,
-                                content_filter,
-                            ),
-                        else => try allocator.alloc(otio.Marker, 0),
-                    }
-                else
-                    try allocator.alloc(otio.Marker, 0)
+            const markers = try read_object_markers(
+                allocator,
+                obj,
+                content_filter,
             );
+            errdefer free_object_markers(allocator, markers);
 
             var tr = try allocator.create(otio.Track);
+            errdefer allocator.destroy(tr);
             tr.* = otio.Track{
                 .name = name,
                 .children = &.{},
@@ -1078,23 +1117,18 @@ fn read_otio_object(
                 obj,
                 content_filter,
             );
+            errdefer if (maybe_metadata)
+                |metadata|
+            {
+                json_metadata.deinit(allocator, metadata);
+            };
 
-            // Read markers if present
-            const markers = (
-                if (obj.get("markers"))
-                    |markers_val|
-                    switch (markers_val) {
-                        .array => |arr|
-                            try read_markers(
-                                allocator,
-                                arr,
-                                content_filter,
-                            ),
-                        else => try allocator.alloc(otio.Marker, 0),
-                    }
-                else
-                    try allocator.alloc(otio.Marker, 0)
+            const markers = try read_object_markers(
+                allocator,
+                obj,
+                content_filter,
             );
+            errdefer free_object_markers(allocator, markers);
 
             // Read media reference if present
             const media_ref = (
@@ -1111,6 +1145,7 @@ fn read_otio_object(
                 else
                     otio.schema.MediaReference.null_picture
             );
+            errdefer media_ref.deinit(allocator);
 
             var cl = try allocator.create(otio.Clip);
             cl.* = .{
@@ -1139,45 +1174,44 @@ fn read_otio_object(
         .Gap => {
             const source_range = _read_range(obj);
 
-            // Read markers if present
-            const markers = (
-                if (obj.get("markers"))
-                    |markers_val|
-                    switch (markers_val) {
-                        .array => |arr|
-                            try read_markers(
-                                allocator,
-                                arr,
-                                content_filter,
-                            ),
-                        else => try allocator.alloc(otio.Marker, 0),
-                    }
-                else
-                    try allocator.alloc(otio.Marker, 0)
+            const markers = try read_object_markers(
+                allocator,
+                obj,
+                content_filter,
             );
+            errdefer free_object_markers(allocator, markers);
 
+            const bounds_s = source_range orelse return error.MissingField;
             const gp = try allocator.create(otio.Gap);
             gp.* = .{
                 .name = name,
-                .bounds_s = source_range.?,
+                .bounds_s = bounds_s,
                 .markers = markers,
             };
 
             return .{ .gap = gp };
         },
         .Warp => {
+            const child_obj = maybe_object(obj.get("child")) orelse {
+                return error.MissingField;
+            };
+            const transform_obj = maybe_object(obj.get("transform")) orelse {
+                return error.MissingField;
+            };
+            var child = try read_otio_object(
+                allocator,
+                child_obj,
+                content_filter,
+            );
+            errdefer child.deinit(allocator);
+            const transform = try read_transform(allocator, transform_obj);
+            errdefer transform.deinit(allocator);
+
             const wp = try allocator.create(otio.Warp);
             wp.* = .{
                 .name = name,
-                .child = try read_otio_object(
-                    allocator,
-                    obj.get("child").?.object,
-                    content_filter,
-                ),
-                .transform = try read_transform(
-                    allocator,
-                    obj.get("transform").?.object,
-                ),
+                .child = child,
+                .transform = transform,
             };
 
             std.debug.assert(wp.transform.mappings.len != 0);
@@ -1185,10 +1219,8 @@ fn read_otio_object(
             return .{ .warp = wp };
         },
         .Transition => {
-            const tx = try allocator.create(otio.Transition);
-
             // Handle missing container field (v0 -> v1 upgrade)
-            const container = (
+            var container = (
                 if (obj.get("container"))
                     |container_value|
                     blk: {
@@ -1197,10 +1229,8 @@ fn read_otio_object(
                             container_value.object,
                             content_filter,
                         );
-                        const result = otio.Stack{
-                            .name = container_json.stack.name,
-                            .children = container_json.stack.children,
-                        };
+                        // the whole stack by value, including its markers
+                        const result = container_json.stack.*;
                         allocator.destroy(container_json.stack);
                         break :blk result;
                     }
@@ -1210,6 +1240,7 @@ fn read_otio_object(
                         .children = &.{},
                     }
             );
+            errdefer container.deinit(allocator);
 
             // Handle a missing or empty kind (use transition_type or the
             // default)
@@ -1228,7 +1259,9 @@ fn read_otio_object(
                 allocator.free(kind);
                 kind = try allocator.dupe(u8, DEFAULT_TRANSITION_KIND);
             }
+            errdefer allocator.free(kind);
 
+            const tx = try allocator.create(otio.Transition);
             tx.* = .{
                 .name = name,
                 .container = container,
@@ -1708,6 +1741,34 @@ test "legacy_json: non-finite numbers and huge integers are read"
         floats.get("floatneginf").?.float,
     );
     try std.testing.expect(std.math.isNan(floats.get("floatnan").?.float));
+}
+
+test "legacy_json: a document failing partway leaks nothing"
+{
+    // a clip (with metadata and a marker) and a transition are built
+    // before the gap without a range fails the read
+    const source =
+        \\{
+        \\  "OTIO_SCHEMA": "Timeline.1", "name": "broken",
+        \\  "tracks": { "OTIO_SCHEMA": "Stack.1", "name": "tracks",
+        \\    "markers": [{ "OTIO_SCHEMA": "Marker.2", "name": "m" }],
+        \\    "children": [{ "OTIO_SCHEMA": "Track.1", "name": "V1",
+        \\      "children": [
+        \\        { "OTIO_SCHEMA": "Clip.2", "name": "c",
+        \\          "metadata": { "k": [1, "two"] },
+        \\          "markers": [{ "OTIO_SCHEMA": "Marker.2", "name": "cm",
+        \\                        "comment": "note", "metadata": { "x": 1 } }],
+        \\          "media_references": {} },
+        \\        { "OTIO_SCHEMA": "Transition.1", "name": "t",
+        \\          "transition_type": "SMPTE_Dissolve" },
+        \\        { "OTIO_SCHEMA": "Gap.1", "name": "no range" }
+        \\      ] }] }
+        \\}
+    ;
+    try std.testing.expectError(
+        error.MissingField,
+        read_from_string(std.testing.allocator, source, .all),
+    );
 }
 
 test "legacy_json: imported transitions without a kind get the default"

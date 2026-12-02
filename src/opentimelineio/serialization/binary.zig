@@ -39,6 +39,7 @@ const format_m = @import("format.zig");
 const bounds_m = @import("bounds.zig");
 const reflect = @import("reflect.zig");
 const doc_metadata = @import("metadata_map.zig");
+const json_metadata = @import("../json_metadata.zig");
 
 const Handle = schema.references.CompositionItemHandle;
 
@@ -758,6 +759,16 @@ fn fb_block_to_metadata_array(
     }
 
     var result = try allocator.alloc(MetadataValue, count);
+    var filled: usize = 0;
+    errdefer
+    {
+        for (result[0..filled])
+            |value|
+        {
+            json_metadata.deinit(allocator, value);
+        }
+        allocator.free(result);
+    }
 
     // Build lookup tables for strings, nested blocks, and arrays
     var string_lookup = std.AutoHashMap(u32, u32).init(allocator);
@@ -867,6 +878,7 @@ fn fb_block_to_metadata_array(
                 break :blk .{ .array = .init(allocator) };
             },
         };
+        filled = i + 1;
     }
 
     return .fromOwnedSlice(allocator, result);
@@ -892,6 +904,7 @@ fn fb_block_to_metadata_kv(
     }
 
     var map: MetadataMap = .empty;
+    errdefer json_metadata.deinit(allocator, .{ .object = map });
     try map.ensureTotalCapacity(allocator, count);
 
     // Build lookup tables for strings, nested blocks, and arrays
@@ -934,6 +947,7 @@ fn fb_block_to_metadata_kv(
         |i|
     {
         const key = try allocator.dupe(u8, keys_vec.get(i));
+        errdefer allocator.free(key);
         const value_type: tlb.MetadataType = types_vec.get(i);
         const scalar = scalars_vec.get(i);
 
@@ -1076,17 +1090,20 @@ fn fb_to_metadata_map_single_table(
     }
 
     var map: MetadataMap = .empty;
+    errdefer json_metadata.deinit(allocator, .{ .object = map });
     try map.ensureTotalCapacity(allocator, hash_count);
 
     for (0..hash_count)
         |hash_idx|
     {
         const hash = try allocator.dupe(u8, hashes_vec.get(hash_idx));
+        errdefer allocator.free(hash);
         const offset = offsets_vec.get(hash_idx);
         const length = lengths_vec.get(hash_idx);
 
         // Build the KV map for this hash
         var kv: MetadataMap = .empty;
+        errdefer json_metadata.deinit(allocator, .{ .object = kv });
         try kv.ensureTotalCapacity(allocator, length);
 
         for (0..length)
@@ -1094,6 +1111,7 @@ fn fb_to_metadata_map_single_table(
         {
             const flat_idx = offset + @as(u32, @intCast(i));
             const key = try allocator.dupe(u8, all_keys_vec.get(flat_idx));
+            errdefer allocator.free(key);
             const value_type: tlb.MetadataType = @enumFromInt(
                 all_types_vec.get(flat_idx),
             );
@@ -1793,6 +1811,17 @@ const Decoder = struct {
         return try self.resolver.resolve(&key, null);
     }
 
+    /// Free the metadata in a partly built value (for error paths): the
+    /// rest lives in `scratch`.
+    fn free(
+        self: *const Decoder,
+        comptime T: type,
+        value: T,
+    ) void
+    {
+        reflect.free_json(T, self.resolver.allocator, value);
+    }
+
     fn markers(
         self: *Decoder,
         maybe_items: ?flatbuffers.Vector(tlb.Marker),
@@ -1800,6 +1829,8 @@ const Decoder = struct {
     {
         const items = maybe_items orelse return &.{};
         const result = try self.scratch.alloc(schema.Marker, items.len());
+        var done: usize = 0;
+        errdefer self.free([]schema.Marker, result[0..done]);
         for (result, 0..)
             |*slot, i|
         {
@@ -1819,6 +1850,7 @@ const Decoder = struct {
                     marker.metadata_hash(),
                 ),
             };
+            done = i + 1;
         }
         return result;
     }
@@ -1995,10 +2027,13 @@ const Decoder = struct {
     {
         const items = maybe_items orelse return &.{};
         const result = try self.scratch.alloc(Handle, items.len());
+        var done: usize = 0;
+        errdefer self.free([]Handle, result[0..done]);
         for (result, 0..)
             |*slot, i|
         {
             slot.* = try self.item(items.get(i));
+            done = i + 1;
         }
         return result;
     }
@@ -2009,10 +2044,12 @@ const Decoder = struct {
     ) !schema.Stack
     {
         const value = maybe_value orelse return .empty;
+        const items = try self.children(value.children());
+        errdefer self.free([]Handle, items);
         return .{
             .name = string(value.name()),
             .maybe_bounds_s = maybe_interval(value.bounds()),
-            .children = try self.children(value.children()),
+            .children = items,
             .markers = try self.markers(value.markers()),
         };
     }
@@ -2036,22 +2073,26 @@ const Decoder = struct {
         nested: bool,
     ) !schema.Timeline
     {
+        const tracks = try self.stack(value.tracks());
+        errdefer self.free(schema.Stack, tracks);
+        const timeline_markers = try self.markers(value.markers());
+        errdefer self.free([]schema.Marker, timeline_markers);
         return .{
             .name = string(value.name()),
-            .tracks = try self.stack(value.tracks()),
+            .tracks = tracks,
             .discrete_space_partitions = .{
                 .presentation = partitions(
                     value.presentation_discrete_partitions(),
                 ),
             },
-            .markers = try self.markers(value.markers()),
+            .markers = timeline_markers,
             .metadata_map = (
                 if (!nested or self.skip_metadata) null
                 else if (value.metadata_map())
                     |fb_map|
                     std.json.Value{
                         .object = try fb_to_metadata_map_single_table(
-                            self.scratch,
+                            self.resolver.allocator,
                             fb_map,
                         ),
                     }
@@ -2067,6 +2108,7 @@ const Decoder = struct {
         value: anytype,
     ) !Handle
     {
+        errdefer self.free(@TypeOf(value), value);
         const ptr = try self.scratch.create(@TypeOf(value));
         ptr.* = value;
         return .init(ptr);
@@ -2082,18 +2124,19 @@ const Decoder = struct {
                 const clip = wrapper.clip() orelse return error.InvalidData;
                 const value_media = try media(clip.media());
                 const file = file_bounds(clip.bounds());
+                const maybe_bounds_s = try bounds_m.from_file(
+                    file,
+                    value_media.maybe_discrete_partition,
+                );
+                const maybe_metadata = try self.metadata(clip.metadata_hash());
+                errdefer self.free(?std.json.Value, maybe_metadata);
                 return try self.handle(
                     schema.Clip{
                         .name = string(clip.name()),
-                        .maybe_bounds_s = try bounds_m.from_file(
-                            file,
-                            value_media.maybe_discrete_partition,
-                        ),
+                        .maybe_bounds_s = maybe_bounds_s,
                         .bounds_write_policy = bounds_m.policy_of(file),
                         .media = value_media,
-                        .maybe_metadata_json = try self.metadata(
-                            clip.metadata_hash(),
-                        ),
+                        .maybe_metadata_json = maybe_metadata,
                         .markers = try self.markers(clip.markers()),
                     },
                 );
@@ -2113,11 +2156,13 @@ const Decoder = struct {
             },
             .Track => {
                 const track = wrapper.track() orelse return error.InvalidData;
+                const items = try self.children(track.children());
+                errdefer self.free([]Handle, items);
                 return try self.handle(
                     schema.Track{
                         .name = string(track.name()),
                         .maybe_bounds_s = maybe_interval(track.bounds()),
-                        .children = try self.children(track.children()),
+                        .children = items,
                         .markers = try self.markers(track.markers()),
                     },
                 );
@@ -2129,10 +2174,12 @@ const Decoder = struct {
             .Warp => {
                 const warp = wrapper.warp() orelse return error.InvalidData;
                 const child = warp.child() orelse return error.InvalidData;
+                const child_item = try self.item(child);
+                errdefer self.free(Handle, child_item);
                 return try self.handle(
                     schema.Warp{
                         .name = string(warp.name()),
-                        .child = try self.item(child),
+                        .child = child_item,
                         .transform = try self.topology(warp.transform()),
                     },
                 );
@@ -2269,11 +2316,19 @@ fn read_timeline(
         else data.len
     );
 
+    const fb_timeline = try flatbuffers.decodeRoot(
+        tlb.Timeline,
+        try aligned(scratch, data[TLB_HEADER_SIZE..timeline_end]),
+    );
+    try check_readable_version(fb_timeline.schema_version());
+
+    // metadata is decoded with `allocator` and handed to the result
     var decoder: Decoder = .{
         .scratch = scratch,
-        .resolver = .{ .scratch = scratch },
+        .resolver = .{ .allocator = allocator, .scratch = scratch },
         .skip_metadata = content_filter == .all_except_metadata,
     };
+    errdefer decoder.resolver.deinit();
     if (has_metadata and !decoder.skip_metadata)
     {
         const fb_map = try flatbuffers.decodeRoot(
@@ -2281,23 +2336,24 @@ fn read_timeline(
             try aligned(scratch, data[timeline_end..]),
         );
         decoder.resolver.maybe_map = try fb_to_metadata_map_single_table(
-            scratch,
+            allocator,
             fb_map,
         );
     }
 
-    const fb_timeline = try flatbuffers.decodeRoot(
-        tlb.Timeline,
-        try aligned(scratch, data[TLB_HEADER_SIZE..timeline_end]),
-    );
-    try check_readable_version(fb_timeline.schema_version());
     const result = try scratch.create(schema.Timeline);
     result.* = try decoder.timeline(fb_timeline, false);
-    result.metadata_map = try decoder.resolver.unreferenced();
+    errdefer decoder.free(schema.Timeline, result.*);
+    result.metadata_map = try decoder.resolver.take_unreferenced();
 
     return .{
         .schema_version = versioning.CURRENT_SCHEMA_VERSION,
-        .content = try reflect.deep_clone(*schema.Timeline, allocator, result),
+        .content = try reflect.deep_clone_with(
+            *schema.Timeline,
+            .move,
+            allocator,
+            result,
+        ),
     };
 }
 
@@ -2405,18 +2461,20 @@ fn read_collection(
     );
     try check_readable_version(fb_collection.schema_version());
 
+    // metadata is decoded with `allocator` and handed to the result
     var decoder: Decoder = .{
         .scratch = scratch,
-        .resolver = .{ .scratch = scratch },
+        .resolver = .{ .allocator = allocator, .scratch = scratch },
         .skip_metadata = content_filter == .all_except_metadata,
     };
+    errdefer decoder.resolver.deinit();
     if (!decoder.skip_metadata)
     {
         if (fb_collection.metadata_map())
             |fb_map|
         {
             decoder.resolver.maybe_map = try fb_to_metadata_map_single_table(
-                scratch,
+                allocator,
                 fb_map,
             );
         }
@@ -2428,12 +2486,14 @@ fn read_collection(
         .description = Decoder.string(fb_collection.description()),
         .children = try decoder.children(fb_collection.children()),
     };
-    result.maybe_metadata_json = try decoder.resolver.unreferenced();
+    errdefer decoder.free(schema.Collection, result.*);
+    result.maybe_metadata_json = try decoder.resolver.take_unreferenced();
 
     return .{
         .schema_version = versioning.CURRENT_SCHEMA_VERSION,
-        .content = try reflect.deep_clone(
+        .content = try reflect.deep_clone_with(
             *schema.Collection,
+            .move,
             allocator,
             result,
         ),
@@ -2763,4 +2823,30 @@ test "tlb: fixtures read the same as their tla"
     {
         try expect_fixtures_match_tla("production_test_files");
     }
+}
+
+test "tlb: a document failing after its metadata was handed out leaks nothing"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    // the same structure, but a metadata segment without the markers'
+    // metadata: clips take their entries, then a marker's key is missing
+    const tl = try fixtures.coverage_timeline(allocator);
+    const data = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+    tl.markers[0].maybe_metadata_json = null;
+    const other = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+
+    const offset: usize = @intCast((try read_header(data)).metadata_offset);
+    const other_offset: usize = @intCast((try read_header(other)).metadata_offset);
+    const spliced = try std.mem.concat(
+        allocator,
+        u8,
+        &.{ data[0..offset], other[other_offset..] },
+    );
+    try std.testing.expectError(
+        error.UnknownMetadataHash,
+        test_decode(TimelineCodec, std.testing.allocator, spliced, .all),
+    );
 }
