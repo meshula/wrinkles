@@ -87,7 +87,10 @@ pub const ReadOptions = struct {
     content_filter: ContentFilter = .all,
 
     /// For bundles: also extract every entry (content, version, media/) to
-    /// this existing directory.
+    /// this existing directory, once the bundle has been read successfully.
+    ///
+    /// Warning: if extraction itself fails partway (for example, the disk is
+    /// full), the files already written are not cleaned up.
     ///
     /// Reads never rewrite media URIs: they are returned exactly as stored,
     /// relative to the document (for bundles, `media/...` relative to the

@@ -55,13 +55,13 @@ const ZipEntry = struct {
     /// Uncompressed file data
     data: []const u8,
     /// Whether to compress this entry
-    compress: bool,
+    compress: bool = false,
     /// CRC32 of uncompressed data
-    crc32: u32,
+    crc32: u32 = 0,
     /// Size after compression (same as data.len if not compressed)
-    compressed_size: u32,
+    compressed_size: u32 = 0,
     /// Offset of local file header in archive
-    local_header_offset: u32,
+    local_header_offset: u32 = 0,
 };
 
 // ----------------------------------------------------------------------------
@@ -71,6 +71,14 @@ const ZipEntry = struct {
 /// Read a .tlz or .tlcz bundle.  The content entry is decoded with
 /// `adapter.read_handle`, so the result owns its memory, honors `options`,
 /// and is at the current schema version.
+///
+/// The bundle's `version.txt` must hold a version with the major version
+/// this reader supports (`check_bundle_version`).  With
+/// `options.extract_to_directory`, entries are extracted only after the
+/// version has been checked and the content decoded.
+///
+/// Warning: if extraction itself fails partway (for example, the disk is
+/// full), the files already written are not cleaned up.
 pub fn read_from_file(
     allocator: std.mem.Allocator,
     io: std.Io,
@@ -87,85 +95,28 @@ pub fn read_from_file(
 
     var reader_buf: [4096]u8 = undefined;
     var file_reader = file.reader(io, &reader_buf);
-    const file_data = try file_reader.interface.allocRemaining(
+    const archive_bytes = try file_reader.interface.allocRemaining(
         allocator,
         .unlimited,
     );
-    defer allocator.free(file_data);
+    defer allocator.free(archive_bytes);
 
-    var maybe_content: ?[]const u8 = null;
-    defer if (maybe_content)
-        |content|
-    {
-        allocator.free(content);
-    };
+    var maybe_version_offset: ?u32 = null;
+    var maybe_content_offset: ?u32 = null;
     var maybe_content_format: ?format_m.FileFormat = null;
-    var version_found = false;
+    // content of the other kind (collection vs. timeline)
+    var wrong_content_kind = false;
 
-    // Note: We implement our own finder because std.zip.EndRecord.findBuffer
-    // has a bug in Zig 0.15.2 where it returns error.EndOfStream which is not
-    // in FindBufferError
-    // @TODO ^ double check this
-    const end_record = find_end_record(file_data) orelse return (
-        TlzError.InvalidArchive
-    );
-
-    const maybe_extract_dir: ?std.Io.Dir = if (options.extract_to_directory)
-        |extract_path|
-        try std.Io.Dir.cwd().openDir(io, extract_path, .{})
-    else
-        null;
-    defer if (maybe_extract_dir)
-        |dir|
+    var directory: CentralDirectory = try .init(archive_bytes);
+    while (try directory.next())
+        |entry|
     {
-        dir.close(io);
-    };
-
-    var cd_offset: usize = end_record.central_directory_offset;
-
-    for (0..end_record.record_count_total)
-        |_|
-    {
-        if (
-            cd_offset + @sizeOf(zip.CentralDirectoryFileHeader)
-            > file_data.len
-        )
+        const offset = entry.header.local_file_header_offset;
+        if (std.mem.eql(u8, entry.filename, utils.BUNDLE_VERSION_FILE))
         {
-            return TlzError.InvalidArchive;
+            maybe_version_offset = offset;
         }
-
-        if (
-            !std.mem.eql(
-                u8,
-                file_data[cd_offset..][0..4],
-                &zip.central_file_header_sig,
-            )
-        )
-        {
-            return TlzError.InvalidArchive;
-        }
-
-        const header_ptr: *align(1) const zip.CentralDirectoryFileHeader = @ptrCast(
-            file_data[cd_offset..][0..@sizeOf(zip.CentralDirectoryFileHeader)],
-        );
-        const header = header_ptr.*;
-
-        const filename_start = (
-            cd_offset
-            + @sizeOf(zip.CentralDirectoryFileHeader)
-        );
-        const filename_end = filename_start + header.filename_len;
-        if (filename_end > file_data.len)
-        {
-            return TlzError.InvalidArchive;
-        }
-        const filename = file_data[filename_start..filename_end];
-
-        if (std.mem.eql(u8, filename, utils.BUNDLE_VERSION_FILE))
-        {
-            version_found = true;
-        }
-        else if (content_entry_format(filename))
+        else if (content_entry_format(entry.filename))
             |entry_format|
         {
             if (
@@ -173,68 +124,228 @@ pub fn read_from_file(
                 != bundle_desc.is_collection
             )
             {
-                return TlzError.NoContentFile;
+                wrong_content_kind = true;
+                continue;
             }
-            if (maybe_content)
-                |previous|
-            {
-                allocator.free(previous);
-                maybe_content = null;
-            }
-            maybe_content = try readEntryDataFromBuffer(
-                allocator,
-                file_data,
-                header.local_file_header_offset,
-            );
+            maybe_content_offset = offset;
             maybe_content_format = entry_format;
         }
-
-        if (maybe_extract_dir)
-            |dir|
-        {
-            const data = try readEntryDataFromBuffer(
-                allocator,
-                file_data,
-                header.local_file_header_offset,
-            );
-            defer allocator.free(data);
-
-            if (std.fs.path.dirname(filename))
-                |parent|
-            {
-                try dir.createDirPath(io, parent);
-            }
-
-            const out_file = try dir.createFile(io, filename, .{});
-            defer out_file.close(io);
-            var extract_write_buf: [8 * 1024]u8 = undefined;
-            var extract_writer = out_file.writer(io, &extract_write_buf);
-            try extract_writer.interface.writeAll(data);
-            try extract_writer.end();
-        }
-
-        cd_offset += (
-            @sizeOf(zip.CentralDirectoryFileHeader)
-            + header.filename_len
-            + header.extra_len
-            + header.comment_len
-        );
     }
 
-    if (!version_found)
-    {
+    const version_offset = maybe_version_offset orelse {
         return TlzError.InvalidVersion;
-    }
+    };
+    try check_bundle_version(try entry_data(archive_bytes, version_offset));
 
-    const content = maybe_content orelse return TlzError.NoContentFile;
-    var content_reader: std.Io.Reader = .fixed(content);
-    return try adapter.read_handle(
+    if (wrong_content_kind)
+    {
+        return TlzError.NoContentFile;
+    }
+    const content_offset = maybe_content_offset orelse {
+        return TlzError.NoContentFile;
+    };
+
+    var content_reader: std.Io.Reader = .fixed(
+        try entry_data(archive_bytes, content_offset),
+    );
+    var result = try adapter.read_handle(
         allocator,
         &content_reader,
         maybe_content_format.?,
         options,
     );
+    errdefer result.deinit(allocator);
+
+    // only once the content has been read, so a bundle that fails to read
+    // extracts nothing
+    if (options.extract_to_directory)
+        |extract_path|
+    {
+        try extract_entries(io, archive_bytes, extract_path);
+    }
+
+    return result;
 }
+
+/// The major version of the bundle layout this reader understands.
+const SUPPORTED_BUNDLE_MAJOR_VERSION: u32 = 1;
+
+/// The longest `version.txt` accepted.
+const MAX_VERSION_BYTES = 64;
+
+/// Check a bundle's `version.txt`: `MAJOR.MINOR.PATCH`, three decimal
+/// numbers (surrounding whitespace ignored).  Minor and patch changes to
+/// the layout are additive, so any of them is accepted; another major
+/// version, however large, is a layout this reader does not know
+/// (`error.UnsupportedVersion`).  Anything else, including a `version.txt`
+/// over `MAX_VERSION_BYTES`, is `error.InvalidVersion`.
+///
+/// Like every entry, `version.txt` must be stored uncompressed; anything
+/// else fails as the archive does (`error.UnsupportedCompressionMethod`).
+fn check_bundle_version(
+    text: []const u8,
+) TlzError!void
+{
+    if (text.len > MAX_VERSION_BYTES)
+    {
+        return TlzError.InvalidVersion;
+    }
+    const trimmed = std.mem.trim(u8, text, &std.ascii.whitespace);
+    var parts = std.mem.splitScalar(u8, trimmed, '.');
+    const major = parts.next().?;
+    const minor = parts.next() orelse return TlzError.InvalidVersion;
+    const patch = parts.next() orelse return TlzError.InvalidVersion;
+    if (parts.next() != null)
+    {
+        return TlzError.InvalidVersion;
+    }
+    // Each part must be plain decimal digits.  std has no "all digits"
+    // check, and `std.fmt.parseInt` / `parseUnsigned` can't serve as one:
+    // they accept `_` between digits (`"1_0"` is 10) and, for `parseInt`, a
+    // leading sign, and they fail on overflow, which is fine for minor and
+    // patch here.  If std gains a strict digits-only check or parser, it
+    // can replace this loop.
+    for ([_][]const u8{ major, minor, patch })
+        |part|
+    {
+        if (part.len == 0 or std.mem.findNone(u8, part, "0123456789") != null)
+        {
+            return TlzError.InvalidVersion;
+        }
+    }
+    // a major version too large for a u32 is still another major version
+    const major_number = std.fmt.parseInt(u32, major, 10) catch {
+        return TlzError.UnsupportedVersion;
+    };
+    if (major_number != SUPPORTED_BUNDLE_MAJOR_VERSION)
+    {
+        return TlzError.UnsupportedVersion;
+    }
+}
+
+/// Write every entry of the archive in `archive_bytes` under the directory
+/// `extract_path`.
+fn extract_entries(
+    io: std.Io,
+    archive_bytes: []const u8,
+    extract_path: []const u8,
+) !void
+{
+    const dir = try std.Io.Dir.cwd().openDir(io, extract_path, .{});
+    defer dir.close(io);
+
+    var directory: CentralDirectory = try .init(archive_bytes);
+    while (try directory.next())
+        |entry|
+    {
+        const data = try entry_data(
+            archive_bytes,
+            entry.header.local_file_header_offset,
+        );
+
+        if (std.fs.path.dirname(entry.filename))
+            |parent|
+        {
+            try dir.createDirPath(io, parent);
+        }
+
+        const out_file = try dir.createFile(io, entry.filename, .{});
+        defer out_file.close(io);
+        var extract_write_buf: [8 * 1024]u8 = undefined;
+        var extract_writer = out_file.writer(io, &extract_write_buf);
+        try extract_writer.interface.writeAll(data);
+        try extract_writer.end();
+    }
+}
+
+/// An entry of a ZIP archive's central directory.
+const ArchiveEntry = struct {
+    /// The entry's path in the archive (a slice of `archive_bytes`).
+    filename: []const u8,
+    /// The entry's central directory header.
+    header: zip.CentralDirectoryFileHeader,
+};
+
+/// Walks the central directory of a ZIP archive in memory.
+const CentralDirectory = struct {
+    /// The raw bytes of the whole ZIP archive, as read from the file
+    /// (borrowed: returned entries' filenames are slices of it, so it must
+    /// outlive them).
+    archive_bytes: []const u8,
+    /// Offset of the next central directory header in `archive_bytes`.
+    offset: usize,
+    /// Number of entries not yet returned by `next`.
+    remaining: usize,
+
+    /// Point at the archive's first central directory header.  Its offset
+    /// comes from the end of central directory record, which is at the end
+    /// of `archive_bytes`.
+    fn init(
+        archive_bytes: []const u8,
+    ) TlzError!CentralDirectory
+    {
+        const end_record = find_end_of_central_directory(
+            archive_bytes,
+        ) orelse {
+            return TlzError.InvalidArchive;
+        };
+        return .{
+            .archive_bytes = archive_bytes,
+            .offset = end_record.central_directory_offset,
+            .remaining = end_record.record_count_total,
+        };
+    }
+
+    /// The next entry, or null after the last one.
+    fn next(
+        self: *CentralDirectory,
+    ) TlzError!?ArchiveEntry
+    {
+        if (self.remaining == 0)
+        {
+            return null;
+        }
+        self.remaining -= 1;
+
+        const header_size = @sizeOf(zip.CentralDirectoryFileHeader);
+        if (self.offset + header_size > self.archive_bytes.len)
+        {
+            return TlzError.InvalidArchive;
+        }
+        if (
+            !std.mem.eql(
+                u8,
+                self.archive_bytes[self.offset..][0..4],
+                &zip.central_file_header_sig,
+            )
+        )
+        {
+            return TlzError.InvalidArchive;
+        }
+
+        const header_ptr: *align(1) const zip.CentralDirectoryFileHeader = (
+            @ptrCast(self.archive_bytes[self.offset..][0..header_size])
+        );
+        const header = header_ptr.*;
+
+        const filename_start = self.offset + header_size;
+        const filename_end = filename_start + header.filename_len;
+        if (filename_end > self.archive_bytes.len)
+        {
+            return TlzError.InvalidArchive;
+        }
+
+        self.offset = (
+            filename_end
+            + header.extra_len
+            + header.comment_len
+        );
+        return .{
+            .filename = self.archive_bytes[filename_start..filename_end],
+            .header = header,
+        };
+    }
+};
 
 /// Write a .tlz or .tlcz bundle.  The content entry is encoded with
 /// `adapter.write_handle` in `options.bundle_options.content_format`.
@@ -307,14 +418,34 @@ pub fn write_to_file(
     );
     const content_bytes = content_writer.written();
 
-    const version_data = utils.BUNDLE_VERSION;
-
-    const version_crc = calculateCrc32(version_data);
-    const content_crc = calculateCrc32(content_bytes);
-
     if (bundle_opts.dryrun)
     {
         return;
+    }
+
+    var entries: std.ArrayList(ZipEntry) = .empty;
+    try entries.append(
+        arena_alloc,
+        .{ .name = utils.BUNDLE_VERSION_FILE, .data = utils.BUNDLE_VERSION },
+    );
+    try entries.append(
+        arena_alloc,
+        .{ .name = content_name, .data = content_bytes },
+    );
+    for (media_files.items)
+        |media|
+    {
+        try entries.append(
+            arena_alloc,
+            .{
+                .name = try std.fmt.allocPrint(
+                    arena_alloc,
+                    "{s}/{s}",
+                    .{ utils.BUNDLE_DIR_NAME, media.basename },
+                ),
+                .data = media.data,
+            },
+        );
     }
 
     const file = try std.Io.Dir.cwd().createFile(io, filepath, .{});
@@ -322,99 +453,51 @@ pub fn write_to_file(
 
     var buf: [16 * 1024]u8 = undefined;
     var buffered = file.writer(io, &buf);
-    const writer = &buffered.interface;
+    try write_archive(&buffered.interface, entries.items);
+    try buffered.end();
+}
 
-    // version + content + media files
-    const total_entries: u16 = @intCast(2 + media_files.items.len);
-
-    var entries: std.ArrayList(ZipEntry) = .empty;
-
-    var current_offset: u32 = 0;
-
-    // Entry 0: version.txt (uncompressed)
-    try entries.append(
-        arena_alloc,
-        .{
-            .name = utils.BUNDLE_VERSION_FILE,
-            .data = version_data,
-            .compress = false,
-            .crc32 = version_crc,
-            .compressed_size = @intCast(version_data.len),
-            .local_header_offset = current_offset,
-        },
-    );
-    current_offset += (
-        30
-        + @as(u32, @intCast(utils.BUNDLE_VERSION_FILE.len))
-        + @as(u32, @intCast(version_data.len))
-    );
-
-    // Entry 1: content (uncompressed)
-    try entries.append(
-        arena_alloc,
-        .{
-            .name = content_name,
-            .data = content_bytes,
-            .compress = false,
-            .crc32 = content_crc,
-            .compressed_size = @intCast(content_bytes.len),
-            .local_header_offset = current_offset,
-        },
-    );
-    current_offset += (
-        30
-        + @as(u32, @intCast(content_name.len))
-        + @as(u32, @intCast(content_bytes.len))
-    );
-
-    for (media_files.items)
-        |media|
+/// Write a ZIP archive of `entries` (stored, uncompressed) in order.  Only
+/// each entry's name and data need to be set.  Every entry must have
+/// `compress` false (asserted): compression is not supported.
+///
+/// Modifies `entries`: each entry's `crc32`, `compressed_size` and
+/// `local_header_offset` are overwritten with the values written (the
+/// central directory headers at the end of the archive need them again).
+fn write_archive(
+    writer: *std.Io.Writer,
+    entries: []ZipEntry,
+) !void
+{
+    var offset: u32 = 0;
+    for (entries)
+        |*entry|
     {
-        const media_path = try std.fmt.allocPrint(
-            arena_alloc,
-            "{s}/{s}",
-            .{ utils.BUNDLE_DIR_NAME, media.basename },
-        );
-        const media_crc = calculateCrc32(media.data);
-
-        try entries.append(
-            arena_alloc,
-            .{
-                .name = media_path,
-                .data = media.data,
-                .compress = false,
-                .crc32 = media_crc,
-                .compressed_size = @intCast(media.data.len),
-                .local_header_offset = current_offset,
-            },
-        );
-        current_offset += (
-            30
-            + @as(u32, @intCast(media_path.len))
-            + @as(u32, @intCast(media.data.len))
-        );
-    }
-
-    for (entries.items)
-        |entry|
-    {
-        try writeLocalFileHeader(writer, entry);
+        std.debug.assert(!entry.compress);
+        entry.crc32 = calculateCrc32(entry.data);
+        entry.compressed_size = @intCast(entry.data.len);
+        entry.local_header_offset = offset;
+        try writeLocalFileHeader(writer, entry.*);
         try writer.writeAll(entry.data);
+        offset += (
+            @sizeOf(zip.LocalFileHeader)
+            + @as(u32, @intCast(entry.name.len))
+            + entry.compressed_size
+        );
     }
-
-    const cd_offset = current_offset;
 
     var cd_size: u32 = 0;
-    for (entries.items)
+    for (entries)
         |entry|
     {
         try writeCentralDirectoryHeader(writer, entry);
-        cd_size += 46 + @as(u32, @intCast(entry.name.len));
+        cd_size += (
+            @sizeOf(zip.CentralDirectoryFileHeader)
+            + @as(u32, @intCast(entry.name.len))
+        );
     }
 
-    try writeEndRecord(writer, total_entries, cd_size, cd_offset);
-
-    try buffered.end();
+    try writeEndRecord(writer, @intCast(entries.len), cd_size, offset);
 }
 
 /// The format of a bundle content entry, or null if `filename` is not one.
@@ -453,30 +536,38 @@ fn content_entry_name(
     };
 }
 
-/// Find ZIP end record in buffer (workaround for std.zip bug in Zig 0.15.2)
-fn find_end_record(
-    buffer: []const u8,
+/// The end of central directory record of the ZIP archive in
+/// `archive_bytes` (the last of its signature), or null if there is none.
+///
+/// Written because `std.zip.EndRecord.findBuffer` returned
+/// `error.EndOfStream`, which is not in its error set, in Zig 0.15.2.
+/// @TODO: check whether Zig 0.17's `std.zip` can replace this (todo9
+/// `p1b-std-zip-end-record`).
+fn find_end_of_central_directory(
+    archive_bytes: []const u8,
 ) ?zip.EndRecord
 {
     const pos = std.mem.lastIndexOf(
         u8,
-        buffer,
+        archive_bytes,
         &zip.end_record_sig,
     ) orelse return null;
-    if (pos + @sizeOf(zip.EndRecord) > buffer.len)
+    if (pos + @sizeOf(zip.EndRecord) > archive_bytes.len)
     {
         return null;
     }
     const record_ptr: *align(1) const zip.EndRecord = (
-        @ptrCast(buffer[pos..][0..@sizeOf(zip.EndRecord)])
+        @ptrCast(archive_bytes[pos..][0..@sizeOf(zip.EndRecord)])
     );
     return record_ptr.*;
 }
 
-/// Read entry data from ZIP archive buffer using local file header offset
-fn readEntryDataFromBuffer(
-    allocator: std.mem.Allocator,
-    archive_data: []const u8,
+/// The data of the entry whose local file header is at
+/// `local_header_offset` in `archive_bytes` (the raw bytes of the whole ZIP
+/// archive), as a slice of `archive_bytes`.  Only stored
+/// (uncompressed) entries are supported.
+fn entry_data(
+    archive_bytes: []const u8,
     local_header_offset: u32,
 ) ![]const u8
 {
@@ -484,7 +575,7 @@ fn readEntryDataFromBuffer(
     if (
         !std.mem.eql(
             u8,
-            archive_data[local_header_offset..][0..4],
+            archive_bytes[local_header_offset..][0..4],
             &zip.local_file_header_sig,
         )
     )
@@ -494,7 +585,7 @@ fn readEntryDataFromBuffer(
 
     // Parse local file header
     const header_ptr: *align(1) const zip.LocalFileHeader = @ptrCast(
-        archive_data[local_header_offset..][0..@sizeOf(zip.LocalFileHeader)],
+        archive_bytes[local_header_offset..][0..@sizeOf(zip.LocalFileHeader)],
     );
     const header = header_ptr.*;
 
@@ -506,22 +597,11 @@ fn readEntryDataFromBuffer(
         + header.extra_len
     );
 
-    const compressed_data = (
-        archive_data[data_offset..][0..header.compressed_size]
-    );
-
-    // Handle decompression based on compression method
-    // TLZ files are written with store method (no compression) for simplicity
-    switch (header.compression_method) {
-        .store => {
-            // No compression - just copy data
-            return try allocator.dupe(u8, compressed_data);
-        },
-        else => {
-            // We don't support compressed entries in TLZ files
-            return error.UnsupportedCompressionMethod;
-        },
-    }
+    return switch (header.compression_method) {
+        .store => archive_bytes[data_offset..][0..header.compressed_size],
+        // TLZ files are written with the store method only
+        else => error.UnsupportedCompressionMethod,
+    };
 }
 
 /// Media file entry for bundling
@@ -1002,4 +1082,226 @@ test "tlz_bundle: media bundling with app.png"
         utils.get_basename(original_uri),
         utils.get_basename(bundled_uri),
     );
+}
+
+test "tlz_bundle: version.txt values"
+{
+    try check_bundle_version(utils.BUNDLE_VERSION);
+    try check_bundle_version("1.2.3\n");
+    try check_bundle_version(" 1.0.10 \r\n");
+    try check_bundle_version("\x0b1.0.0\x0c");
+    try check_bundle_version("01.99999999999.0");
+    const at_limit = "1.0.0" ++ @as([MAX_VERSION_BYTES - 5]u8, @splat(' '));
+    try check_bundle_version(at_limit);
+
+    for ([_][]const u8{ "2.0.0", "0.9.0", "10.0.0", "99999999999.0.0" })
+        |text|
+    {
+        try std.testing.expectError(
+            TlzError.UnsupportedVersion,
+            check_bundle_version(text),
+        );
+    }
+
+    const too_long = at_limit ++ " ";
+    for (
+        [_][]const u8{
+            "",
+            "abc",
+            "1.0",
+            "1.0.0.0",
+            "1..0",
+            "+1.0.0",
+            "1_0.0.0",
+            "1.0_0.0",
+            "1.0.0-beta",
+            "1.0.0\x00",
+            "\xef\xbb\xbf1.0.0",
+            too_long,
+        }
+    )
+        |text|
+    {
+        try std.testing.expectError(
+            TlzError.InvalidVersion,
+            check_bundle_version(text),
+        );
+    }
+}
+
+/// Test helper: write a bundle at `path` with `maybe_version` as its
+/// version.txt and, under `maybe_content_name`, a small timeline (or
+/// collection, for collection content names) named "versioned".
+fn write_test_bundle(
+    allocator: std.mem.Allocator,
+    path: []const u8,
+    maybe_version: ?[]const u8,
+    maybe_content_name: ?[]const u8,
+) !void
+{
+    const io = std.testing.io;
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const arena_alloc = arena.allocator();
+
+    var entries: std.ArrayList(ZipEntry) = .empty;
+    if (maybe_version)
+        |version|
+    {
+        try entries.append(
+            arena_alloc,
+            .{ .name = utils.BUNDLE_VERSION_FILE, .data = version },
+        );
+    }
+    if (maybe_content_name)
+        |content_name|
+    {
+        var timeline: schema.Timeline = .{ .name = "versioned" };
+        var collection: schema.Collection = .{ .name = "versioned" };
+        const content_format = content_entry_format(content_name).?;
+        const handle: adapter.CompositionItemHandle = (
+            if (adapter.descriptor(content_format).is_collection)
+                .init(&collection)
+            else
+                .init(&timeline)
+        );
+        var content: std.Io.Writer.Allocating = .init(arena_alloc);
+        try adapter.write_handle(
+            arena_alloc,
+            handle,
+            &content.writer,
+            content_format,
+            .{},
+        );
+        try entries.append(
+            arena_alloc,
+            .{ .name = content_name, .data = content.written() },
+        );
+    }
+
+    const file = try std.Io.Dir.cwd().createFile(io, path, .{});
+    defer file.close(io);
+    var buf: [4096]u8 = undefined;
+    var buffered = file.writer(io, &buf);
+    try write_archive(&buffered.interface, entries.items);
+    try buffered.end();
+}
+
+test "tlz_bundle: reading checks version.txt before anything else"
+{
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var path_buf: [test_output.MAX_PATH_BYTES]u8 = undefined;
+    const path = try test_output.tmp_file_path(&tmp, &path_buf, "v.zip");
+
+    try tmp.dir.createDirPath(io, "extracted");
+    var extract_buf: [test_output.MAX_PATH_BYTES]u8 = undefined;
+    const extract_path = try test_output.tmp_file_path(
+        &tmp,
+        &extract_buf,
+        "extracted",
+    );
+    const options: format_m.ReadOptions = .{
+        .extract_to_directory = extract_path,
+    };
+
+    // a newer minor version is read, for timelines and collections
+    {
+        try write_test_bundle(
+            allocator,
+            path,
+            "1.4.0\n",
+            utils.BUNDLE_CONTENT_TLA,
+        );
+        var root = try read_from_file(allocator, io, path, .tlz, .{});
+        defer root.deinit(allocator);
+        try std.testing.expectEqualStrings("versioned", root.timeline.name);
+    }
+    {
+        try write_test_bundle(
+            allocator,
+            path,
+            "1.4.0\n",
+            utils.BUNDLE_CONTENT_TLCA,
+        );
+        var root = try read_from_file(allocator, io, path, .tlcz, .{});
+        defer root.deinit(allocator);
+        try std.testing.expectEqualStrings(
+            "versioned",
+            root.collection.name,
+        );
+    }
+
+    // content that fails to decode: nothing is extracted either
+    {
+        var entries = [_]ZipEntry{
+            .{ .name = utils.BUNDLE_VERSION_FILE, .data = "1.0.0" },
+            .{ .name = utils.BUNDLE_CONTENT_TLA, .data = ".{ .broken" },
+        };
+        const file = try std.Io.Dir.cwd().createFile(io, path, .{});
+        defer file.close(io);
+        var buf: [4096]u8 = undefined;
+        var buffered = file.writer(io, &buf);
+        try write_archive(&buffered.interface, &entries);
+        try buffered.end();
+    }
+    if (read_from_file(allocator, io, path, .tlz, options) catch null)
+        |root|
+    {
+        var unexpected = root;
+        unexpected.deinit(allocator);
+        return error.TestExpectedError;
+    }
+    try std.testing.expectError(
+        error.FileNotFound,
+        tmp.dir.access(io, "extracted/" ++ utils.BUNDLE_VERSION_FILE, .{}),
+    );
+
+    const Case = struct {
+        ?[]const u8,
+        ?[]const u8,
+        format_m.FileFormat,
+        TlzError,
+    };
+    const TLA = utils.BUNDLE_CONTENT_TLA;
+    const TLCA = utils.BUNDLE_CONTENT_TLCA;
+    for (
+        [_]Case{
+            .{ "2.0.0", TLA, .tlz, TlzError.UnsupportedVersion },
+            .{ "2.0.0", TLA, .tlcz, TlzError.UnsupportedVersion },
+            .{ "2.0.0", TLCA, .tlcz, TlzError.UnsupportedVersion },
+            .{ "garbage", TLA, .tlz, TlzError.InvalidVersion },
+            .{ "", TLA, .tlz, TlzError.InvalidVersion },
+            .{ null, TLA, .tlz, TlzError.InvalidVersion },
+            .{ null, TLCA, .tlcz, TlzError.InvalidVersion },
+            // the version is checked before the content
+            .{ "1.0.0", null, .tlz, TlzError.NoContentFile },
+            .{ "1.0.0", TLCA, .tlz, TlzError.NoContentFile },
+        }
+    )
+        |case|
+    {
+        try write_test_bundle(allocator, path, case[0], case[1]);
+        try std.testing.expectError(
+            case[3],
+            read_from_file(allocator, io, path, case[2], options),
+        );
+        // nothing was extracted
+        for ([_][]const u8{ utils.BUNDLE_VERSION_FILE, TLA, TLCA })
+            |name|
+        {
+            var name_buf: [64]u8 = undefined;
+            try std.testing.expectError(
+                error.FileNotFound,
+                tmp.dir.access(
+                    io,
+                    try std.fmt.bufPrint(&name_buf, "extracted/{s}", .{name}),
+                    .{},
+                ),
+            );
+        }
+    }
 }
