@@ -28,6 +28,7 @@ const utils = @import("bundle_utils.zig");
 const schema = @import("../schema.zig");
 const format_m = @import("format.zig");
 const adapter = @import("adapter.zig");
+const zip_builder = @import("zip_builder.zig");
 
 // ----------------------------------------------------------------------------
 // Error Types
@@ -227,9 +228,12 @@ pub fn read_from_file(
 /// `std.zip` leaves out, so that a hostile or broken archive is rejected
 /// (`error.InvalidTlzArchive`) before anything is decoded or extracted
 /// instead of crashing or failing partway through extraction.
-const EntryChecker = struct {
+pub const EntryChecker = struct {
     file_reader: *std.Io.File.Reader,
     iter: zip.Iterator,
+    /// The name of the error `next` last mapped to `InvalidTlzArchive`
+    /// (for reporting; `bundle_lint.zig` uses it).
+    last_error_name: []const u8 = "",
     file_size: u64,
     /// The declared sizes of the entries seen so far, added up.
     total_size: u64 = 0,
@@ -244,7 +248,7 @@ const EntryChecker = struct {
     /// Check the archive's layout and start at its first entry.  With
     /// `check_collisions`, names that would collide when extracted are
     /// rejected too.
-    fn init(
+    pub fn init(
         allocator: std.mem.Allocator,
         file_reader: *std.Io.File.Reader,
         check_collisions: bool,
@@ -286,7 +290,7 @@ const EntryChecker = struct {
         };
     }
 
-    fn deinit(
+    pub fn deinit(
         self: *EntryChecker,
     ) void
     {
@@ -294,7 +298,7 @@ const EntryChecker = struct {
     }
 
     /// The next entry, or null after the last one.
-    fn next(
+    pub fn next(
         self: *EntryChecker,
     ) !?zip.Iterator.Entry
     {
@@ -307,14 +311,21 @@ const EntryChecker = struct {
                 u64,
                 self.iter.cd_zip_offset,
                 self.iter.cd_record_offset,
-            ) catch return TlzError.InvalidTlzArchive;
+            ) catch {
+                self.last_error_name = "central directory offset overflows";
+                return TlzError.InvalidTlzArchive;
+            };
             self.file_reader.seekTo(offset) catch |err| {
+                self.last_error_name = @errorName(err);
                 return archive_error(self.file_reader, err);
             };
             const header = self.file_reader.interface.takeStruct(
                 zip.CentralDirectoryFileHeader,
                 .little,
-            ) catch |err| return archive_error(self.file_reader, err);
+            ) catch |err| {
+                self.last_error_name = @errorName(err);
+                return archive_error(self.file_reader, err);
+            };
             const header_len = (
                 @as(u32, @sizeOf(zip.CentralDirectoryFileHeader))
                 + header.filename_len
@@ -323,10 +334,12 @@ const EntryChecker = struct {
             );
             if (header_len > std.math.maxInt(u16))
             {
+                self.last_error_name = "header lengths exceed 65535";
                 return TlzError.InvalidTlzArchive;
             }
         }
         return self.iter.next() catch |err| {
+            self.last_error_name = @errorName(err);
             return archive_error(self.file_reader, err);
         };
     }
@@ -1621,133 +1634,8 @@ test "tlz_bundle: extraction does not overwrite existing files"
     );
 }
 
-/// Test helper: builds ZIP archives entry by entry with whatever header
-/// values a test needs, valid or not.
-const RawZip = struct {
-    entries: std.Io.Writer.Allocating,
-    central: std.Io.Writer.Allocating,
-    count: u16 = 0,
-
-    const Entry = struct {
-        name: []const u8,
-        /// The entry's data as stored.
-        data: []const u8 = "",
-        method: zip.CompressionMethod = .store,
-        encrypted: bool = false,
-        /// The declared uncompressed size (default: `data.len`).
-        maybe_uncompressed_size: ?u32 = null,
-        /// Only add a central directory header, pointing at the local
-        /// header (and data) at this offset, written by an earlier entry
-        /// with a name of the same length.
-        maybe_shared_offset: ?u32 = null,
-    };
-
-    fn init(
-        allocator: std.mem.Allocator,
-    ) RawZip
-    {
-        return .{
-            .entries = .init(allocator),
-            .central = .init(allocator),
-        };
-    }
-
-    fn deinit(
-        self: *RawZip,
-    ) void
-    {
-        self.entries.deinit();
-        self.central.deinit();
-    }
-
-    /// Add an entry; returns the offset of its local header.
-    fn add(
-        self: *RawZip,
-        entry: Entry,
-    ) !u32
-    {
-        const uncompressed_size = (
-            entry.maybe_uncompressed_size
-            orelse @as(u32, @intCast(entry.data.len))
-        );
-        const flags: u16 = if (entry.encrypted) 1 else 0;
-        const offset = entry.maybe_shared_offset orelse offset_blk: {
-            const offset: u32 = @intCast(self.entries.written().len);
-            try self.entries.writer.writeStruct(
-                zip.LocalFileHeader{
-                    .signature = zip.local_file_header_sig,
-                    .version_needed_to_extract = 20,
-                    .flags = @bitCast(flags),
-                    .compression_method = entry.method,
-                    .last_modification_time = 0,
-                    .last_modification_date = 0,
-                    .crc32 = 0,
-                    .compressed_size = @intCast(entry.data.len),
-                    .uncompressed_size = uncompressed_size,
-                    .filename_len = @intCast(entry.name.len),
-                    .extra_len = 0,
-                },
-                .little,
-            );
-            try self.entries.writer.writeAll(entry.name);
-            try self.entries.writer.writeAll(entry.data);
-            break :offset_blk offset;
-        };
-        try self.central.writer.writeStruct(
-            zip.CentralDirectoryFileHeader{
-                .signature = zip.central_file_header_sig,
-                .version_made_by = 20,
-                .version_needed_to_extract = 20,
-                .flags = @bitCast(flags),
-                .compression_method = entry.method,
-                .last_modification_time = 0,
-                .last_modification_date = 0,
-                .crc32 = 0,
-                .compressed_size = @intCast(entry.data.len),
-                .uncompressed_size = uncompressed_size,
-                .filename_len = @intCast(entry.name.len),
-                .extra_len = 0,
-                .comment_len = 0,
-                .disk_number = 0,
-                .internal_file_attributes = 0,
-                .external_file_attributes = 0,
-                .local_file_header_offset = offset,
-            },
-            .little,
-        );
-        try self.central.writer.writeAll(entry.name);
-        self.count += 1;
-        return offset;
-    }
-
-    /// The archive's bytes, owned by the caller.
-    fn finish(
-        self: *RawZip,
-        allocator: std.mem.Allocator,
-    ) ![]u8
-    {
-        const cd_offset: u32 = @intCast(self.entries.written().len);
-        const cd_size: u32 = @intCast(self.central.written().len);
-        var out: std.Io.Writer.Allocating = .init(allocator);
-        errdefer out.deinit();
-        try out.writer.writeAll(self.entries.written());
-        try out.writer.writeAll(self.central.written());
-        try out.writer.writeStruct(
-            zip.EndRecord{
-                .signature = zip.end_record_sig,
-                .disk_number = 0,
-                .central_directory_disk_number = 0,
-                .record_count_disk = self.count,
-                .record_count_total = self.count,
-                .central_directory_size = cd_size,
-                .central_directory_offset = cd_offset,
-                .comment_len = 0,
-            },
-            .little,
-        );
-        return try out.toOwnedSlice();
-    }
-};
+/// Builds the hostile and malformed archives these tests need.
+const RawZip = zip_builder.ZipBuilder;
 
 /// Test helper: write `bytes` to `path` and check every entry of it with
 /// an `EntryChecker`; returns the number of entries that passed, or the

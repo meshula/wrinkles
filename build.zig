@@ -1350,6 +1350,59 @@ pub fn build(
 
         try executable(
             b,
+            "otio-lint-tlz",
+            "Check whether TLZ/TLCZ bundles are valid",
+            "src/apps/otio_lint_tlz.zig",
+            options,
+            &.{
+                .{ .name = "opentimelineio", .module = opentimelineio },
+            },
+        );
+
+        try executable(
+            b,
+            "gen-tlz-corpus",
+            "Regenerate the TLZ conformance corpus",
+            "src/apps/gen_tlz_corpus.zig",
+            options,
+            &.{
+                .{ .name = "opentimelineio", .module = opentimelineio },
+            },
+        );
+
+        // otio-lint-tlz's own unit tests (also run by `zig build test`)
+        {
+            const lint_tests = b.addTest(
+                .{
+                    .name = "test_otio_lint_tlz",
+                    .root_module = b.createModule(
+                        .{
+                            .root_source_file = b.path(
+                                "src/apps/otio_lint_tlz.zig",
+                            ),
+                            .target = options.target,
+                            .optimize = options.optimize,
+                            .imports = &.{
+                                .{ .name = "opentimelineio", .module = opentimelineio },
+                            },
+                        },
+                    ),
+                    .filters = &.{
+                        options.test_filter orelse &.{},
+                    },
+                },
+            );
+            const run_lint_tests = b.addRunArtifact(lint_tests);
+            const lint_test_step = b.step(
+                "test_otio_lint_tlz",
+                "Run unit tests for otio-lint-tlz",
+            );
+            lint_test_step.dependOn(&run_lint_tests.step);
+            options.test_step.dependOn(lint_test_step);
+        }
+
+        try executable(
+            b,
             "test-roundtrip-leak",
             "Test roundtrip for memory leaks",
             "src/apps/test_roundtrip_leak.zig",
