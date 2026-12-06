@@ -26,6 +26,7 @@ pub fn main(
             outer_allocator,
             init.minimal.args,
         );
+        defer outer_allocator.free(cmd_args.target_files);
 
         const read_prog = parent_prog.start(
             "Checking files for leaks...",
