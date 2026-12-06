@@ -465,7 +465,7 @@ didn't impact the deisgn or problems we were specifically solving.
 * [ ] Review/rebuild the serialization library
 * [ ] specification
 * [ ] Look at the example programs and potentially clean them up
-    * [ ] add a discrete output to otio_hierarchy_view
+    * [x] add a discrete output to otio_hierarchy_view
     * [ ] name programs with - instead of _
 * [ ] projecting into an attribute space
     * [ ] serialization
