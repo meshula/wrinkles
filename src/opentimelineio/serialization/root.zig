@@ -58,6 +58,9 @@ pub const descriptor = adapter.descriptor;
 /// Options for reading
 pub const ReadOptions = adapter.ReadOptions;
 
+/// Where a text document failed to parse (`ReadOptions.maybe_diagnostics`)
+pub const ParseDiagnostics = adapter.ParseDiagnostics;
+
 /// Options for writing
 pub const WriteOptions = adapter.WriteOptions;
 

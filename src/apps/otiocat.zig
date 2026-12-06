@@ -484,7 +484,8 @@ pub fn main(
     };
 
     // Every input format reads to the same schema representation.
-    var root = try serialization.read_from_file(
+    var diagnostics: serialization.ParseDiagnostics = .{};
+    var root = serialization.read_from_file(
         allocator,
         io,
         state.input_path,
@@ -493,8 +494,25 @@ pub fn main(
                 if (state.metadata_mode == .no_metadata) .all_except_metadata
                 else .all
             ),
+            .maybe_diagnostics = &diagnostics,
         },
-    );
+    )
+    catch |err| {
+        if (diagnostics.line > 0)
+        {
+            std.log.err(
+                "{s}:{d}:{d}: {t}",
+                .{
+                    state.input_path,
+                    diagnostics.line,
+                    diagnostics.column,
+                    err,
+                },
+            );
+            std.process.exit(1);
+        }
+        return err;
+    };
     defer root.deinit(allocator);
 
     read_prog.end();

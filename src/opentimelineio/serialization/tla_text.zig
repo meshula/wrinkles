@@ -545,47 +545,39 @@ pub fn parse_with(
 ///
 /// Stops at the first match and builds nothing, so a field written first
 /// costs one line of scanning.  `allocator` is only used to unescape
-/// `.@"quoted"` field names; use an arena.
+/// `.@"quoted"` field names; use an arena.  The position of a syntax error
+/// is stored in `maybe_diagnostics`.
 pub fn root_field_span(
     allocator: std.mem.Allocator,
     source: [:0]const u8,
     name: []const u8,
+    maybe_diagnostics: ?*Diagnostics,
 ) ParseError!?[]const u8
 {
     var parser: Parser = .{ .allocator = allocator, .source = source };
-    parser.skip_whitespace();
-    var close: u8 = 0;
-    if (std.mem.startsWith(u8, parser.rest(), ".{"))
+    return parser.find_root_field(name) catch
+        |err|
     {
-        parser.index += 2;
-        close = '}';
-    }
-
-    var first = true;
-    while (try parser.next_item(close, &first))
-    {
-        const field = try parser.tag();
-        try parser.expect('=');
-        parser.skip_whitespace();
-        const start = parser.index;
-        try parser.skip_value();
-        if (std.mem.eql(u8, field, name))
+        if (maybe_diagnostics)
+            |diagnostics|
         {
-            return source[start..parser.index];
+            diagnostics.* = parser.position();
         }
-    }
-    return null;
+        return err;
+    };
 }
 
 /// Parse the value at `span` (a slice of `source`, e.g. from
 /// `root_field_span`) as a `T`.  Allocates like `parse`; metadata is
 /// allocated with `maybe_json_allocator` if set (see `json_allocator`).
+/// The position of a failure is stored in `maybe_diagnostics`.
 pub fn parse_span(
     comptime T: type,
     allocator: std.mem.Allocator,
     source: [:0]const u8,
     span: []const u8,
     maybe_json_allocator: ?std.mem.Allocator,
+    maybe_diagnostics: ?*Diagnostics,
 ) ParseError!T
 {
     var parser: Parser = .{
@@ -594,7 +586,16 @@ pub fn parse_span(
         .index = @intFromPtr(span.ptr) - @intFromPtr(source.ptr),
         .maybe_json_allocator = maybe_json_allocator,
     };
-    return try parser.parse_value(T, NoRules{});
+    return parser.parse_value(T, NoRules{}) catch
+        |err|
+    {
+        if (maybe_diagnostics)
+            |diagnostics|
+        {
+            diagnostics.* = parser.position();
+        }
+        return err;
+    };
 }
 
 const Parser = struct {
@@ -604,6 +605,41 @@ const Parser = struct {
     /// If set, metadata is allocated with it (strings copied) and freed by
     /// a failing parse.
     maybe_json_allocator: ?std.mem.Allocator = null,
+
+    /// The source text of the value of the root field `name`, or null if
+    /// there is none: scans the root's fields from the start, skipping each
+    /// value without building it, and stops at the first match.  Leaves
+    /// `self.index` where it stopped, so after a syntax error `position`
+    /// is where the scan failed.  `root_field_span` wraps this to report
+    /// that position.
+    fn find_root_field(
+        self: *Parser,
+        name: []const u8,
+    ) ParseError!?[]const u8
+    {
+        self.skip_whitespace();
+        var close: u8 = 0;
+        if (std.mem.startsWith(u8, self.rest(), ".{"))
+        {
+            self.index += 2;
+            close = '}';
+        }
+
+        var first = true;
+        while (try self.next_item(close, &first))
+        {
+            const field = try self.tag();
+            try self.expect('=');
+            self.skip_whitespace();
+            const start = self.index;
+            try self.skip_value();
+            if (std.mem.eql(u8, field, name))
+            {
+                return self.source[start..self.index];
+            }
+        }
+        return null;
+    }
 
     /// Free the metadata in `value` if this parser owns metadata (for
     /// error paths).
@@ -1482,26 +1518,34 @@ test "tla_text: root_field_span finds root fields only"
     ;
     try std.testing.expectEqualStrings(
         "3",
-        (try root_field_span(allocator, source, "version")).?,
+        (try root_field_span(allocator, source, "version", null)).?,
     );
     try std.testing.expectEqualStrings(
         ".{ .version = 8 }",
-        (try root_field_span(allocator, source, "child")).?,
+        (try root_field_span(allocator, source, "child", null)).?,
     );
     try std.testing.expectEqual(
         null,
-        try root_field_span(allocator, source, "missing"),
+        try root_field_span(allocator, source, "missing", null),
     );
     try std.testing.expectEqualStrings(
         "2",
-        (try root_field_span(allocator, ".{ .version = 2 }", "version")).?,
+        (
+            try root_field_span(
+                allocator,
+                ".{ .version = 2 }",
+                "version",
+                null,
+            )
+        ).?,
     );
-    const child = (try root_field_span(allocator, source, "child")).?;
+    const child = (try root_field_span(allocator, source, "child", null)).?;
     const node = try parse_span(
         struct { version: u8 },
         allocator,
         source,
         child,
+        null,
         null,
     );
     try std.testing.expectEqual(@as(u8, 8), node.version);

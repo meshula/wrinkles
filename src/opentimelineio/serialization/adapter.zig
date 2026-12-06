@@ -95,6 +95,7 @@ const json_metadata = @import("../json_metadata.zig");
 
 pub const FileFormat = format_m.FileFormat;
 pub const ReadOptions = format_m.ReadOptions;
+pub const ParseDiagnostics = format_m.ParseDiagnostics;
 pub const WriteOptions = format_m.WriteOptions;
 
 /// Errors raised by the serialization library itself.  Functions may also

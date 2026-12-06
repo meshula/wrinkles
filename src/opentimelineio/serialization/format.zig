@@ -77,6 +77,14 @@ pub const FileFormat = enum {
     }
 };
 
+/// Where a text document (TLA/TLCA) failed to parse, 1-based: where the
+/// parser stopped, which is just after the token it rejected.  Both are 0
+/// until set.
+pub const ParseDiagnostics = struct {
+    line: usize = 0,
+    column: usize = 0,
+};
+
 /// Options for reading timeline/collection files.
 pub const ReadOptions = struct {
     /// Override format detection from file extension.
@@ -96,6 +104,27 @@ pub const ReadOptions = struct {
     /// relative to the document (for bundles, `media/...` relative to the
     /// bundle root).
     extract_to_directory: ?[]const u8 = null,
+
+    /// If set, a TLA/TLCA read that fails to parse stores the position of
+    /// the failure here, so the caller can tell the user where the document
+    /// is wrong; the library does not log it.  It is written only when a
+    /// parse fails: other failures (an unsupported schema version, I/O),
+    /// other formats and successful reads leave it untouched, so a caller
+    /// that reuses it should reset it first.  It must stay valid for the
+    /// call.
+    ///
+    /// This follows the pattern of the standard library: an optional
+    /// pointer to a diagnostics struct that the caller owns and the library
+    /// fills in on failure, because a Zig error cannot carry data.  See
+    /// `std.zip.ExtractOptions.diagnostics` (an optional pointer in the
+    /// options) and `std.json.Diagnostics` (line and column of a syntax
+    /// error).
+    ///
+    /// The position is in the text as it is parsed: for a document of an
+    /// older schema version, that is the text after it was upgraded to the
+    /// current version, not the file's.  For a bundle, it is the position in
+    /// the content entry.
+    maybe_diagnostics: ?*ParseDiagnostics = null,
 
     pub const ContentFilter = enum {
         /// Read everything including metadata
