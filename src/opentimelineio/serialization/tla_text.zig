@@ -370,12 +370,51 @@ fn ident_len(
     return text.len;
 }
 
+/// Write `str` quoted, escaped like `std.zig.fmtString`.
+///
+/// The fast path is an optimization only: the output is the same as
+/// `fmtString`'s (see the test).  A string with nothing that could need
+/// escaping, nearly all of them, is written as is, because metadata maps
+/// hold millions of strings and formatting them one by one through
+/// `fmtString` was the largest part of writing them.
 fn write_string(
     writer: *std.Io.Writer,
     str: []const u8,
 ) WriteError!void
 {
-    try writer.print("\"{f}\"", .{ std.zig.fmtString(str) });
+    // optimization: skip the escaper when there is nothing to escape
+    if (might_need_escape(str))
+    {
+        try writer.print("\"{f}\"", .{ std.zig.fmtString(str) });
+        return;
+    }
+    try writer.writeByte('"');
+    try writer.writeAll(str);
+    try writer.writeByte('"');
+}
+
+/// Used by `write_string`'s fast path (an optimization; it must never
+/// report false for a string `fmtString` would change).
+///
+/// True if `std.zig.fmtString` could write something other than `str`
+/// itself: it passes printable ASCII through unchanged except `"` and `\`
+/// (it escapes those, and control characters), and handles bytes from 0x7f
+/// up (DEL, UTF-8) separately.  Conservative: any non-ASCII string is
+/// reported, even valid UTF-8 that `fmtString` would pass through, so it
+/// takes the slower path.
+fn might_need_escape(
+    str: []const u8,
+) bool
+{
+    for (str)
+        |byte|
+    {
+        if (byte < 0x20 or byte == '"' or byte == '\\' or byte >= 0x7f)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 /// Lists of numbers and bools are written on one line.
@@ -1549,6 +1588,78 @@ test "tla_text: root_field_span finds root fields only"
         null,
     );
     try std.testing.expectEqual(@as(u8, 8), node.version);
+}
+
+test "tla_text: write_string matches the standard escaper"
+{
+    const allocator = std.testing.allocator;
+
+    const Check = struct {
+        fn expect_same(
+            str: []const u8,
+        ) !void
+        {
+            var ours: std.Io.Writer.Allocating = .init(allocator);
+            defer ours.deinit();
+            try write_string(&ours.writer, str);
+
+            var expected: std.Io.Writer.Allocating = .init(allocator);
+            defer expected.deinit();
+            try expected.writer.print("\"{f}\"", .{ std.zig.fmtString(str) });
+
+            try std.testing.expectEqualStrings(
+                expected.written(),
+                ours.written(),
+            );
+        }
+    };
+
+    // every byte alone, and between plain text
+    for (0..256)
+        |byte_value|
+    {
+        const byte: u8 = @intCast(byte_value);
+        try Check.expect_same(&.{byte});
+        try Check.expect_same(&.{ 'a', byte, 'b' });
+        try Check.expect_same(&.{ byte, byte });
+    }
+
+    // plain text, empty strings, quotes, escapes, UTF-8 and invalid UTF-8
+    for (
+        [_][]const u8{
+            "",
+            "plain text 0123456789 ~!#$%&'()*+,-./:;<=>?@[]^_`{|}",
+            "say \"hi\"",
+            "back\\slash",
+            "tab\there\nnew\r\n",
+            "caf\xc3\xa9 \xe2\x80\xa8 \xef\xbb\xbf \xf0\x9f\x98\x80",
+            "next line \xc2\x85 paragraph \xe2\x80\xa9 end",
+            "bad \xff\xfe utf8 \xc3",
+            "truncated \xe2\x80 in the middle of the text",
+            "surrogate \xed\xa0\x80 and overlong \xc0\x80 sequences",
+            "\x7f",
+        }
+    )
+        |str|
+    {
+        try Check.expect_same(str);
+    }
+
+    // a long plain string and the same with one byte to escape at the end
+    var long: [4096]u8 = @splat('x');
+    try Check.expect_same(&long);
+    long[long.len - 1] = '"';
+    try Check.expect_same(&long);
+
+    // a long string of multibyte sequences
+    const multibyte = "caf\xc3\xa9 \xe2\x80\xa8 \xf0\x9f\x98\x80 ";
+    var long_utf8: [multibyte.len * 300]u8 = undefined;
+    for (0..300)
+        |i|
+    {
+        @memcpy(long_utf8[i * multibyte.len ..][0..multibyte.len], multibyte);
+    }
+    try Check.expect_same(&long_utf8);
 }
 
 /// Test rules: drop a `maybe_` prefix, omit defaults, and write
