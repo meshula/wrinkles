@@ -30,8 +30,8 @@ pub const Code = enum {
     zip64,
     /// The archive has a comment.
     archive_comment,
-    /// An entry name is unsafe or unusable (absolute, `..`, backslash,
-    /// too long).
+    /// An entry name is unsafe or unusable (absolute, backslash, NUL byte,
+    /// an empty, `.` or `..` component, too long).
     bad_entry_name,
     /// An entry is a directory.
     directory_entry,
@@ -63,9 +63,13 @@ pub const Code = enum {
     size_mismatch,
     /// An entry's data does not match its CRC32.
     crc_mismatch,
-    /// An entry's data cannot be read (truncated, or the local header
-    /// disagrees with the central directory).
+    /// An entry's data cannot be read: truncated, or its local header lies
+    /// outside the file or disagrees with the central directory (they must
+    /// agree on everything, timestamps included).
     entry_data_unreadable,
+    /// Entries share data: their declared sizes add up to more than the
+    /// file holds.
+    overlapping_entries,
     /// An entry has an extra field.
     extra_field,
     /// An entry has a comment.
@@ -83,8 +87,9 @@ pub const Code = enum {
             .zip64 => "ZIP64 structures are used",
             .archive_comment => "the archive has a comment",
             .bad_entry_name => (
-                "an entry name is unsafe or unusable (absolute, '..', "
-                ++ "backslash, too long)"
+                "an entry name is unsafe or unusable (absolute, "
+                ++ "backslash, NUL byte, an empty, '.' or '..' component, "
+                ++ "too long)"
             ),
             .directory_entry => "an entry is a directory",
             .unexpected_entry => (
@@ -119,8 +124,13 @@ pub const Code = enum {
             ),
             .crc_mismatch => "an entry's data does not match its CRC32",
             .entry_data_unreadable => (
-                "an entry's data cannot be read (truncated or "
-                ++ "inconsistent headers)"
+                "an entry's data cannot be read (truncated, or its local "
+                ++ "header is outside the file or disagrees with the "
+                ++ "central directory)"
+            ),
+            .overlapping_entries => (
+                "entries share data (their declared sizes add up to more "
+                ++ "than the file holds)"
             ),
             .extra_field => "an entry has an extra field",
             .entry_comment => "an entry has a comment",
@@ -276,6 +286,11 @@ fn check_archive(
 {
     const file = try std.Io.Dir.cwd().openFile(io, filepath, .{});
     defer file.close(io);
+    const stat = try file.stat(io);
+    if (stat.kind == .directory)
+    {
+        return error.IsDir;
+    }
     var reader_buf: [4096]u8 = undefined;
     var file_reader = file.reader(io, &reader_buf);
 
@@ -283,11 +298,19 @@ fn check_archive(
         .scratch = scratch,
         .problems = problems,
         .file_reader = &file_reader,
+        .file_size = stat.size,
         .names = content_names(bundle_format),
     };
 
     // the end record: the archive's own properties, and the raw reason if
     // there is no readable structure
+    bundle.check_zip64_locator(&file_reader, archive.file_size) catch {
+        return archive.add(
+            .archive_unreadable,
+            "",
+            "no end record, or a ZIP64 locator outside the file",
+        );
+    };
     _ = zip.Iterator.init(&file_reader) catch |err| {
         return archive.add(.archive_unreadable, "", @errorName(err));
     };
@@ -325,8 +348,18 @@ fn check_archive(
             {
                 return err;
             }
-            const label = try archive.entry_label(archive.entry_count + 1);
             const name = checker.last_error_name;
+            // the entries are all read, but the central directory's size
+            // is not what they take up
+            if (
+                std.mem.eql(u8, name, "ZipCdOversized")
+                or std.mem.eql(u8, name, "ZipCdUndersized")
+            )
+            {
+                try archive.add(.archive_unreadable, "", name);
+                break;
+            }
+            const label = try archive.entry_label(archive.entry_count + 1);
             if (std.mem.eql(u8, name, "ZipEncryptionUnsupported"))
             {
                 try archive.add(.encrypted_entry, label, "");
@@ -357,6 +390,7 @@ const Archive = struct {
     scratch: std.mem.Allocator,
     problems: *std.ArrayList(Problem),
     file_reader: *std.Io.File.Reader,
+    file_size: u64,
     names: @TypeOf(content_names(.tlz)),
     /// Entries visited so far, including those that could not be read.
     entry_count: usize = 0,
@@ -365,6 +399,8 @@ const Archive = struct {
     /// Index of the (first) content entry, if seen.
     maybe_content_index: ?usize = null,
     content_count: usize = 0,
+    /// The declared sizes of the entries seen so far, added up.
+    declared_size: u64 = 0,
     /// Lower-cased media names seen.
     media_names: std.StringHashMapUnmanaged(void) = .empty,
 
@@ -429,21 +465,44 @@ const Archive = struct {
     ) !void
     {
         const index = self.entry_count - 1;
-        var name_buf: [std.fs.max_path_bytes]u8 = undefined;
-        const name = entry.getFilename(
-            self.file_reader,
-            &name_buf,
-            .{},
-        )
-        catch |err| {
-            const label = try self.entry_label(self.entry_count);
-            if (err == error.UnsupportedCompressionMethod)
-            {
-                return self.add(.compressed_entry, label, "");
-            }
-            return self.add(.bad_entry_name, label, @errorName(err));
-        };
-        const entry_name = try self.scratch.dupe(u8, name);
+        const label = try self.entry_label(self.entry_count);
+        if (!bundle.offsets_in_bounds(entry, self.file_size))
+        {
+            return self.add(
+                .entry_data_unreadable,
+                label,
+                "its headers are outside the file",
+            );
+        }
+
+        // the name as stored (not through `getFilename`, which rejects
+        // some entries before they can be classified)
+        const raw_name = try self.scratch.alloc(u8, entry.filename_len);
+        {
+            self.file_reader.seekTo(
+                entry.header_zip_offset
+                + @sizeOf(zip.CentralDirectoryFileHeader),
+            ) catch |err| {
+                return self.add(
+                    .entry_data_unreadable,
+                    label,
+                    @errorName(err),
+                );
+            };
+            self.file_reader.interface.readSliceAll(raw_name) catch |err| {
+                return self.add(
+                    .entry_data_unreadable,
+                    label,
+                    @errorName(err),
+                );
+            };
+        }
+        if (bundle.name_problem(raw_name))
+            |reason|
+        {
+            return self.add(.bad_entry_name, label, reason);
+        }
+        const entry_name = raw_name;
 
         if (entry_name[entry_name.len - 1] == '/')
         {
@@ -564,6 +623,16 @@ const Archive = struct {
             );
         }
 
+        // Stored data is not shared between entries in a conforming bundle,
+        // so the entries' sizes add up to at most the file's.  Checking
+        // the data of entries that share it would take as long as the
+        // sum of their sizes, which a small file can make very large.
+        self.declared_size +|= entry.uncompressed_size;
+        if (self.declared_size > self.file_size)
+        {
+            return self.add(.overlapping_entries, entry_name, "");
+        }
+
         // the data, streamed through a CRC32
         var hash_buf: [4096]u8 = undefined;
         var hashing: std.Io.Writer.Hashing(std.hash.Crc32) = .initHasher(
@@ -604,6 +673,16 @@ const Archive = struct {
         return try self.file_reader.interface.takeStruct(T, .little);
     }
 
+    /// An entry index for a message, or "none".
+    fn index_text(
+        self: *Archive,
+        maybe_index: ?usize,
+    ) ![]const u8
+    {
+        const index = maybe_index orelse return "none";
+        return try std.fmt.allocPrint(self.scratch, "{d}", .{index});
+    }
+
     /// What only the whole archive shows: the entries present and their
     /// order.
     fn check_whole(
@@ -627,10 +706,10 @@ const Archive = struct {
                 "",
                 try std.fmt.allocPrint(
                     self.scratch,
-                    "version.txt at {d}, content at {d}; expected 0 and 1",
+                    "version.txt at {s}, content at {s}; expected 0 and 1",
                     .{
-                        self.maybe_version_index orelse 0,
-                        self.maybe_content_index orelse 1,
+                        try self.index_text(self.maybe_version_index),
+                        try self.index_text(self.maybe_content_index),
                     },
                 ),
             );
@@ -643,7 +722,6 @@ const Archive = struct {
 // ----------------------------------------------------------------------------
 
 const test_output = @import("test_output");
-const schema = @import("../schema.zig");
 const ZipBuilder = @import("zip_builder.zig").ZipBuilder;
 
 /// Test helper: lint `bytes` as a bundle of `bundle_format`.
@@ -699,6 +777,20 @@ fn expect_codes(
         }
     }
 }
+
+const A255: [255]u8 = @splat('a');
+const A256: [256]u8 = @splat('a');
+/// 1024 bytes of short components: one more than the longest name.
+const LONG_PATH: [1024]u8 = blk: {
+    var bytes: [1024]u8 = @splat('a');
+    var at: usize = 9;
+    while (at < bytes.len)
+    {
+        bytes[at] = '/';
+        at += 10;
+    }
+    break :blk bytes;
+};
 
 const TestEntry = ZipBuilder.Entry;
 const V: TestEntry = .{ .name = "version.txt", .data = "1.0.0" };
@@ -845,6 +937,34 @@ test "bundle_lint: each rule is reported"
             .entries = &.{ V, C, .{ .name = "/abs.txt", .data = "e" } },
             .expected = &.{.bad_entry_name},
         },
+        .{
+            .entries = &.{ V, C, .{ .name = "media/a\x00b", .data = "e" } },
+            .expected = &.{.bad_entry_name},
+        },
+        .{
+            .entries = &.{ V, C, .{ .name = "media/./a.png", .data = "e" } },
+            .expected = &.{.bad_entry_name},
+        },
+        .{
+            .entries = &.{ V, C, .{ .name = "media//a.png", .data = "e" } },
+            .expected = &.{.bad_entry_name},
+        },
+        .{
+            .entries = &.{ V, C, .{ .name = "media/a\\b.png", .data = "e" } },
+            .expected = &.{.bad_entry_name},
+        },
+        .{
+            .entries = &.{
+                V,
+                C,
+                .{ .name = "media/" ++ A256, .data = "e" },
+            },
+            .expected = &.{.bad_entry_name},
+        },
+        .{
+            .entries = &.{ V, C, .{ .name = &LONG_PATH, .data = "e" } },
+            .expected = &.{.bad_entry_name},
+        },
         // order
         .{ .entries = &.{ C, V, M }, .expected = &.{.entry_order} },
         .{ .entries = &.{ V, M, C }, .expected = &.{.entry_order} },
@@ -856,6 +976,31 @@ test "bundle_lint: each rule is reported"
                 .{ .name = "media/a.png", .data = "png", .method = .deflate },
             },
             .expected = &.{.compressed_entry},
+        },
+        // an unknown method does not hide the entry
+        .{
+            .entries = &.{
+                .{
+                    .name = "version.txt",
+                    .data = "1.0.0",
+                    .method = @enumFromInt(12),
+                },
+                C,
+            },
+            .expected = &.{.compressed_entry},
+        },
+        // the local header must agree with the central directory's
+        .{
+            .entries = &.{
+                V,
+                C,
+                .{
+                    .name = "media/a.png",
+                    .data = "png",
+                    .maybe_local_mod_time = 5,
+                },
+            },
+            .expected = &.{.entry_data_unreadable},
         },
         .{
             .entries = &.{
@@ -1084,5 +1229,204 @@ test "bundle_lint: the reader's verdict is reported separately"
             @field(Code, name).description().len > 0,
         );
     }
-    _ = schema;
+}
+
+test "bundle_lint: names are checked like the reader checks them"
+{
+    const allocator = std.testing.allocator;
+
+    // a component of 255 bytes is the longest, and a name of 1023 bytes
+    // (which, outside media/, is unexpected but not a bad name)
+    const Case = struct { []const u8, []const Code };
+    for (
+        [_]Case{
+            .{ "media/" ++ A255, &.{} },
+            .{ "media/a b.png", &.{} },
+            .{ LONG_PATH[0..1023], &.{.unexpected_entry} },
+        }
+    )
+        |case|
+    {
+        const bytes = try test_archive(
+            allocator,
+            &.{ V, C, .{ .name = case[0], .data = "e" } },
+            "",
+        );
+        defer allocator.free(bytes);
+        var report = try lint_bytes(allocator, bytes, .tlz);
+        defer report.deinit();
+        try expect_codes(report, case[1]);
+    }
+}
+
+test "bundle_lint: entries that share data are not checked again"
+{
+    const allocator = std.testing.allocator;
+
+    var builder: ZipBuilder = .init(allocator);
+    defer builder.deinit();
+    _ = try builder.add(V);
+    _ = try builder.add(C);
+    const data: [64 * 1024]u8 = @splat('x');
+    const shared = try builder.add(.{ .name = "media/m000", .data = &data });
+    // central directory entries for the same bytes: without a limit the
+    // data is hashed once per entry
+    for (1..1000)
+        |index|
+    {
+        var name_buf: [16]u8 = undefined;
+        _ = try builder.add(
+            .{
+                .name = try std.fmt.bufPrint(
+                    &name_buf,
+                    "media/m{d:0>3}",
+                    .{index},
+                ),
+                .data = &data,
+                .maybe_shared_offset = shared,
+            },
+        );
+    }
+    const bytes = try builder.finish(allocator);
+    defer allocator.free(bytes);
+
+    var report = try lint_bytes(allocator, bytes, .tlz);
+    defer report.deinit();
+    try expect_codes(report, &.{.overlapping_entries});
+    // reported on the entry that crosses the file's size, not on each
+    try std.testing.expect(report.problems.len > 0);
+    try std.testing.expectEqualStrings(
+        "media/m001",
+        report.problems[0].entry,
+    );
+}
+
+test "bundle_lint: offsets outside the file are reported, never followed"
+{
+    const allocator = std.testing.allocator;
+
+    // a ZIP64 end record locator pointing at 2^63 and beyond
+    for ([_]u64{ 0x8000_0000_0000_0000, 0xFFFF_FFFF_FFFF_FFF0 })
+        |record_offset|
+    {
+        var builder: ZipBuilder = .init(allocator);
+        defer builder.deinit();
+        _ = try builder.add(V);
+        _ = try builder.add(C);
+
+        var out: std.Io.Writer.Allocating = .init(allocator);
+        defer out.deinit();
+        try out.writer.writeAll(builder.entries.written());
+        try out.writer.writeAll(builder.central.written());
+        try out.writer.writeStruct(
+            zip.EndLocator64{
+                .signature = zip.end_locator64_sig,
+                .zip64_disk_count = 0,
+                .record_file_offset = record_offset,
+                .total_disk_count = 1,
+            },
+            .little,
+        );
+        try out.writer.writeStruct(
+            zip.EndRecord{
+                .signature = zip.end_record_sig,
+                .disk_number = 0,
+                .central_directory_disk_number = 0,
+                .record_count_disk = 0xFFFF,
+                .record_count_total = 0xFFFF,
+                .central_directory_size = 0xFFFFFFFF,
+                .central_directory_offset = 0xFFFFFFFF,
+                .comment_len = 0,
+            },
+            .little,
+        );
+        var report = try lint_bytes(allocator, out.written(), .tlz);
+        defer report.deinit();
+        try expect_codes(report, &.{.archive_unreadable});
+        try std.testing.expect(report.reader.maybe_error_name != null);
+    }
+
+    // a local header offset given in a ZIP64 extra field
+    for ([_]u64{ 0x7FFF_FFFF_FFFF_FFF0, 0xFFFF_FFFF_FFFF_FFF0 })
+        |local_offset|
+    {
+        const bytes = try test_archive(
+            allocator,
+            &.{
+                V,
+                C,
+                .{
+                    .name = "media/a.png",
+                    .data = "png",
+                    .maybe_zip64_local_offset = local_offset,
+                },
+            },
+            "",
+        );
+        defer allocator.free(bytes);
+        var report = try lint_bytes(allocator, bytes, .tlz);
+        defer report.deinit();
+        try expect_codes(report, &.{.entry_data_unreadable});
+        try std.testing.expect(report.reader.maybe_error_name != null);
+    }
+}
+
+test "bundle_lint: a central directory of the wrong size is reported"
+{
+    const allocator = std.testing.allocator;
+
+    const bytes = try test_archive(allocator, &.{ V, C, M }, "");
+    defer allocator.free(bytes);
+    const damaged = try allocator.dupe(u8, bytes);
+    defer allocator.free(damaged);
+    // the end record's central directory size, one less
+    const size_at = damaged.len - @sizeOf(zip.EndRecord) + 12;
+    const size = std.mem.readInt(u32, damaged[size_at..][0..4], .little);
+    std.mem.writeInt(u32, damaged[size_at..][0..4], size - 1, .little);
+
+    var report = try lint_bytes(allocator, damaged, .tlz);
+    defer report.deinit();
+    // the entries are all found and checked: nothing else is reported,
+    // and nothing is labelled as an entry that does not exist
+    try expect_codes(report, &.{.archive_unreadable});
+    try std.testing.expectEqualStrings("", report.problems[0].entry);
+}
+
+test "bundle_lint: an entry order problem says what is where"
+{
+    const allocator = std.testing.allocator;
+
+    const bytes = try test_archive(allocator, &.{ C, M }, "");
+    defer allocator.free(bytes);
+    var report = try lint_bytes(allocator, bytes, .tlz);
+    defer report.deinit();
+    for (report.problems)
+        |problem|
+    {
+        if (problem.code == .entry_order)
+        {
+            try std.testing.expectEqualStrings(
+                "version.txt at none, content at 0; expected 0 and 1",
+                problem.detail,
+            );
+            return;
+        }
+    }
+    return error.TestMissingProblem;
+}
+
+test "bundle_lint: a directory is not a bundle"
+{
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "d.tlz");
+    var path_buf: [test_output.MAX_PATH_BYTES]u8 = undefined;
+    const path = try test_output.tmp_file_path(&tmp, &path_buf, "d.tlz");
+    try std.testing.expectError(
+        error.IsDir,
+        lint_file(allocator, io, path, .tlz),
+    );
 }

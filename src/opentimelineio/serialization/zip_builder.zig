@@ -30,12 +30,20 @@ pub const ZipBuilder = struct {
         extra: []const u8 = "",
         /// The entry's comment (central directory only).
         comment: []const u8 = "",
+        /// The local header's modification time, if it should differ from
+        /// the central directory's (0).
+        maybe_local_mod_time: ?u16 = null,
+        /// Give the central directory header this local header offset in a
+        /// ZIP64 extra field (the header's own field is set to 0xFFFFFFFF),
+        /// instead of the entry's real one.
+        maybe_zip64_local_offset: ?u64 = null,
         /// Only add a central directory header, pointing at the local
         /// header (and data) at this offset, written by an earlier entry
         /// with a name of the same length.
         maybe_shared_offset: ?u32 = null,
     };
 
+    /// A builder that allocates with `allocator`.
     pub fn init(
         allocator: std.mem.Allocator,
     ) ZipBuilder
@@ -46,6 +54,7 @@ pub const ZipBuilder = struct {
         };
     }
 
+    /// Free what the builder holds (not the bytes `finish` returned).
     pub fn deinit(
         self: *ZipBuilder,
     ) void
@@ -68,6 +77,7 @@ pub const ZipBuilder = struct {
             entry.maybe_crc32 orelse std.hash.Crc32.hash(entry.data)
         );
         const flags: u16 = if (entry.encrypted) 1 else 0;
+        const local_mod_time = entry.maybe_local_mod_time orelse 0;
         const offset = entry.maybe_shared_offset orelse offset_blk: {
             const offset: u32 = @intCast(self.entries.written().len);
             try self.entries.writer.writeStruct(
@@ -76,7 +86,7 @@ pub const ZipBuilder = struct {
                     .version_needed_to_extract = 20,
                     .flags = @bitCast(flags),
                     .compression_method = entry.method,
-                    .last_modification_time = 0,
+                    .last_modification_time = local_mod_time,
                     .last_modification_date = 0,
                     .crc32 = crc32,
                     .compressed_size = @intCast(entry.data.len),
@@ -91,6 +101,17 @@ pub const ZipBuilder = struct {
             try self.entries.writer.writeAll(entry.data);
             break :offset_blk offset;
         };
+        // a ZIP64 field (id 1) holding the local header offset
+        var zip64_extra: [12]u8 = undefined;
+        const central_extra: []const u8 = blk: {
+            const zip64_offset = entry.maybe_zip64_local_offset orelse {
+                break :blk entry.extra;
+            };
+            std.mem.writeInt(u16, zip64_extra[0..2], 1, .little);
+            std.mem.writeInt(u16, zip64_extra[2..4], 8, .little);
+            std.mem.writeInt(u64, zip64_extra[4..12], zip64_offset, .little);
+            break :blk &zip64_extra;
+        };
         try self.central.writer.writeStruct(
             zip.CentralDirectoryFileHeader{
                 .signature = zip.central_file_header_sig,
@@ -104,17 +125,20 @@ pub const ZipBuilder = struct {
                 .compressed_size = @intCast(entry.data.len),
                 .uncompressed_size = uncompressed_size,
                 .filename_len = @intCast(entry.name.len),
-                .extra_len = @intCast(entry.extra.len),
+                .extra_len = @intCast(central_extra.len),
                 .comment_len = @intCast(entry.comment.len),
                 .disk_number = 0,
                 .internal_file_attributes = 0,
                 .external_file_attributes = 0,
-                .local_file_header_offset = offset,
+                .local_file_header_offset = (
+                    if (entry.maybe_zip64_local_offset != null) 0xFFFFFFFF
+                    else offset
+                ),
             },
             .little,
         );
         try self.central.writer.writeAll(entry.name);
-        try self.central.writer.writeAll(entry.extra);
+        try self.central.writer.writeAll(central_extra);
         try self.central.writer.writeAll(entry.comment);
         self.count += 1;
         return offset;

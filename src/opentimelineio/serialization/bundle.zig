@@ -224,6 +224,128 @@ pub fn read_from_file(
     return result;
 }
 
+/// The longest entry name accepted, in bytes.  Fixed (not the platform's
+/// path limit) so that a bundle is valid on every platform.
+pub const MAX_ENTRY_NAME_BYTES = 1023;
+
+/// The longest component of an entry name (between `/`) accepted.
+pub const MAX_NAME_COMPONENT_BYTES = 255;
+
+/// Why `name` cannot be the name of a bundle entry, or null if it can:
+/// empty, too long, absolute, with a NUL byte or a backslash, or with an
+/// empty, `.`, `..` or overlong component (a trailing `/`, of a directory
+/// entry, is allowed).
+pub fn name_problem(
+    name: []const u8,
+) ?[]const u8
+{
+    if (name.len == 0)
+    {
+        return "empty name";
+    }
+    if (name.len > MAX_ENTRY_NAME_BYTES)
+    {
+        return "name longer than 1023 bytes";
+    }
+    if (name[0] == '/')
+    {
+        return "absolute path";
+    }
+    if (std.mem.findScalar(u8, name, 0) != null)
+    {
+        return "NUL byte";
+    }
+    if (std.mem.findScalar(u8, name, '\\') != null)
+    {
+        return "backslash";
+    }
+    const path = (
+        if (name[name.len - 1] == '/') name[0 .. name.len - 1]
+        else name
+    );
+    var components = std.mem.splitScalar(u8, path, '/');
+    while (components.next())
+        |component|
+    {
+        if (component.len == 0)
+        {
+            return "empty path component";
+        }
+        if (std.mem.eql(u8, component, "."))
+        {
+            return "'.' component";
+        }
+        if (std.mem.eql(u8, component, ".."))
+        {
+            return "'..' component";
+        }
+        if (component.len > MAX_NAME_COMPONENT_BYTES)
+        {
+            return "component longer than 255 bytes";
+        }
+    }
+    return null;
+}
+
+/// True if the entry's central directory header and local header lie
+/// within a file of `file_size` bytes.  (`std.zip` seeks to offsets read
+/// from the archive; one from a ZIP64 field can be 2^63 or more, which
+/// the OS rejects with an error `std` treats as a bug.)
+pub fn offsets_in_bounds(
+    entry: zip.Iterator.Entry,
+    file_size: u64,
+) bool
+{
+    return (
+        entry.file_offset <= file_size -| @sizeOf(zip.LocalFileHeader)
+        and (
+            entry.header_zip_offset
+            <= file_size -| @sizeOf(zip.CentralDirectoryFileHeader)
+        )
+    );
+}
+
+/// Check, before `std.zip.Iterator.init` uses it, that the ZIP64 end
+/// record locator of the archive in `file_reader` (if it has one) points
+/// into the file.  An offset of 2^63 or more would make `std` seek to an
+/// offset the OS rejects, which `std` treats as a bug (a panic).
+pub fn check_zip64_locator(
+    file_reader: *std.Io.File.Reader,
+    file_size: u64,
+) !void
+{
+    const end_record = zip.EndRecord.findFile(file_reader) catch |err| {
+        return archive_error(file_reader, err);
+    };
+    if (!end_record.need_zip64())
+    {
+        return;
+    }
+    const locator_end: u64 = (
+        @as(u64, end_record.comment_len)
+        + @sizeOf(zip.EndRecord)
+        + @sizeOf(zip.EndLocator64)
+    );
+    if (locator_end > file_size)
+    {
+        return TlzError.InvalidTlzArchive;
+    }
+    file_reader.seekTo(file_size - locator_end) catch |err| {
+        return archive_error(file_reader, err);
+    };
+    const locator = file_reader.interface.takeStruct(
+        zip.EndLocator64,
+        .little,
+    ) catch |err| return archive_error(file_reader, err);
+    if (
+        locator.record_file_offset > file_size
+        or file_size - locator.record_file_offset < @sizeOf(zip.EndRecord64)
+    )
+    {
+        return TlzError.InvalidTlzArchive;
+    }
+}
+
 /// Walks an archive's entries with `std.zip.Iterator`, adding the checks
 /// `std.zip` leaves out, so that a hostile or broken archive is rejected
 /// (`error.InvalidTlzArchive`) before anything is decoded or extracted
@@ -254,10 +376,11 @@ pub const EntryChecker = struct {
         check_collisions: bool,
     ) !EntryChecker
     {
-        const iter = zip.Iterator.init(file_reader) catch |err| {
+        const file_size = file_reader.getSize() catch |err| {
             return archive_error(file_reader, err);
         };
-        const file_size = file_reader.getSize() catch |err| {
+        try check_zip64_locator(file_reader, file_size);
+        const iter = zip.Iterator.init(file_reader) catch |err| {
             return archive_error(file_reader, err);
         };
         const end_record = zip.EndRecord.findFile(file_reader) catch |err| {
@@ -315,6 +438,11 @@ pub const EntryChecker = struct {
                 self.last_error_name = "central directory offset overflows";
                 return TlzError.InvalidTlzArchive;
             };
+            if (offset > self.file_size)
+            {
+                self.last_error_name = "central directory entry past the end";
+                return TlzError.InvalidTlzArchive;
+            }
             self.file_reader.seekTo(offset) catch |err| {
                 self.last_error_name = @errorName(err);
                 return archive_error(self.file_reader, err);
@@ -344,15 +472,17 @@ pub const EntryChecker = struct {
         };
     }
 
-    /// Check an entry and its name (from `getFilename`, which has already
-    /// rejected absolute names, `..` components and backslashes).
+    /// Check an entry and its name (see `name_problem`).
     fn check(
         self: *EntryChecker,
         entry: zip.Iterator.Entry,
         name: []const u8,
     ) !void
     {
-        if (!sizes_possible(entry, self.file_size))
+        if (
+            !offsets_in_bounds(entry, self.file_size)
+            or !sizes_possible(entry, self.file_size)
+        )
         {
             return TlzError.InvalidTlzArchive;
         }
@@ -366,29 +496,13 @@ pub const EntryChecker = struct {
             return TlzError.InvalidTlzArchive;
         }
 
-        // names the file system would refuse
-        if (
-            name.len >= std.fs.max_path_bytes
-            or std.mem.findScalar(u8, name, 0) != null
-        )
+        // names the file system would refuse, or that escape
+        if (name_problem(name) != null)
         {
             return TlzError.InvalidTlzArchive;
         }
         const is_directory = name[name.len - 1] == '/';
         const path = if (is_directory) name[0 .. name.len - 1] else name;
-        var components = std.mem.splitScalar(u8, path, '/');
-        while (components.next())
-            |component|
-        {
-            if (
-                component.len == 0
-                or component.len > std.fs.max_name_bytes
-                or std.mem.eql(u8, component, ".")
-            )
-            {
-                return TlzError.InvalidTlzArchive;
-            }
-        }
 
         const names = if (self.maybe_names)
             |*names|

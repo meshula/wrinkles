@@ -35,6 +35,7 @@ const USAGE =
     \\                    file) instead of text
     \\  -q, --quiet       Print nothing; the exit code is the result
     \\  --list-codes      Print every code with its description and exit
+    \\  --               The rest are file names (even if they start with -)
     \\
     \\Exit code: 0 if every file conforms, 1 if one does not, 2 for a usage
     \\error or a file that cannot be read.
@@ -64,11 +65,20 @@ fn parse_args(
     var files: std.ArrayList([]const u8) = .empty;
     errdefer files.deinit(allocator);
     var parsed: ParsedArgs = .{ .files = &.{} };
+    var only_files = false;
 
     while (arg_iter.next())
         |arg|
     {
-        if (std.mem.eql(u8, arg, "-h") or std.mem.eql(u8, arg, "--help"))
+        if (only_files)
+        {
+            try files.append(allocator, arg);
+        }
+        else if (std.mem.eql(u8, arg, "--"))
+        {
+            only_files = true;
+        }
+        else if (std.mem.eql(u8, arg, "-h") or std.mem.eql(u8, arg, "--help"))
         {
             usage("", 0);
         }
@@ -97,18 +107,69 @@ fn parse_args(
     return parsed;
 }
 
-/// The result for one file, as JSON.
+/// A problem, as JSON (the strings are valid UTF-8; see `printable`).
+const JsonProblem = struct {
+    code: []const u8,
+    entry: []const u8,
+    detail: []const u8,
+};
+
+/// The library reader's verdict, as JSON.
+const JsonReader = struct {
+    accepts: bool,
+    @"error": ?[]const u8,
+    line: usize,
+    column: usize,
+};
+
+/// The result for one file, as JSON.  A file that could not be read has
+/// `read_error`, no problems and no reader verdict.
 const JsonFile = struct {
     file: []const u8,
     conforming: bool,
-    problems: []const bundle_lint.Problem,
-    reader: struct {
-        accepts: bool,
-        @"error": ?[]const u8,
-        line: usize,
-        column: usize,
-    },
+    read_error: ?[]const u8 = null,
+    problems: []const JsonProblem = &.{},
+    reader: ?JsonReader = null,
 };
+
+/// `bytes` with what could confuse a terminal or a consumer made visible:
+/// control characters and bytes that are not valid UTF-8 are written as
+/// `\xNN`.  (Entry names come from the file and can hold anything.)
+fn printable(
+    allocator: std.mem.Allocator,
+    bytes: []const u8,
+) ![]u8
+{
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    errdefer out.deinit();
+    var index: usize = 0;
+    while (index < bytes.len)
+    {
+        const byte = bytes[index];
+        const sequence_len = (
+            if (byte < 0x80) 1
+            else std.unicode.utf8ByteSequenceLength(byte) catch 0
+        );
+        const valid = (
+            sequence_len > 0
+            and index + sequence_len <= bytes.len
+            and std.unicode.utf8ValidateSlice(
+                bytes[index..][0..sequence_len],
+            )
+        );
+        if (!valid or byte < 0x20 or byte == 0x7f)
+        {
+            try out.writer.print("\\x{x:0>2}", .{byte});
+            index += 1;
+        }
+        else
+        {
+            try out.writer.writeAll(bytes[index..][0..sequence_len]);
+            index += sequence_len;
+        }
+    }
+    return try out.toOwnedSlice();
+}
 
 /// The bundle format of `filepath`, from its extension, or null if it is
 /// not a bundle.
@@ -128,20 +189,60 @@ fn bundle_format_of(
 /// What happened for one file, for the exit code.
 const Outcome = enum { conforming, not_conforming, unreadable };
 
+/// The JSON for `report`: everything is copied into `scratch`, so the
+/// result outlives the report.
+fn json_file(
+    scratch: std.mem.Allocator,
+    shown_path: []const u8,
+    report: bundle_lint.Report,
+) !JsonFile
+{
+    const problems = try scratch.alloc(JsonProblem, report.problems.len);
+    for (report.problems, problems)
+        |problem, *json_problem|
+    {
+        json_problem.* = .{
+            .code = @tagName(problem.code),
+            .entry = try printable(scratch, problem.entry),
+            .detail = try printable(scratch, problem.detail),
+        };
+    }
+    return .{
+        .file = shown_path,
+        .conforming = report.is_conforming(),
+        .problems = problems,
+        .reader = .{
+            .accepts = report.reader.maybe_error_name == null,
+            .@"error" = if (report.reader.maybe_error_name)
+                |name|
+                try scratch.dupe(u8, name)
+            else
+                null,
+            .line = report.reader.line,
+            .column = report.reader.column,
+        },
+    };
+}
+
 fn write_text(
+    allocator: std.mem.Allocator,
     out: *std.Io.Writer,
     filepath: []const u8,
     report: bundle_lint.Report,
 ) !void
 {
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const scratch = arena.allocator();
+    const shown_path = try printable(scratch, filepath);
     if (report.is_conforming())
     {
-        try out.print("{s}: conforming\n", .{filepath});
+        try out.print("{s}: conforming\n", .{shown_path});
         return;
     }
     try out.print(
         "{s}: not conforming ({d} problem(s)",
-        .{ filepath, report.problems.len },
+        .{ shown_path, report.problems.len },
     );
     try out.writeAll(
         if (report.reader.maybe_error_name != null) ", reader rejects it)\n"
@@ -153,11 +254,14 @@ fn write_text(
         try out.print("  {t}", .{problem.code});
         if (problem.entry.len > 0)
         {
-            try out.print("  {s}", .{problem.entry});
+            try out.print("  {s}", .{try printable(scratch, problem.entry)});
         }
         if (problem.detail.len > 0)
         {
-            try out.print("  ({s})", .{problem.detail});
+            try out.print(
+                "  ({s})",
+                .{try printable(scratch, problem.detail)},
+            );
         }
         try out.print("\n      {s}\n", .{problem.code.description()});
     }
@@ -208,28 +312,31 @@ pub fn main(
         usage("Error: no input files.", 2);
     }
 
+    // the JSON results and the escaped strings in them
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const scratch = arena.allocator();
     var results: std.ArrayList(JsonFile) = .empty;
-    defer results.deinit(allocator);
-    var reports: std.ArrayList(bundle_lint.Report) = .empty;
-    defer {
-        for (reports.items)
-            |*report|
-        {
-            report.deinit();
-        }
-        reports.deinit(allocator);
-    }
 
     var worst: u8 = 0;
     for (args.files)
         |filepath|
     {
+        const shown_path = try printable(scratch, filepath);
         const bundle_format = bundle_format_of(filepath) orelse {
             std.log.err(
                 "{s}: not a bundle (expected a .tlz or .tlcz file)",
-                .{filepath},
+                .{shown_path},
             );
             worst = 2;
+            try results.append(
+                scratch,
+                .{
+                    .file = shown_path,
+                    .conforming = false,
+                    .read_error = "not a bundle (expected .tlz or .tlcz)",
+                },
+            );
             continue;
         };
         var report = bundle_lint.lint_file(
@@ -239,40 +346,38 @@ pub fn main(
             bundle_format,
         )
         catch |err| {
-            std.log.err("{s}: cannot read: {t}", .{ filepath, err });
+            std.log.err("{s}: cannot read: {t}", .{ shown_path, err });
             worst = 2;
+            try results.append(
+                scratch,
+                .{
+                    .file = shown_path,
+                    .conforming = false,
+                    .read_error = @errorName(err),
+                },
+            );
             continue;
         };
+        defer report.deinit();
         if (!report.is_conforming() and worst < 1)
         {
             worst = 1;
         }
 
+        if (args.quiet)
+        {
+            continue;
+        }
         if (args.json)
         {
-            try reports.append(allocator, report);
             try results.append(
-                allocator,
-                .{
-                    .file = filepath,
-                    .conforming = report.is_conforming(),
-                    .problems = report.problems,
-                    .reader = .{
-                        .accepts = report.reader.maybe_error_name == null,
-                        .@"error" = report.reader.maybe_error_name,
-                        .line = report.reader.line,
-                        .column = report.reader.column,
-                    },
-                },
+                scratch,
+                try json_file(scratch, shown_path, report),
             );
         }
         else
         {
-            defer report.deinit();
-            if (!args.quiet)
-            {
-                try write_text(out, filepath, report);
-            }
+            try write_text(allocator, out, filepath, report);
         }
     }
 
@@ -305,4 +410,76 @@ test "otio_lint_tlz: only .tlz and .tlcz are bundles"
     try std.testing.expectEqual(null, bundle_format_of("b.tla"));
     try std.testing.expectEqual(null, bundle_format_of("b"));
     try std.testing.expectEqual(null, bundle_format_of("b.otio"));
+}
+
+test "otio_lint_tlz: printable escapes what could confuse a reader"
+{
+    const allocator = std.testing.allocator;
+
+    const Case = struct { []const u8, []const u8 };
+    for (
+        [_]Case{
+            .{ "plain/text.png", "plain/text.png" },
+            .{ "caf\xc3\xa9 \xf0\x9f\x98\x80", "caf\xc3\xa9 \xf0\x9f\x98\x80" },
+            .{ "a\nb", "a\\x0ab" },
+            .{ "x: conforming\n", "x: conforming\\x0a" },
+            .{ "\x1b[31mred", "\\x1b[31mred" },
+            .{ "del\x7f", "del\\x7f" },
+            .{ "bad \xff\xfe", "bad \\xff\\xfe" },
+            .{ "cut \xe2\x80", "cut \\xe2\\x80" },
+            .{ "", "" },
+        }
+    )
+        |case|
+    {
+        const shown = try printable(allocator, case[0]);
+        defer allocator.free(shown);
+        try std.testing.expectEqualStrings(case[1], shown);
+        // always valid UTF-8 (so valid in JSON)
+        try std.testing.expect(std.unicode.utf8ValidateSlice(shown));
+    }
+}
+
+test "otio_lint_tlz: the JSON does not point into the report"
+{
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+
+    const json = blk: {
+        var report = try bundle_lint.lint_file(
+            allocator,
+            io,
+            "test_files/tlz_conformance/reader_rejects_other_major_version.tlz",
+            .tlz,
+        );
+        // freed before the JSON is used, as in `main`
+        defer report.deinit();
+        break :blk try json_file(arena.allocator(), "x.tlz", report);
+    };
+    try std.testing.expect(!json.conforming);
+    try std.testing.expectEqualStrings(
+        "UnsupportedVersion",
+        json.reader.?.@"error".?,
+    );
+
+    var report = try bundle_lint.lint_file(
+        allocator,
+        io,
+        "test_files/tlz_conformance/crc_mismatch.tlz",
+        .tlz,
+    );
+    const crc_json = try json_file(arena.allocator(), "x.tlz", report);
+    report.deinit();
+    try std.testing.expectEqual(1, crc_json.problems.len);
+    try std.testing.expectEqualStrings(
+        "crc_mismatch",
+        crc_json.problems[0].code,
+    );
+    try std.testing.expectEqualStrings(
+        "media/a.png",
+        crc_json.problems[0].entry,
+    );
 }

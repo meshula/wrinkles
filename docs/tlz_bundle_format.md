@@ -27,14 +27,24 @@ produces:
    directory entries.
 5. Every entry is **stored** (compression method 0, not compressed), is not
    encrypted, has equal compressed and uncompressed sizes, and has a correct
-   CRC32.
-6. There are no extra fields, no entry comments and no archive comment.
-7. The archive is a plain single-disk ZIP (no ZIP64).
-8. Entry names are safe: not absolute, no `..` component, no backslash, no
-   NUL byte, shorter than the file system's path limit.
+   CRC32 in its headers.
+6. The data of different entries is different data: the entries' sizes add
+   up to at most the size of the file (a crafted archive can make several
+   central directory entries point at the same bytes).
+7. There are no extra fields, no entry comments and no archive comment.
+8. The archive is a plain single-disk ZIP (no ZIP64), and its local file
+   headers agree with the central directory (a local header is where the
+   central directory says it is and repeats the same version, flags,
+   modification time and date, CRC, sizes and name length).
+9. Entry names are safe and usable: at most 1023 bytes, made of components
+   of at most 255 bytes separated by `/`; not absolute; no empty, `.` or
+   `..` component; no backslash and no NUL byte.
 
-Not constrained, because writers and readers ignore them: timestamps,
-file attributes, the "version made by" fields.
+Not constrained, because writers and readers ignore them: the timestamps'
+values (only that the headers agree), file attributes, the "version made
+by" fields, the data descriptor and UTF-8 flags (the writer sets no flags;
+an entry that uses a data descriptor must still carry its CRC and sizes in
+its headers).
 
 Media URIs in the content that point into the bundle are written as
 `media/<name>`; readers return URIs exactly as stored.
@@ -61,7 +71,7 @@ code.  Codes are never reused; new rules get new codes.  `otio-lint-tlz
 | `archive_unreadable` | the file has no readable ZIP structure |
 | `zip64` | ZIP64 structures are used |
 | `archive_comment` | the archive has a comment |
-| `bad_entry_name` | an entry name is unsafe or unusable (absolute, '..', backslash, too long) |
+| `bad_entry_name` | an entry name is unsafe or unusable (absolute, backslash, NUL byte, an empty, '.' or '..' component, too long) |
 | `directory_entry` | an entry is a directory |
 | `unexpected_entry` | an entry is neither version.txt, the content entry nor under media/ |
 | `media_subdirectory` | a media entry is in a subdirectory of media/ |
@@ -76,7 +86,8 @@ code.  Codes are never reused; new rules get new codes.  `otio-lint-tlz
 | `encrypted_entry` | an entry is encrypted |
 | `size_mismatch` | an entry's compressed and uncompressed sizes differ |
 | `crc_mismatch` | an entry's data does not match its CRC32 |
-| `entry_data_unreadable` | an entry's data cannot be read (truncated or inconsistent headers) |
+| `entry_data_unreadable` | an entry's data cannot be read (truncated, or its local header is outside the file or disagrees with the central directory) |
+| `overlapping_entries` | entries share data (their declared sizes add up to more than the file holds) |
 | `extra_field` | an entry has an extra field |
 | `entry_comment` | an entry has a comment |
 
@@ -94,10 +105,15 @@ above, it:
   CRCs (CRCs are not verified), duplicate or case-colliding media names and
   media in subdirectories (but see below for extraction);
 - rejects, as `InvalidTlzArchive`: a compressed or encrypted entry, an
-  unsafe or unusable entry name, a declared size that its data cannot hold
-  (and entries whose declared sizes together exceed the file's size), a
-  central directory that overlaps the end record, and a truncated or
-  malformed archive;
+  unsafe or unusable entry name (the same rule as above), a declared size
+  that its data cannot hold (and entries whose declared sizes together
+  exceed the file's size), a central directory that overlaps the end
+  record, a ZIP64 locator or an entry header outside the file, and a
+  truncated or malformed archive;
+- checks local headers only for the entries it reads (`version.txt` and the
+  content, and every entry when extracting), so a media entry whose local
+  header disagrees with the central directory goes unnoticed unless the
+  bundle is extracted;
 - rejects a missing `version.txt` (`InvalidVersion`) and a missing content
   entry of the right kind (`NoContentFile`);
 - when extracting (`extract_to_directory`), also rejects duplicate names,

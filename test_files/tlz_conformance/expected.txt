@@ -29,10 +29,17 @@ media_subdirectory.tlz  no  media_subdirectory  accepts
 duplicate_media_name.tlz  no  duplicate_media_name  accepts
 bad_entry_name_parent.tlz  no  bad_entry_name  rejects:InvalidTlzArchive
 bad_entry_name_absolute.tlz  no  bad_entry_name  rejects:InvalidTlzArchive
+bad_entry_name_nul.tlz  no  bad_entry_name  rejects:InvalidTlzArchive
+bad_entry_name_backslash.tlz  no  bad_entry_name  rejects:InvalidTlzArchive
+bad_entry_name_dot_component.tlz  no  bad_entry_name  rejects:InvalidTlzArchive
+bad_entry_name_empty_component.tlz  no  bad_entry_name  rejects:InvalidTlzArchive
+bad_entry_name_long_component.tlz  no  bad_entry_name  rejects:InvalidTlzArchive
 entry_order_content_first.tlz  no  entry_order  accepts
 entry_order_media_first.tlz  no  entry_order  accepts
 compressed_entry.tlz  no  compressed_entry  rejects:InvalidTlzArchive
 encrypted_entry.tlz  no  encrypted_entry  rejects:InvalidTlzArchive
+unknown_compression_method.tlz  no  compressed_entry  rejects:InvalidTlzArchive
+local_header_mismatch.tlz  no  entry_data_unreadable  accepts
 size_mismatch.tlz  no  size_mismatch  rejects:InvalidTlzArchive
 crc_mismatch.tlz  no  crc_mismatch  accepts
 extra_field.tlz  no  extra_field  accepts
@@ -41,3 +48,6 @@ archive_comment.tlz  no  archive_comment  accepts
 truncated.tlz  no  archive_unreadable  rejects:InvalidTlzArchive
 bad_local_header.tlz  no  entry_data_unreadable  rejects:InvalidTlzArchive
 zip64.tlz  no  zip64  accepts
+zip64_locator_outside_file.tlz  no  archive_unreadable  rejects:InvalidTlzArchive
+zip64_local_offset_outside_file.tlz  no  entry_data_unreadable  rejects:InvalidTlzArchive
+overlapping_entries.tlz  no  overlapping_entries  rejects:InvalidTlzArchive

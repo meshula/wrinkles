@@ -48,7 +48,12 @@ const Source = enum {
     empty,
     /// Some media bytes.
     media,
+    /// 4096 bytes, more than the rest of a small bundle.
+    large_media,
 };
+
+const LARGE_MEDIA: [4096]u8 = @splat('m');
+const LONG_COMPONENT: [256]u8 = @splat('a');
 
 /// An entry: where its data comes from, and the entry as it is written
 /// (its `data` is replaced).
@@ -68,8 +73,12 @@ const Shape = union(enum) {
     truncated,
     /// The conforming bundle with a local file header that is not one.
     bad_local_header,
-    /// The conforming bundle's entries behind ZIP64 end records.
-    zip64,
+    /// The conforming bundle's entries behind ZIP64 end records, with
+    /// this ZIP64 end record offset in the locator (the real one if null).
+    zip64: struct { maybe_locator_offset: ?u64 = null },
+    /// A conforming bundle with a large media file and a second central
+    /// directory entry for the same data.
+    overlapping,
 };
 
 /// A corpus file and what must be said about it.
@@ -329,6 +338,76 @@ pub const CASES = [_]Case{
             },
         },
     },
+    .{
+        .file = "bad_entry_name_nul.tlz",
+        .format = .tlz,
+        .codes = &.{.bad_entry_name},
+        .shape = .{
+            .entries = .{
+                .entries = &.{
+                    VERSION,
+                    TLA,
+                    media(.{ .name = "media/a\x00.png" }),
+                },
+            },
+        },
+    },
+    .{
+        .file = "bad_entry_name_backslash.tlz",
+        .format = .tlz,
+        .codes = &.{.bad_entry_name},
+        .shape = .{
+            .entries = .{
+                .entries = &.{
+                    VERSION,
+                    TLA,
+                    media(.{ .name = "media\\a.png" }),
+                },
+            },
+        },
+    },
+    .{
+        .file = "bad_entry_name_dot_component.tlz",
+        .format = .tlz,
+        .codes = &.{.bad_entry_name},
+        .shape = .{
+            .entries = .{
+                .entries = &.{
+                    VERSION,
+                    TLA,
+                    media(.{ .name = "media/./a.png" }),
+                },
+            },
+        },
+    },
+    .{
+        .file = "bad_entry_name_empty_component.tlz",
+        .format = .tlz,
+        .codes = &.{.bad_entry_name},
+        .shape = .{
+            .entries = .{
+                .entries = &.{
+                    VERSION,
+                    TLA,
+                    media(.{ .name = "media//a.png" }),
+                },
+            },
+        },
+    },
+    .{
+        .file = "bad_entry_name_long_component.tlz",
+        .format = .tlz,
+        .codes = &.{.bad_entry_name},
+        .shape = .{
+            .entries = .{
+                .entries = &.{
+                    VERSION,
+                    TLA,
+                    media(.{ .name = "media/" ++ LONG_COMPONENT }),
+                },
+            },
+        },
+    },
     // order
     .{
         .file = "entry_order_content_first.tlz",
@@ -367,6 +446,44 @@ pub const CASES = [_]Case{
                     VERSION,
                     TLA,
                     media(.{ .name = "media/a.png", .encrypted = true }),
+                },
+            },
+        },
+    },
+    .{
+        .file = "unknown_compression_method.tlz",
+        .format = .tlz,
+        .codes = &.{.compressed_entry},
+        .shape = .{
+            .entries = .{
+                .entries = &.{
+                    .{
+                        .source = .version,
+                        .entry = .{
+                            .name = bundle_utils.BUNDLE_VERSION_FILE,
+                            .method = @enumFromInt(12),
+                        },
+                    },
+                    TLA,
+                },
+            },
+        },
+    },
+    .{
+        .file = "local_header_mismatch.tlz",
+        .format = .tlz,
+        .codes = &.{.entry_data_unreadable},
+        .shape = .{
+            .entries = .{
+                .entries = &.{
+                    VERSION,
+                    TLA,
+                    media(
+                        .{
+                            .name = "media/a.png",
+                            .maybe_local_mod_time = 5,
+                        },
+                    ),
                 },
             },
         },
@@ -462,7 +579,40 @@ pub const CASES = [_]Case{
         .file = "zip64.tlz",
         .format = .tlz,
         .codes = &.{.zip64},
-        .shape = .zip64,
+        .shape = .{ .zip64 = .{} },
+    },
+    .{
+        .file = "zip64_locator_outside_file.tlz",
+        .format = .tlz,
+        .codes = &.{.archive_unreadable},
+        .shape = .{
+            .zip64 = .{ .maybe_locator_offset = 0x8000_0000_0000_0000 },
+        },
+    },
+    .{
+        .file = "zip64_local_offset_outside_file.tlz",
+        .format = .tlz,
+        .codes = &.{.entry_data_unreadable},
+        .shape = .{
+            .entries = .{
+                .entries = &.{
+                    VERSION,
+                    TLA,
+                    media(
+                        .{
+                            .name = "media/a.png",
+                            .maybe_zip64_local_offset = 0xFFFF_FFFF_FFFF_FFF0,
+                        },
+                    ),
+                },
+            },
+        },
+    },
+    .{
+        .file = "overlapping_entries.tlz",
+        .format = .tlz,
+        .codes = &.{.overlapping_entries},
+        .shape = .overlapping,
     },
 };
 
@@ -550,6 +700,7 @@ const Documents = struct {
             .broken_document => ".{ .name = @@@ }",
             .empty => "",
             .media => "media bytes",
+            .large_media => &LARGE_MEDIA,
         };
     }
 };
@@ -601,7 +752,34 @@ fn build_with(
             bytes[second] = 'X';
             return bytes;
         },
-        .zip64 => {
+        .overlapping => {
+            var builder: ZipBuilder = .init(allocator);
+            defer builder.deinit();
+            _ = try builder.add(
+                .{
+                    .name = bundle_utils.BUNDLE_VERSION_FILE,
+                    .data = bundle_utils.BUNDLE_VERSION,
+                },
+            );
+            _ = try builder.add(
+                .{
+                    .name = bundle_utils.BUNDLE_CONTENT_TLA,
+                    .data = documents.timeline_tla,
+                },
+            );
+            const shared = try builder.add(
+                .{ .name = "media/a.png", .data = &LARGE_MEDIA },
+            );
+            _ = try builder.add(
+                .{
+                    .name = "media/b.png",
+                    .data = &LARGE_MEDIA,
+                    .maybe_shared_offset = shared,
+                },
+            );
+            return try builder.finish(allocator);
+        },
+        .zip64 => |zip64| {
             var builder: ZipBuilder = .init(allocator);
             defer builder.deinit();
             _ = try builder.add(
@@ -640,7 +818,9 @@ fn build_with(
                 zip.EndLocator64{
                     .signature = zip.end_locator64_sig,
                     .zip64_disk_count = 0,
-                    .record_file_offset = record64_offset,
+                    .record_file_offset = (
+                        zip64.maybe_locator_offset orelse record64_offset
+                    ),
                     .total_disk_count = 1,
                 },
                 .little,
