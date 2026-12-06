@@ -27,8 +27,6 @@ const string = @import("string_stuff");
 const otio = @import("opentimelineio");
 const serialization = otio.serialization;
 
-const builtin = @import("builtin");
-
 /// Use the new unified WriteOptions.MetadataMode
 const MetadataMode = serialization.WriteOptions.MetadataMode;
 
@@ -337,14 +335,9 @@ pub fn main(
 {
     const io = init.io;
 
-    // Use the debug allocator in debug builds, otherwise use smp
-    const parent_allocator = if (builtin.mode == .debug) alloc: {
-        var da = std.heap.DebugAllocator(.{}){};
-        break :alloc da.allocator();
-    }
-    else std.heap.smp_allocator;
-
-    var arena = std.heap.ArenaAllocator.init(parent_allocator);
+    // The process's general purpose allocator: a checking one (which
+    // reports leaks) in debug and safe builds, a fast one otherwise.
+    var arena = std.heap.ArenaAllocator.init(init.gpa);
     const allocator = arena.allocator();
     defer arena.deinit();
 
@@ -485,7 +478,7 @@ pub fn main(
 
     // Every input format reads to the same schema representation.
     var diagnostics: serialization.ParseDiagnostics = .{};
-    var root = serialization.read_from_file(
+    const root = serialization.read_from_file(
         allocator,
         io,
         state.input_path,
@@ -513,7 +506,6 @@ pub fn main(
         }
         return err;
     };
-    defer root.deinit(allocator);
 
     read_prog.end();
 
