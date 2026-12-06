@@ -478,8 +478,9 @@ fn write_json(
         .bool => |b| try writer.print("{}", .{ b }),
         .integer => |i| try writer.print("{}", .{ i }),
         .float => |f| {
-            // keep a float a float when read back
-            var buf: [64]u8 = undefined;
+            // keep a float a float when read back (the buffer holds the
+            // longest decimal expansion of any f64: 1e308 has 309 digits)
+            var buf: [std.fmt.float.bufferSize(.decimal, f64)]u8 = undefined;
             const text = std.fmt.bufPrint(&buf, "{}", .{ f }) catch unreachable;
             try writer.writeAll(text);
             if (std.mem.indexOfAny(u8, text, ".eEn") == null)
@@ -1469,6 +1470,43 @@ test "tla_text: round trip of every construct"
         "two",
         meta.get("list").?.array.items[1].string,
     );
+}
+
+test "tla_text: metadata floats of every magnitude round trip"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    // 2^255 and the extremes of f64: their decimal text is far longer than
+    // a small buffer (this once truncated, or crashed in a debug build)
+    for (
+        [_]f64{
+            5.789604461865809771178216e76,
+            1.7976931348623157e308,
+            -1.7976931348623157e308,
+            5e-324,
+            2.2250738585072014e-308,
+            1e22,
+            123456789012345680.0,
+            -0.5,
+        }
+    )
+        |value|
+    {
+        var out: std.Io.Writer.Allocating = .init(allocator);
+        try write_json(&out.writer, .{ .float = value }, 0);
+        const source = try allocator.dupeSentinel(u8, out.written(), 0);
+        const parsed = try parse_span(
+            std.json.Value,
+            allocator,
+            source,
+            source,
+            null,
+            null,
+        );
+        try std.testing.expectEqual(value, parsed.float);
+    }
 }
 
 test "tla_text: braced root and multiline strings"
