@@ -264,8 +264,7 @@ Todo list is available here: [TODO.md](TODO.md)
 
 ## ZIG REFERENCES
 
-* [zig-fmt-wrinkles](https://codeberg.org/stephan_gfx/zig-fmt-wrinkles): The
-  formatter we use for our style of zig.
+* [zig-fmt-wrinkles](https://codeberg.org/stephan_gfx/zig-fmt-wrinkles): The formatter we use for our style of zig.
 * [Zig Lang](https://github.com/ziglang/zig): The language homepage
 * [Zig Learn](https://ziglearn.org/chapter-0/): Good starting place for a language overview
 * [Language Reference](https://ziglang.org/documentation/master/): Full Language Reference
