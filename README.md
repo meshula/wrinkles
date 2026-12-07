@@ -1,4 +1,43 @@
-# Wrinkles app - Robust Temporal Math V3 Prototype Project
+# Wrinkles - Robust Temporal Math V3 / OTIO V2 Prototype Project
+
+## Overview
+
+The wrinkles project is a groud-up rewrite of OpenTimelineIO
+([https://opentimeline.io](https://opentimeline.io) based around rigorous
+temporal math.
+
+## Why Is Time For Editorial So Complicated
+
+* Editorial Time is Complicated
+    * Sometimes Continuous, sometimes discrete
+    * Even when its discrete its Complicated
+        * different rates/metrics (at the very least, audio vs video)
+        * audio rates can be huge, meaning even with not that much wall clock
+          time numbers get enormous (ie 192khz - 1 minute of audio is already
+          at index 11,520,000, 3.1 hours = max in32)
+        * NTSC rates (with a 1001 denominator) mean that mixing rates can be
+          difficult to represent with integer rationals
+    * Even when its continuous its Complicated
+        * Because typically pictures are not resampled, precision is important
+        * Audio rates mean that increments can be tiny but still go for large
+          ranges
+        * when dealing with the media a frame index integer is generally what
+          is desired
+    * A single number type to cover both cases isn't feasible [^1]
+    * Deformations can be non-linear
+        * Bezier curve-based transformations for speed ramps
+        * F,M,L type presentations in dailies
+        * pulldowns/pullups for going between NTSC and non-NTSC rates
+    * Animated parameters are often driven off of time, meaning that time warps
+      need to also warp 
+* What does OTIO do
+    * Uses "RationalTime" - a double value over a double rate.
+        * some smarts but used in a handwavvy "both continuous and discrete"
+          sort of way
+    * Doesn't deal with non-linear transformations
+    * Cannot project ranges or points under warp
+* What do we propose
+    * Join discrete and continuous math via sampling theory
 
 ## Contents
 
@@ -122,108 +161,11 @@ didn't impact the deisgn or problems we were specifically solving.
 * Multiple media references (left eye/right eye)
 * Spatial Coordinate Systems
 
-### Omitted from OTIO
+### OTIO v1 Features Omitted
 
 * User-defined runtime schemas
 * Metadata with arbitrary user defined schemas
 * Algorithms for filtering or iterating over all the children of a timeline.
-
-## Ideal Demonstrator Gui App 8/23
-
-* timeline view
-* topological graph node view
-* curve projection demonstration app
-  * pick curves to project from presets
-  * edit / drag points
-  * see derivatives
-  * see projection result
-
-* app that can open an existing .otio file
-* visualize the presentation time-space of the top level track
-* tlrender++ scrub around the track and see a render of what the composition
-  looks like at that frame decorated with coordinates in the media timespaces
-  and media sources for each section/clip
-* raven/raven++
-* topological view -- for a selection of the document, show the topological
-  graph of the temporal structural, decorated with the Transformation curves
-  * select two nodes to see the projection operator from one to the other
-
-## Serializer
-
-### OTIO v1 
-
-* .otio - json
-*   `- can have any kind of object as its top object
-* ^
-* .otioz 
-* .otiod 
-
-### Wrinkles Serializer
-
-* Can read but not write OTIO (v1) json
-* root nodes: .tl (timeline root) .tlc (collection root)
-* formats:
-    * .tla (ascii)
-        * bespoke format, bespoke serializer
-    * .tlb (binary)
-        * currently flatbuffers, will be bespoke
-    * .tlz (zip bundle / analogous to otioz)
-        * uses zig std.zip to interface with zip
-
-## ZIG REFERENCES
-
-* [Zig Lang](https://github.com/ziglang/zig): The language homepage
-* [Zig Learn](https://ziglearn.org/chapter-0/): Good starting place for a language overview
-* [Language Reference](https://ziglang.org/documentation/master/): Full Language Reference
-* [Stdlib Reference](https://ziglang.org/documentation/master/std/#A;std)
-* [Stdlib Source](https://github.com/ziglang/zig/tree/master/lib/std): Zig stdlib is surprisingly readable and informative
-
-## Places for demoing animated parameters on warped scopes
-
-* properties: one time configuration of information (IE, name, temporal bounds,
-  media_reference, discrete_info)
-* parameters: varying data over some domain (a mapping and an embedding domain)
-
-* lens parameters on a clip (ie an animated rack focus or aperture or something)
-  * animated focus distance or aperture
-* parameter that drives a wipe in a transition
-* animating a 2d image space transform 
-* a color correct parameter
-* state of a gyroscope during capture
-* mocap data
-    * floats over time
-
-## Why Is This So Complicated
-
-* Editorial Time is Complicated
-    * Sometimes Continuous, sometimes discrete
-    * Even when its discrete its Complicated
-        * different rates/metrics (at the very least, audio vs video)
-        * audio rates can be huge, meaning even with not that much wall clock
-          time numbers get enormous (ie 192khz - 1 minute of audio is already
-          at index 11,520,000, 3.1 hours = max in32)
-        * NTSC rates (with a 1001 denominator) mean that mixing rates can be
-          difficult to represent with integer rationals
-    * Even when its continuous its Complicated
-        * Because typically pictures are not resampled, precision is important
-        * Audio rates mean that increments can be tiny but still go for large
-          ranges
-        * when dealing with the media a frame index integer is generally what
-          is desired
-    * Deformations can be non-linear
-        * Bezier curve-based transformations for speed ramps
-        * F,M,L type presentations in dailies
-        * pulldowns/pullups for going between NTSC and non-NTSC rates
-    * Animated parameters are often driven off of time, meaning that time warps
-      need to also warp 
-* What does OTIO do
-    * Uses "RationalTime" - a double value over a double rate.
-        * some smarts but used in a handwavvy "both continuous and discrete"
-          sort of way
-    * Doesn't deal with non-linear transformations
-    * Cannot project ranges or points under warp
-* What do we propose
-    * Join discrete and continuous math via sampling theory
 
 ## OTIO V2 Features Present
 
@@ -277,6 +219,41 @@ didn't impact the deisgn or problems we were specifically solving.
     * No plugins
     * Compiled language first (IE zig first, not python first)
 
+## Places for demoing animated parameters on warped scopes
+
+* properties: one time configuration of information (IE, name, temporal bounds,
+  media_reference, discrete_info)
+* parameters: varying data over some domain (a mapping and an embedding domain)
+
+* lens parameters on a clip (ie an animated rack focus or aperture or something)
+  * animated focus distance or aperture
+* parameter that drives a wipe in a transition
+* animating a 2d image space transform 
+* a color correct parameter
+* state of a gyroscope during capture
+* mocap data
+    * floats over time
+
+## Ideal Demonstrator Gui App 8/23
+
+* timeline view
+* topological graph node view
+* curve projection demonstration app
+  * pick curves to project from presets
+  * edit / drag points
+  * see derivatives
+  * see projection result
+
+* app that can open an existing .otio file
+* visualize the presentation time-space of the top level track
+* tlrender++ scrub around the track and see a render of what the composition
+  looks like at that frame decorated with coordinates in the media timespaces
+  and media sources for each section/clip
+* raven/raven++
+* topological view -- for a selection of the document, show the topological
+  graph of the temporal structural, decorated with the Transformation curves
+  * select two nodes to see the projection operator from one to the other
+
 ## TODO List
 
 Todo list is available here: [TODO.md](TODO.md)
@@ -284,3 +261,12 @@ Todo list is available here: [TODO.md](TODO.md)
 ## References
 
 [^1]: [Ordinate Precision Research](https://github.com/ssteinbach/ordinate_precision_research)
+
+## ZIG REFERENCES
+
+* [Zig Lang](https://github.com/ziglang/zig): The language homepage
+* [Zig Learn](https://ziglearn.org/chapter-0/): Good starting place for a language overview
+* [Language Reference](https://ziglang.org/documentation/master/): Full Language Reference
+* [Stdlib Reference](https://ziglang.org/documentation/master/std/#A;std)
+* [Stdlib Source](https://github.com/ziglang/zig/tree/master/lib/std): Zig stdlib is surprisingly readable and informative
+
