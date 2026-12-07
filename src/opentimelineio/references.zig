@@ -631,9 +631,8 @@ pub const CompositionItemHandle = union(enum) {
     ///
     /// EG: given in_space .presentation, builds the continuous-to-discrete
     /// topology for transforming from the continuous presentation space to
-    /// the
-    /// discrete presentation space.  This would, for example,give the sample
-    /// indices for ordinates and intervals in this space.
+    /// the discrete presentation space.  This would, for example,give the
+    /// sample indices for ordinates and intervals in this space.
     pub fn continuous_to_discrete_topology(
         self: @This(),
         allocator: std.mem.Allocator,
