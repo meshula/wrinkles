@@ -1,5 +1,9 @@
 //! Binary serialization for OTIO schema types using FlatBuffers format.
 //!
+//! The TLB tables (tlb_schema/tlb.fbs) mirror the schema types; metadata
+//! is stored once per content hash in the document's metadata map (see
+//! metadata_map.zig), in a separate segment for timelines.
+//!
 //! File format (version 1):
 //!   Bytes 0-3:   Magic number "OTFB" (0x4F544642)
 //!   Bytes 4-7:   Format version (u32 big-endian) - version 1
@@ -22,14 +26,26 @@ const flatbuffers = @import("flatbuffers");
 
 const tlb = @import("tlb_schema").tlb;
 
-// local
-const ascii = @import("ascii.zig");
-const serializable = @import("serializable.zig");
-const format_m = @import("format.zig");
+const opentime = @import("opentime");
+const sampling = @import("sampling");
+const curve = @import("curve");
+const topology_m = @import("topology");
 
-/// Metadata types from serialization module
-const MetadataValue = serializable.MetadataValue;
-const MetadataMap = serializable.MetadataMap;
+const schema = @import("../schema.zig");
+
+// local
+const versioning = @import("versioning.zig");
+const format_m = @import("format.zig");
+const bounds_m = @import("bounds.zig");
+const reflect = @import("reflect.zig");
+const doc_metadata = @import("metadata_map.zig");
+const json_metadata = @import("../json_metadata.zig");
+
+const Handle = schema.references.CompositionItemHandle;
+
+/// Metadata as stored: a map of keys to values.
+const MetadataValue = std.json.Value;
+const MetadataMap = std.json.ObjectMap;
 
 const Allocator = std.mem.Allocator;
 
@@ -64,6 +80,33 @@ fn lap(
 pub const TLB_MAGIC: [4]u8 = .{ 'O', 'T', 'F', 'B' };
 pub const TLB_FORMAT_VERSION: u32 = 1;
 pub const TLB_HEADER_SIZE: usize = 16;
+
+/// Oldest schema version a TLB/TLCB buffer can have and still be read by
+/// this (current) reader.
+///
+/// TLB relies on FlatBuffers schema evolution: a schema version change that
+/// only adds optional fields (or deprecates old ones) in `tlb.fbs` keeps
+/// older buffers readable, so this stays put.  A change that is not
+/// FlatBuffers-compatible must copy the old generated reader to
+/// `tlb_schema/tlb_vN.zig`, convert older buffers with it, and raise this.
+/// Older versions cannot be written as TLB.
+pub const OLDEST_READABLE_SCHEMA_VERSION: u32 = 2;
+
+/// Reject a document whose schema version this reader cannot read (see
+/// `OLDEST_READABLE_SCHEMA_VERSION`).
+fn check_readable_version(
+    version: u32,
+) !void
+{
+    if (version > versioning.CURRENT_SCHEMA_VERSION)
+    {
+        return error.SchemaVersionNewerThanSupported;
+    }
+    if (version < OLDEST_READABLE_SCHEMA_VERSION)
+    {
+        return error.UpgradeNotSupported;
+    }
+}
 
 // Magic(4) + Version(4) + MetadataOffset(8)
 // ----------------------------------------------------------------------------
@@ -160,7 +203,7 @@ fn metadata_kv_to_block(
     kv: MetadataMap,
 ) anyerror!tlb.MetadataBlock
 {
-    const count = kv.fields.count();
+    const count = kv.count();
     if (count == 0)
     {
         return try builder.writeTable(tlb.MetadataBlock, .{});
@@ -168,7 +211,7 @@ fn metadata_kv_to_block(
 
     // Pre-allocate all arrays
     const keys = try allocator.alloc([]const u8, count);
-    const types = try allocator.alloc(i8, count);
+    const types = try allocator.alloc(tlb.MetadataType, count);
     const scalars = try allocator.alloc(tlb.PackedScalar, count);
 
     // Track string, nested, and array values separately
@@ -180,14 +223,14 @@ fn metadata_kv_to_block(
     var array_indices_list: std.ArrayList(u32) = .empty;
 
     var i: usize = 0;
-    for (kv.fields.keys(), kv.fields.values())
+    for (kv.keys(), kv.values())
         |key, value|
     {
         keys[i] = key;
 
         switch (value) {
             .null => {
-                types[i] = @intFromEnum(tlb.MetadataType.Null);
+                types[i] = .Null;
                 scalars[i] = .{
                     .bool_val = false,
                     .int_val = 0,
@@ -195,7 +238,7 @@ fn metadata_kv_to_block(
                 };
             },
             .bool => |b| {
-                types[i] = @intFromEnum(tlb.MetadataType.Bool);
+                types[i] = .Bool;
                 scalars[i] = .{
                     .bool_val = b,
                     .int_val = 0,
@@ -203,7 +246,7 @@ fn metadata_kv_to_block(
                 };
             },
             .integer => |v| {
-                types[i] = @intFromEnum(tlb.MetadataType.Int);
+                types[i] = .Int;
                 scalars[i] = .{
                     .bool_val = false,
                     .int_val = v,
@@ -211,15 +254,15 @@ fn metadata_kv_to_block(
                 };
             },
             .float => |f| {
-                types[i] = @intFromEnum(tlb.MetadataType.Float);
+                types[i] = .Float;
                 scalars[i] = .{
                     .bool_val = false,
                     .int_val = 0,
                     .float_val = f,
                 };
             },
-            .bytes => |s| {
-                types[i] = @intFromEnum(tlb.MetadataType.String);
+            .string => |s| {
+                types[i] = .String;
                 scalars[i] = .{
                     .bool_val = false,
                     .int_val = 0,
@@ -228,28 +271,9 @@ fn metadata_kv_to_block(
                 try string_indices_list.append(allocator, @intCast(i));
                 try string_values_list.append(allocator, s);
             },
-            .@"enum" => |e| {
-                types[i] = @intFromEnum(tlb.MetadataType.String);
-                scalars[i] = .{
-                    .bool_val = false,
-                    .int_val = 0,
-                    .float_val = 0.0,
-                };
-                try string_indices_list.append(allocator, @intCast(i));
-                try string_values_list.append(allocator, e);
-            },
-            .@"union" => |u| {
-                types[i] = @intFromEnum(tlb.MetadataType.String);
-                scalars[i] = .{
-                    .bool_val = false,
-                    .int_val = 0,
-                    .float_val = 0.0,
-                };
-                try string_indices_list.append(allocator, @intCast(i));
-                try string_values_list.append(allocator, u.tag);
-            },
-            .kv => |nested_kv| {
-                types[i] = @intFromEnum(tlb.MetadataType.KV);
+            .number_string => return error.InvalidMetadataValue,
+            .object => |nested_kv| {
+                types[i] = .KV;
                 scalars[i] = .{
                     .bool_val = false,
                     .int_val = 0,
@@ -264,7 +288,7 @@ fn metadata_kv_to_block(
                 try nested_blocks_list.append(allocator, nested_block);
             },
             .array => |arr| {
-                types[i] = @intFromEnum(tlb.MetadataType.Array);
+                types[i] = .Array;
                 scalars[i] = .{
                     .bool_val = false,
                     .int_val = 0,
@@ -274,7 +298,7 @@ fn metadata_kv_to_block(
                 const array_block = try metadata_array_to_block(
                     builder,
                     allocator,
-                    arr,
+                    arr.items,
                 );
                 try array_blocks_list.append(allocator, array_block);
             },
@@ -332,7 +356,7 @@ fn metadata_array_to_block(
 
     // Pre-allocate all arrays
     const keys = try allocator.alloc([]const u8, count);
-    const types = try allocator.alloc(i8, count);
+    const types = try allocator.alloc(tlb.MetadataType, count);
     const scalars = try allocator.alloc(tlb.PackedScalar, count);
 
     // Track string, nested, and array values separately
@@ -349,7 +373,7 @@ fn metadata_array_to_block(
         keys[i] = ""; // Empty key for array elements
         switch (value) {
             .null => {
-                types[i] = @intFromEnum(tlb.MetadataType.Null);
+                types[i] = .Null;
                 scalars[i] = .{
                     .bool_val = false,
                     .int_val = 0,
@@ -357,7 +381,7 @@ fn metadata_array_to_block(
                 };
             },
             .bool => |b| {
-                types[i] = @intFromEnum(tlb.MetadataType.Bool);
+                types[i] = .Bool;
                 scalars[i] = .{
                     .bool_val = b,
                     .int_val = 0,
@@ -365,7 +389,7 @@ fn metadata_array_to_block(
                 };
             },
             .integer => |v| {
-                types[i] = @intFromEnum(tlb.MetadataType.Int);
+                types[i] = .Int;
                 scalars[i] = .{
                     .bool_val = false,
                     .int_val = v,
@@ -373,15 +397,15 @@ fn metadata_array_to_block(
                 };
             },
             .float => |f| {
-                types[i] = @intFromEnum(tlb.MetadataType.Float);
+                types[i] = .Float;
                 scalars[i] = .{
                     .bool_val = false,
                     .int_val = 0,
                     .float_val = f,
                 };
             },
-            .bytes => |s| {
-                types[i] = @intFromEnum(tlb.MetadataType.String);
+            .string => |s| {
+                types[i] = .String;
                 scalars[i] = .{
                     .bool_val = false,
                     .int_val = 0,
@@ -390,28 +414,9 @@ fn metadata_array_to_block(
                 try string_indices_list.append(allocator, @intCast(i));
                 try string_values_list.append(allocator, s);
             },
-            .@"enum" => |e| {
-                types[i] = @intFromEnum(tlb.MetadataType.String);
-                scalars[i] = .{
-                    .bool_val = false,
-                    .int_val = 0,
-                    .float_val = 0.0,
-                };
-                try string_indices_list.append(allocator, @intCast(i));
-                try string_values_list.append(allocator, e);
-            },
-            .@"union" => |u| {
-                types[i] = @intFromEnum(tlb.MetadataType.String);
-                scalars[i] = .{
-                    .bool_val = false,
-                    .int_val = 0,
-                    .float_val = 0.0,
-                };
-                try string_indices_list.append(allocator, @intCast(i));
-                try string_values_list.append(allocator, u.tag);
-            },
-            .kv => |nested_kv| {
-                types[i] = @intFromEnum(tlb.MetadataType.KV);
+            .number_string => return error.InvalidMetadataValue,
+            .object => |nested_kv| {
+                types[i] = .KV;
                 scalars[i] = .{
                     .bool_val = false,
                     .int_val = 0,
@@ -426,7 +431,7 @@ fn metadata_array_to_block(
                 try nested_blocks_list.append(allocator, nested_block);
             },
             .array => |nested_arr| {
-                types[i] = @intFromEnum(tlb.MetadataType.Array);
+                types[i] = .Array;
                 scalars[i] = .{
                     .bool_val = false,
                     .int_val = 0,
@@ -436,7 +441,7 @@ fn metadata_array_to_block(
                 const array_block = try metadata_array_to_block(
                     builder,
                     allocator,
-                    nested_arr,
+                    nested_arr.items,
                 );
                 try array_blocks_list.append(allocator, array_block);
             },
@@ -484,22 +489,43 @@ fn metadata_array_to_block(
 fn metadata_map_to_fb(
     builder: *flatbuffers.Builder,
     allocator: Allocator,
-    metadata_map: MetadataMap,
+    unwrapped_map: MetadataMap,
 ) !?tlb.MetadataMap
 {
-    const hash_count = metadata_map.fields.count();
+    const hash_count = unwrapped_map.count();
     if (hash_count == 0)
     {
         return null;
     }
 
+    // values that are not objects are stored as `{ "": value }` (see
+    // `wrapped_indices` in tlb.fbs)
+    var metadata_map = unwrapped_map;
+    var wrapped_indices: std.ArrayList(u32) = .empty;
+    for (unwrapped_map.values(), 0..)
+        |value, i|
+    {
+        if (value == .object)
+        {
+            continue;
+        }
+        if (wrapped_indices.items.len == 0)
+        {
+            metadata_map = try unwrapped_map.clone(allocator);
+        }
+        var wrapper: MetadataMap = .empty;
+        try wrapper.put(allocator, "", value);
+        metadata_map.values()[i] = .{ .object = wrapper };
+        try wrapped_indices.append(allocator, @intCast(i));
+    }
+
     // First pass: count total entries across all hashes
     var total_entries: usize = 0;
-    for (metadata_map.fields.values())
+    for (metadata_map.values())
         |value|
     {
         switch (value) {
-            .kv => |kv| total_entries += kv.fields.count(),
+            .object => |kv| total_entries += kv.count(),
             else => {},
         }
     }
@@ -525,17 +551,17 @@ fn metadata_map_to_fb(
     var hash_idx: usize = 0;
     var flat_idx: usize = 0;
 
-    for (metadata_map.fields.keys(), metadata_map.fields.values())
+    for (metadata_map.keys(), metadata_map.values())
         |hash, value|
     {
         hashes[hash_idx] = hash;
         block_offsets[hash_idx] = @intCast(flat_idx);
 
         const entry_count: usize = switch (value) {
-            .kv => |kv| blk: {
-                const count = kv.fields.count();
+            .object => |kv| blk: {
+                const count = kv.count();
 
-                for (kv.fields.keys(), kv.fields.values())
+                for (kv.keys(), kv.values())
                     |key, val|
                 {
                     all_keys[flat_idx] = key;
@@ -581,7 +607,7 @@ fn metadata_map_to_fb(
                                 .float_val = f,
                             };
                         },
-                        .bytes => |s| {
+                        .string => |s| {
                             all_types[flat_idx] = @intFromEnum(
                                 tlb.MetadataType.String,
                             );
@@ -600,45 +626,8 @@ fn metadata_map_to_fb(
                             );
                             try string_values_list.append(allocator, s);
                         },
-                        .@"enum" => |e| {
-                            all_types[flat_idx] = @intFromEnum(
-                                tlb.MetadataType.String,
-                            );
-                            all_scalars[flat_idx] = .{
-                                .bool_val = false,
-                                .int_val = 0,
-                                .float_val = 0.0,
-                            };
-                            try string_key_indices_list.append(
-                                allocator,
-                                @intCast(flat_idx),
-                            );
-                            try string_value_indices_list.append(
-                                allocator,
-                                @intCast(string_values_list.items.len),
-                            );
-                            try string_values_list.append(allocator, e);
-                        },
-                        .@"union" => |u| {
-                            all_types[flat_idx] = @intFromEnum(
-                                tlb.MetadataType.String,
-                            );
-                            all_scalars[flat_idx] = .{
-                                .bool_val = false,
-                                .int_val = 0,
-                                .float_val = 0.0,
-                            };
-                            try string_key_indices_list.append(
-                                allocator,
-                                @intCast(flat_idx),
-                            );
-                            try string_value_indices_list.append(
-                                allocator,
-                                @intCast(string_values_list.items.len),
-                            );
-                            try string_values_list.append(allocator, u.tag);
-                        },
-                        .kv => |nested_kv| {
+                        .number_string => return error.InvalidMetadataValue,
+                        .object => |nested_kv| {
                             all_types[flat_idx] = @intFromEnum(
                                 tlb.MetadataType.KV,
                             );
@@ -687,7 +676,7 @@ fn metadata_map_to_fb(
                             const array_block = try metadata_array_to_block(
                                 builder,
                                 allocator,
-                                arr,
+                                arr.items,
                             );
                             try nested_blocks_list.append(
                                 allocator,
@@ -709,6 +698,10 @@ fn metadata_map_to_fb(
     return try builder.writeTable(
         tlb.MetadataMap,
         .{
+            .wrapped_indices = (
+                if (wrapped_indices.items.len > 0) wrapped_indices.items
+                else null
+            ),
             .hashes = hashes,
             .block_offsets = block_offsets,
             .block_lengths = block_lengths,
@@ -742,664 +735,6 @@ fn metadata_map_to_fb(
 }
 
 // ----------------------------------------------------------------------------
-// SerializableComposable -> FlatBuffers Conversion
-// ----------------------------------------------------------------------------
-
-/// Alias for SerializableTimeline types
-const SerializableTimeline = serializable.SerializableTimeline;
-const SerializableComposable = serializable.SerializableComposable;
-const SerializableBounds = serializable.SerializableBounds;
-
-/// Convert SerializableBounds to FlatBuffers Bounds
-fn serializable_bounds_to_fb(
-    builder: *flatbuffers.Builder,
-    bounds: SerializableBounds,
-) !tlb.Bounds
-{
-    return switch (bounds) {
-        .continuous => |c|
-            try builder.writeTable(
-                tlb.Bounds,
-                .{
-                    .bounds_type = .Continuous,
-                    .continuous = .{ .start = c[0], .end = c[1] },
-                },
-            ),
-        .discrete => |d|
-            try builder.writeTable(
-                tlb.Bounds,
-                .{
-                    .bounds_type = .Discrete,
-                    .discrete = .{ .start = d[0], .end = d[1] },
-                },
-            ),
-    };
-}
-
-/// Convert SerializableComposable to FlatBuffers ComposableWrapper
-fn serializable_composable_to_fb(
-    builder: *flatbuffers.Builder,
-    allocator: Allocator,
-    composable: SerializableComposable,
-) anyerror!tlb.ComposableWrapper
-{
-    return switch (composable) {
-        .clip => |clip|
-            try builder.writeTable(
-                tlb.ComposableWrapper,
-                .{
-                    .comp_type = .Clip,
-                    .clip = try serializable_clip_to_fb(
-                        builder,
-                        allocator,
-                        clip,
-                    ),
-                },
-            ),
-        .gap => |gap|
-            try builder.writeTable(
-                tlb.ComposableWrapper,
-                .{
-                    .comp_type = .Gap,
-                    .gap = try builder.writeTable(
-                        tlb.Gap,
-                        .{
-                            .name = gap.name,
-                            .bounds_start = gap.bounds_s[0],
-                            .bounds_end = gap.bounds_s[1],
-                            .markers = try serializable_markers_to_fb(
-                                builder,
-                                gap.markers,
-                            ),
-                        },
-                    ),
-                },
-            ),
-        .track => |track|
-            try builder.writeTable(
-                tlb.ComposableWrapper,
-                .{
-                    .comp_type = .Track,
-                    .track = try serializable_track_to_fb(
-                        builder,
-                        allocator,
-                        track,
-                    ),
-                },
-            ),
-        .stack => |stack|
-            try builder.writeTable(
-                tlb.ComposableWrapper,
-                .{
-                    .comp_type = .Stack,
-                    .stack = try serializable_stack_to_fb(
-                        builder,
-                        allocator,
-                        stack,
-                    ),
-                },
-            ),
-        .warp => |warp|
-            try builder.writeTable(
-                tlb.ComposableWrapper,
-                .{
-                    .comp_type = .Warp,
-                    .warp = try serializable_warp_to_fb(
-                        builder,
-                        allocator,
-                        warp,
-                    ),
-                },
-            ),
-        .transition => |trans|
-            try builder.writeTable(
-                tlb.ComposableWrapper,
-                .{
-                    .comp_type = .Transition,
-                    .transition = try serializable_transition_to_fb(
-                        builder,
-                        allocator,
-                        trans,
-                    ),
-                },
-            ),
-    };
-}
-
-/// Convert SerializableMarker to FlatBuffers Marker
-fn serializable_marker_to_fb(
-    builder: *flatbuffers.Builder,
-    marker: serializable.SerializableMarker,
-) !tlb.Marker
-{
-    return try builder.writeTable(
-        tlb.Marker,
-        .{
-            .name = marker.name,
-            .marked_range_start = marker.marked_range[0],
-            .marked_range_end = marker.marked_range[1],
-            .color = marker.color,
-            .comment = marker.comment,
-        },
-    );
-}
-
-/// Convert array of SerializableMarker to FlatBuffers Marker vector
-fn serializable_markers_to_fb(
-    builder: *flatbuffers.Builder,
-    markers: []serializable.SerializableMarker,
-) !?[]tlb.Marker
-{
-    if (markers.len == 0)
-    {
-        return null;
-    }
-    var fb_markers = try builder.allocator.alloc(tlb.Marker, markers.len);
-    // Don't defer free - ownership transferred to caller
-
-    for (markers, 0..)
-        |marker, i|
-    {
-        fb_markers[i] = try serializable_marker_to_fb(builder, marker);
-    }
-    return fb_markers;
-}
-
-/// Convert SerializableClip to FlatBuffers Clip
-fn serializable_clip_to_fb(
-    builder: *flatbuffers.Builder,
-    allocator: Allocator,
-    clip: serializable.SerializableClip,
-) !tlb.Clip
-{
-    // Convert hex string to u64 for binary storage
-    const hash_val: u64 = if (clip.metadata_hash)
-        |h|
-        serializable.hex_string_to_hash(h) orelse 0
-    else
-        0;
-
-    return try builder.writeTable(
-        tlb.Clip,
-        .{
-            .name = clip.name,
-            .bounds = if (clip.bounds_s)
-                |b|
-                try serializable_bounds_to_fb(builder, b)
-            else
-                null,
-            .media = try serializable_media_ref_to_fb(
-                builder,
-                allocator,
-                clip.media,
-            ),
-            .metadata_hash = hash_val,
-            .markers = try serializable_markers_to_fb(builder, clip.markers),
-        },
-    );
-}
-
-/// Convert SerializableMediaReference to FlatBuffers MediaReference
-fn serializable_media_ref_to_fb(
-    builder: *flatbuffers.Builder,
-    allocator: Allocator,
-    ref: serializable.SerializableMediaReference,
-) !tlb.MediaReference
-{
-    _ = allocator;
-    return try builder.writeTable(
-        tlb.MediaReference,
-        .{
-            .data_reference_type = try serializable_data_ref_to_fb(
-                builder,
-                ref.data_reference,
-            ),
-            .bounds = if (ref.bounds_s)
-                |b|
-                try serializable_bounds_to_fb(builder, b)
-            else
-                null,
-            .domain = try builder.writeTable(
-                tlb.Domain,
-                .{
-                    .domain_type = switch (ref.domain) {
-                        .time => .Time,
-                        .picture => .Picture,
-                        .audio => .Audio,
-                        .metadata => .Metadata,
-                        .other => .Other,
-                    },
-                    .other_name = if (ref.domain == .other) (
-                        ref.domain.other.name
-                    )
-                    else null,
-                },
-            ),
-            .discrete_partition = if (ref.discrete_partition)
-                |dp|
-                try builder.writeTable(
-                    tlb.SampleIndexGenerator,
-                    .{
-                        .sample_rate_hz_type = switch (dp.sample_rate_hz) {
-                            .Integer => |v|
-                                .{
-                                    .IntRate = try builder.writeTable(
-                                        tlb.IntRate,
-                                        .{ .value = v },
-                                    ),
-                                },
-                            .Rational => |r|
-                                .{
-                                    .RationalRate = try builder.writeTable(
-                                        tlb.RationalRate,
-                                        .{ .num = r.num, .den = r.den },
-                                    ),
-                                },
-                        },
-                        .start_index = dp.start_index,
-                    },
-                )
-            else
-                null,
-        },
-    );
-}
-
-/// Convert SerializableMediaDataReference to FlatBuffers
-fn serializable_data_ref_to_fb(
-    builder: *flatbuffers.Builder,
-    ref: serializable.SerializableMediaDataReference,
-) !tlb.MediaDataReference
-{
-    return switch (ref) {
-        .uri => |u|
-            .{
-                .URIReference = try builder.writeTable(
-                    tlb.URIReference,
-                    .{ .target_uri = u.target_uri },
-                ),
-            },
-        .signal => |s| blk: {
-            const sig_gen = switch (s.signal_generator) {
-                .sine => |sine|
-                    tlb.SignalGenerator{
-                        .SineSignal = try builder.writeTable(
-                            tlb.SineSignal,
-                            .{
-                                .frequency_hz = sine.frequency_hz,
-                            },
-                        ),
-                    },
-                .linear_ramp =>
-                    tlb.SignalGenerator{
-                        .LinearRampSignal = try builder.writeTable(
-                            tlb.LinearRampSignal,
-                            .{},
-                        ),
-                    },
-            };
-            break :blk .{
-                .SignalReference = try builder.writeTable(
-                    tlb.SignalReference,
-                    .{
-                        .signal_generator_type = sig_gen,
-                    },
-                ),
-            };
-        },
-        .image_sequence => |img_seq|
-            .{
-                .ImageSequenceReference = try builder.writeTable(
-                    tlb.ImageSequenceReference,
-                    .{
-                        .target_url_base = img_seq.target_url_base,
-                        .name_prefix = if (img_seq.name_prefix.len > 0) (
-                            img_seq.name_prefix
-                        )
-                        else null,
-                        .name_suffix = if (img_seq.name_suffix.len > 0) (
-                            img_seq.name_suffix
-                        )
-                        else null,
-                        .frame_zero_padding = img_seq.frame_zero_padding,
-                        .missing_frame_policy = (
-                            if (img_seq.missing_frame_policy.len > 0) (
-                                img_seq.missing_frame_policy
-                            )
-                            else null
-                        ),
-                    },
-                ),
-            },
-        .null =>
-            .{
-                .NullReference = try builder.writeTable(
-                    tlb.NullReference,
-                    .{},
-                ),
-            },
-    };
-}
-
-/// Convert SerializableTrack to FlatBuffers Track
-fn serializable_track_to_fb(
-    builder: *flatbuffers.Builder,
-    allocator: Allocator,
-    track: serializable.SerializableTrack,
-) !tlb.Track
-{
-    if (track.children.len == 0)
-    {
-        return try builder.writeTable(
-            tlb.Track,
-            .{
-                .name = track.name,
-                .children = null,
-                .markers = try serializable_markers_to_fb(
-                    builder,
-                    track.markers,
-                ),
-            },
-        );
-    }
-
-    // Pre-allocate exact capacity needed
-    const children = try allocator.alloc(
-        tlb.ComposableWrapper,
-        track.children.len,
-    );
-    defer allocator.free(children);
-
-    for (track.children, 0..)
-        |child, i|
-    {
-        children[i] = try serializable_composable_to_fb(
-            builder,
-            allocator,
-            child,
-        );
-    }
-
-    return try builder.writeTable(
-        tlb.Track,
-        .{
-            .name = track.name,
-            .children = children,
-            .markers = try serializable_markers_to_fb(builder, track.markers),
-        },
-    );
-}
-
-/// Convert SerializableStack to FlatBuffers Stack
-fn serializable_stack_to_fb(
-    builder: *flatbuffers.Builder,
-    allocator: Allocator,
-    stack: serializable.SerializableStack,
-) !tlb.Stack
-{
-    if (stack.children.len == 0)
-    {
-        return try builder.writeTable(
-            tlb.Stack,
-            .{
-                .name = stack.name,
-                .children = null,
-                .markers = try serializable_markers_to_fb(
-                    builder,
-                    stack.markers,
-                ),
-            },
-        );
-    }
-
-    // Pre-allocate exact capacity needed
-    const children = try allocator.alloc(
-        tlb.ComposableWrapper,
-        stack.children.len,
-    );
-    defer allocator.free(children);
-
-    for (stack.children, 0..)
-        |child, i|
-    {
-        children[i] = try serializable_composable_to_fb(
-            builder,
-            allocator,
-            child,
-        );
-    }
-
-    return try builder.writeTable(
-        tlb.Stack,
-        .{
-            .name = stack.name,
-            .children = children,
-            .markers = try serializable_markers_to_fb(builder, stack.markers),
-        },
-    );
-}
-
-/// Convert SerializableWarp to FlatBuffers Warp
-fn serializable_warp_to_fb(
-    builder: *flatbuffers.Builder,
-    allocator: Allocator,
-    warp: serializable.SerializableWarp,
-) !tlb.Warp
-{
-    const child_wrapper = try serializable_composable_to_fb(
-        builder,
-        allocator,
-        warp.child.*,
-    );
-    const topology = try serializable_topology_to_fb(
-        builder,
-        allocator,
-        warp.transform,
-    );
-    return try builder.writeTable(
-        tlb.Warp,
-        .{
-            .name = warp.name,
-            .child = child_wrapper,
-            .transform = topology,
-        },
-    );
-}
-
-/// Convert SerializableTopology to FlatBuffers Topology
-fn serializable_topology_to_fb(
-    builder: *flatbuffers.Builder,
-    allocator: Allocator,
-    topo: serializable.SerializableTopology,
-) !tlb.Topology
-{
-    var mapping_wrappers: std.ArrayList(tlb.MappingWrapper) = .empty;
-    defer mapping_wrappers.deinit(allocator);
-
-    for (topo.mappings)
-        |mapping|
-    {
-        try mapping_wrappers.append(
-            allocator,
-            try serializable_mapping_to_fb(builder, mapping),
-        );
-    }
-
-    return try builder.writeTable(
-        tlb.Topology,
-        .{
-            .mappings = mapping_wrappers.items,
-        },
-    );
-}
-
-/// Convert SerializableMapping to FlatBuffers MappingWrapper
-fn serializable_mapping_to_fb(
-    builder: *flatbuffers.Builder,
-    mapping: serializable.SerializableMapping,
-) !tlb.MappingWrapper
-{
-    return switch (mapping) {
-        .affine => |aff|
-            try builder.writeTable(
-                tlb.MappingWrapper,
-                .{
-                    .mapping_type = .Affine,
-                    .affine = try builder.writeTable(
-                        tlb.MappingAffine,
-                        .{
-                            .input_bounds_start = aff.input_bounds_val[0],
-                            .input_bounds_end = aff.input_bounds_val[1],
-                            .transform = .{
-                                .offset = aff.input_to_output_xform.offset,
-                                .scale = aff.input_to_output_xform.scale,
-                            },
-                        },
-                    ),
-                },
-            ),
-        .linear => |lin| blk: {
-            var knots: std.ArrayList(tlb.ControlPoint) = .empty;
-            defer knots.deinit(builder.allocator);
-            for (lin.knots)
-                |knot|
-            {
-                try knots.append(
-                    builder.allocator,
-                    .{ .in_val = knot[0], .out_val = knot[1] },
-                );
-            }
-            break :blk try builder.writeTable(
-                tlb.MappingWrapper,
-                .{
-                    .mapping_type = .Linear,
-                    .linear = try builder.writeTable(
-                        tlb.MappingLinear,
-                        .{
-                            .input_bounds_start = lin.input_bounds_val[0],
-                            .input_bounds_end = lin.input_bounds_val[1],
-                            .knots = knots.items,
-                        },
-                    ),
-                },
-            );
-        },
-        .empty =>
-            try builder.writeTable(
-                tlb.MappingWrapper,
-                .{
-                    .mapping_type = .Empty,
-                },
-            ),
-    };
-}
-
-/// Convert SerializableTransition to FlatBuffers Transition
-fn serializable_transition_to_fb(
-    builder: *flatbuffers.Builder,
-    allocator: Allocator,
-    trans: serializable.SerializableTransition,
-) !tlb.Transition
-{
-    const has_bounds = trans.bounds_s != null;
-
-    // Serialize container children if present
-    const container = try serializable_stack_to_fb(
-        builder,
-        allocator,
-        trans.container,
-    );
-
-    return try builder.writeTable(
-        tlb.Transition,
-        .{
-            .name = trans.name,
-            .kind = trans.kind,
-            .has_bounds = has_bounds,
-            .bounds_start = if (trans.bounds_s) |b| b[0] else 0.0,
-            .bounds_end = if (trans.bounds_s) |b| b[1] else 0.0,
-            .container = container,
-        },
-    );
-}
-
-/// Convert SerializableRateSpecifier to FlatBuffers RateSpecifier
-fn serializable_rate_to_fb(
-    builder: *flatbuffers.Builder,
-    rate: serializable.SerializableRateSpecifier,
-) !tlb.RateSpecifier
-{
-    return switch (rate) {
-        .Integer => |val|
-            .{
-                .IntRate = try builder.writeTable(
-                    tlb.IntRate,
-                    .{ .value = val },
-                ),
-            },
-        .Rational => |r|
-            .{
-                .RationalRate = try builder.writeTable(
-                    tlb.RationalRate,
-                    .{ .num = r.num, .den = r.den },
-                ),
-            },
-    };
-}
-
-/// Convert SerializableSampleIndexGenerator to FlatBuffers
-/// SampleIndexGenerator
-fn serializable_sig_to_fb(
-    builder: *flatbuffers.Builder,
-    sig: serializable.SerializableSampleIndexGenerator,
-) !tlb.SampleIndexGenerator
-{
-    return try builder.writeTable(
-        tlb.SampleIndexGenerator,
-        .{
-            .sample_rate_hz_type = try serializable_rate_to_fb(
-                builder,
-                sig.sample_rate_hz,
-            ),
-            .start_index = sig.start_index,
-        },
-    );
-}
-
-/// Convert SerializableDiscretePartitionDomainMap to FlatBuffers
-/// DiscretePartitionDomainMap
-fn serializable_discrete_partitions_to_fb(
-    builder: *flatbuffers.Builder,
-    partitions: serializable.SerializableDiscretePartitionDomainMap,
-) !?tlb.DiscretePartitionDomainMap
-{
-    // Only create the table if at least one partition is set
-    if (
-        partitions.picture == null
-        and partitions.audio == null
-    )
-    {
-        return null;
-    }
-
-    return try builder.writeTable(
-        tlb.DiscretePartitionDomainMap,
-        .{
-            .picture = if (partitions.picture)
-                |p|
-                try serializable_sig_to_fb(builder, p)
-            else
-                null,
-            .audio = if (partitions.audio)
-                |a|
-                try serializable_sig_to_fb(builder, a)
-            else
-                null,
-        },
-    );
-}
-
-// ----------------------------------------------------------------------------
 // Metadata Conversion: FlatBuffers -> MetadataMap (High-Performance Columnar
 // Format)
 // ----------------------------------------------------------------------------
@@ -1407,23 +742,33 @@ fn serializable_discrete_partitions_to_fb(
 /// Error type for metadata block conversion
 const MetadataBlockConvertError = error{OutOfMemory};
 
-/// Convert a MetadataBlock representing an array back to MetadataValue slice
+/// Convert a MetadataBlock representing an array back to a metadata array
 fn fb_block_to_metadata_array(
     allocator: Allocator,
     block: tlb.MetadataBlock,
-) MetadataBlockConvertError![]MetadataValue
+) MetadataBlockConvertError!std.json.Array
 {
-    const keys_vec = block.keys() orelse return &.{};
-    const types_vec = block.types() orelse return &.{};
-    const scalars_vec = block.scalars() orelse return &.{};
+    const keys_vec = block.keys() orelse return .init(allocator);
+    const types_vec = block.types() orelse return .init(allocator);
+    const scalars_vec = block.scalars() orelse return .init(allocator);
 
     const count = keys_vec.len();
     if (count == 0)
     {
-        return &.{};
+        return .init(allocator);
     }
 
     var result = try allocator.alloc(MetadataValue, count);
+    var filled: usize = 0;
+    errdefer
+    {
+        for (result[0..filled])
+            |value|
+        {
+            json_metadata.deinit(allocator, value);
+        }
+        allocator.free(result);
+    }
 
     // Build lookup tables for strings, nested blocks, and arrays
     var string_lookup = std.AutoHashMap(u32, u32).init(allocator);
@@ -1464,7 +809,7 @@ fn fb_block_to_metadata_array(
     for (0..count)
         |i|
     {
-        const value_type: tlb.MetadataType = @enumFromInt(types_vec.get(i));
+        const value_type: tlb.MetadataType = types_vec.get(i);
         const scalar = scalars_vec.get(i);
 
         result[i] = switch (value_type) {
@@ -1482,7 +827,7 @@ fn fb_block_to_metadata_array(
                         if (str_list_idx < sv.len())
                         {
                             break :blk .{
-                                .bytes = try allocator.dupe(
+                                .string = try allocator.dupe(
                                     u8,
                                     sv.get(str_list_idx),
                                 ),
@@ -1490,7 +835,7 @@ fn fb_block_to_metadata_array(
                         }
                     }
                 }
-                break :blk .{ .bytes = "" };
+                break :blk .{ .string = "" };
             },
             .KV => blk: {
                 if (nested_lookup.get(@intCast(i)))
@@ -1502,7 +847,7 @@ fn fb_block_to_metadata_array(
                         if (blk_list_idx < nb.len())
                         {
                             break :blk .{
-                                .kv = try fb_block_to_metadata_kv(
+                                .object = try fb_block_to_metadata_kv(
                                     allocator,
                                     nb.get(blk_list_idx),
                                 ),
@@ -1510,7 +855,7 @@ fn fb_block_to_metadata_array(
                         }
                     }
                 }
-                break :blk .{ .kv = .{ .container_kind = .dict } };
+                break :blk .{ .object = .empty };
             },
             .Array => blk: {
                 if (array_lookup.get(@intCast(i)))
@@ -1530,12 +875,13 @@ fn fb_block_to_metadata_array(
                         }
                     }
                 }
-                break :blk .{ .array = &.{} };
+                break :blk .{ .array = .init(allocator) };
             },
         };
+        filled = i + 1;
     }
 
-    return result;
+    return .fromOwnedSlice(allocator, result);
 }
 
 /// Convert a columnar MetadataBlock back to a MetadataMap
@@ -1544,23 +890,22 @@ fn fb_block_to_metadata_kv(
     block: tlb.MetadataBlock,
 ) MetadataBlockConvertError!MetadataMap
 {
-    const keys_vec = block.keys() orelse return .{ .container_kind = .dict };
+    const keys_vec = block.keys() orelse return .empty;
     const types_vec = (
         block.types()
-        orelse return .{ .container_kind = .dict }
+        orelse return .empty
     );
-    const scalars_vec = block.scalars() orelse return .{
-        .container_kind = .dict,
-    };
+    const scalars_vec = block.scalars() orelse return .empty;
 
     const count = keys_vec.len();
     if (count == 0)
     {
-        return .{ .container_kind = .dict };
+        return .empty;
     }
 
-    var map: MetadataMap = .{ .container_kind = .dict };
-    try map.fields.ensureTotalCapacity(allocator, count);
+    var map: MetadataMap = .empty;
+    errdefer json_metadata.deinit(allocator, .{ .object = map });
+    try map.ensureTotalCapacity(allocator, count);
 
     // Build lookup tables for strings, nested blocks, and arrays
     var string_lookup = std.AutoHashMap(u32, u32).init(allocator);
@@ -1602,7 +947,8 @@ fn fb_block_to_metadata_kv(
         |i|
     {
         const key = try allocator.dupe(u8, keys_vec.get(i));
-        const value_type: tlb.MetadataType = @enumFromInt(types_vec.get(i));
+        errdefer allocator.free(key);
+        const value_type: tlb.MetadataType = types_vec.get(i);
         const scalar = scalars_vec.get(i);
 
         const value: MetadataValue = switch (value_type) {
@@ -1620,7 +966,7 @@ fn fb_block_to_metadata_kv(
                         if (str_list_idx < sv.len())
                         {
                             break :blk .{
-                                .bytes = try allocator.dupe(
+                                .string = try allocator.dupe(
                                     u8,
                                     sv.get(str_list_idx),
                                 ),
@@ -1628,7 +974,7 @@ fn fb_block_to_metadata_kv(
                         }
                     }
                 }
-                break :blk .{ .bytes = "" };
+                break :blk .{ .string = "" };
             },
             .KV => blk: {
                 if (nested_lookup.get(@intCast(i)))
@@ -1640,7 +986,7 @@ fn fb_block_to_metadata_kv(
                         if (blk_list_idx < nb.len())
                         {
                             break :blk .{
-                                .kv = try fb_block_to_metadata_kv(
+                                .object = try fb_block_to_metadata_kv(
                                     allocator,
                                     nb.get(blk_list_idx),
                                 ),
@@ -1648,7 +994,7 @@ fn fb_block_to_metadata_kv(
                         }
                     }
                 }
-                break :blk .{ .kv = .{ .container_kind = .dict } };
+                break :blk .{ .object = .empty };
             },
             .Array => blk: {
                 if (array_lookup.get(@intCast(i)))
@@ -1668,11 +1014,11 @@ fn fb_block_to_metadata_kv(
                         }
                     }
                 }
-                break :blk .{ .array = &.{} };
+                break :blk .{ .array = .init(allocator) };
             },
         };
 
-        map.fields.putAssumeCapacity(key, value);
+        map.putAssumeCapacity(key, value);
     }
 
     return map;
@@ -1684,29 +1030,17 @@ fn fb_to_metadata_map_single_table(
     fb_map: tlb.MetadataMap,
 ) !MetadataMap
 {
-    const hashes_vec = fb_map.hashes() orelse return .{
-        .container_kind = .dict,
-    };
-    const offsets_vec = fb_map.block_offsets() orelse return .{
-        .container_kind = .dict,
-    };
-    const lengths_vec = fb_map.block_lengths() orelse return .{
-        .container_kind = .dict,
-    };
-    const all_keys_vec = fb_map.all_keys() orelse return .{
-        .container_kind = .dict,
-    };
-    const all_types_vec = fb_map.all_types() orelse return .{
-        .container_kind = .dict,
-    };
-    const all_scalars_vec = fb_map.all_scalars() orelse return .{
-        .container_kind = .dict,
-    };
+    const hashes_vec = fb_map.hashes() orelse return .empty;
+    const offsets_vec = fb_map.block_offsets() orelse return .empty;
+    const lengths_vec = fb_map.block_lengths() orelse return .empty;
+    const all_keys_vec = fb_map.all_keys() orelse return .empty;
+    const all_types_vec = fb_map.all_types() orelse return .empty;
+    const all_scalars_vec = fb_map.all_scalars() orelse return .empty;
 
     const hash_count = hashes_vec.len();
     if (hash_count == 0)
     {
-        return .{ .container_kind = .dict };
+        return .empty;
     }
 
     // Get optional string and nested vectors
@@ -1755,25 +1089,29 @@ fn fb_to_metadata_map_single_table(
         }
     }
 
-    var map: MetadataMap = .{ .container_kind = .dict };
-    try map.fields.ensureTotalCapacity(allocator, hash_count);
+    var map: MetadataMap = .empty;
+    errdefer json_metadata.deinit(allocator, .{ .object = map });
+    try map.ensureTotalCapacity(allocator, hash_count);
 
     for (0..hash_count)
         |hash_idx|
     {
         const hash = try allocator.dupe(u8, hashes_vec.get(hash_idx));
+        errdefer allocator.free(hash);
         const offset = offsets_vec.get(hash_idx);
         const length = lengths_vec.get(hash_idx);
 
         // Build the KV map for this hash
-        var kv: MetadataMap = .{ .container_kind = .dict };
-        try kv.fields.ensureTotalCapacity(allocator, length);
+        var kv: MetadataMap = .empty;
+        errdefer json_metadata.deinit(allocator, .{ .object = kv });
+        try kv.ensureTotalCapacity(allocator, length);
 
         for (0..length)
             |i|
         {
             const flat_idx = offset + @as(u32, @intCast(i));
             const key = try allocator.dupe(u8, all_keys_vec.get(flat_idx));
+            errdefer allocator.free(key);
             const value_type: tlb.MetadataType = @enumFromInt(
                 all_types_vec.get(flat_idx),
             );
@@ -1794,7 +1132,7 @@ fn fb_to_metadata_map_single_table(
                             if (str_idx < sv.len())
                             {
                                 break :blk .{
-                                    .bytes = try allocator.dupe(
+                                    .string = try allocator.dupe(
                                         u8,
                                         sv.get(str_idx),
                                     ),
@@ -1802,7 +1140,7 @@ fn fb_to_metadata_map_single_table(
                             }
                         }
                     }
-                    break :blk .{ .bytes = "" };
+                    break :blk .{ .string = "" };
                 },
                 .KV => blk: {
                     if (nested_lookup.get(flat_idx))
@@ -1814,7 +1152,7 @@ fn fb_to_metadata_map_single_table(
                             if (blk_idx < nb.len())
                             {
                                 break :blk .{
-                                    .kv = try fb_block_to_metadata_kv(
+                                    .object = try fb_block_to_metadata_kv(
                                         allocator,
                                         nb.get(blk_idx),
                                     ),
@@ -1822,7 +1160,7 @@ fn fb_to_metadata_map_single_table(
                             }
                         }
                     }
-                    break :blk .{ .kv = .{ .container_kind = .dict } };
+                    break :blk .{ .object = .empty };
                 },
                 .Array => blk: {
                     // Arrays are stored as MetadataBlock in nested_blocks
@@ -1843,924 +1181,1188 @@ fn fb_to_metadata_map_single_table(
                             }
                         }
                     }
-                    break :blk .{ .array = &.{} };
+                    break :blk .{ .array = .init(allocator) };
                 },
             };
 
-            kv.fields.putAssumeCapacity(key, value);
+            kv.putAssumeCapacity(key, value);
         }
 
-        map.fields.putAssumeCapacity(hash, .{ .kv = kv });
+        map.putAssumeCapacity(hash, .{ .object = kv });
+    }
+
+    // unwrap the values stored as `{ "": value }`
+    if (fb_map.wrapped_indices())
+        |wrapped|
+    {
+        for (0..wrapped.len())
+            |w|
+        {
+            const index = wrapped.get(w);
+            if (index >= map.count())
+            {
+                return error.InvalidData;
+            }
+            const slot = &map.values()[index];
+            var wrapper = slot.object;
+            const value = wrapper.get("") orelse return error.InvalidData;
+            const key = wrapper.keys()[0];
+            wrapper.deinit(allocator);
+            allocator.free(key);
+            slot.* = value;
+        }
     }
 
     return map;
 }
 
 // ----------------------------------------------------------------------------
-// FlatBuffers -> SerializableComposable Conversion
+// Schema enums <-> TLB enums
 // ----------------------------------------------------------------------------
 
-/// Convert FlatBuffers Bounds to SerializableBounds
-fn fb_to_serializable_bounds(
-    fb_bounds: tlb.Bounds,
-) SerializableBounds
+/// Convert between a schema enum (or union tag) and its TLB mirror, which
+/// declares the same values in the same order (checked at compile time,
+/// ignoring case and underscores).
+fn convert_enum(
+    comptime To: type,
+    value: anytype,
+) To
 {
-    return switch (fb_bounds.bounds_type()) {
-        .Continuous => blk: {
-            if (fb_bounds.continuous())
-                |c|
-            {
-                break :blk .{ .continuous = .{ c.start, c.end } };
-            }
-            break :blk .{ .continuous = .{ 0.0, 0.0 } };
-        },
-        .Discrete => blk: {
-            if (fb_bounds.discrete())
-                |d|
-            {
-                break :blk .{ .discrete = .{ d.start, d.end } };
-            }
-            break :blk .{ .discrete = .{ 0, 0 } };
-        },
-    };
-}
-
-/// Convert FlatBuffers MediaDataReference to SerializableMediaDataReference
-fn fb_to_serializable_data_ref(
-    allocator: Allocator,
-    fb_ref: tlb.MediaDataReference,
-) !serializable.SerializableMediaDataReference
-{
-    return switch (fb_ref) {
-        .URIReference => |uri_ref|
-            .{
-                .uri = .{
-                    // target_uri() returns non-optional flatbuffers.String
-                    .target_uri = try allocator.dupe(u8, uri_ref.target_uri()),
-                },
-            },
-        .SignalReference => |sig_ref| blk: {
-            const sg = sig_ref.signal_generator_type();
-            const signal_gen: serializable.SerializableSignalGenerator = switch (
-                sg
-            )
-            {
-                .SineSignal => |sine|
-                    .{ .sine = .{ .frequency_hz = sine.frequency_hz() } },
-                .LinearRampSignal => .linear_ramp,
-                .NONE => .{ .sine = .{ .frequency_hz = 1000.0 } },
-            };
-            break :blk .{
-                .signal = .{ .signal_generator = signal_gen },
-            };
-        },
-        .ImageSequenceReference => |img_seq|
-            .{
-                .image_sequence = .{
-                    // target_url_base() returns non-optional
-                    // flatbuffers.String
-                    .target_url_base = try allocator.dupe(
-                        u8,
-                        img_seq.target_url_base(),
-                    ),
-                    // name_prefix() returns optional ?flatbuffers.String
-                    .name_prefix = if (img_seq.name_prefix())
-                        |p|
-                        try allocator.dupe(u8, p)
-                    else
-                        "",
-                    // name_suffix() returns optional ?flatbuffers.String
-                    .name_suffix = if (img_seq.name_suffix())
-                        |s|
-                        try allocator.dupe(u8, s)
-                    else
-                        "",
-                    .frame_zero_padding = img_seq.frame_zero_padding(),
-                    // missing_frame_policy() returns optional
-                    // ?flatbuffers.String
-                    .missing_frame_policy = if (img_seq.missing_frame_policy())
-                        |p|
-                        try allocator.dupe(u8, p)
-                    else
-                        "error",
-                },
-            },
-        .NullReference, .NONE => .null,
-    };
-}
-
-/// Convert FlatBuffers Domain to serialization.SerializableDomain
-fn fb_to_serializable_domain(
-    allocator: Allocator,
-    fb_dom: tlb.Domain,
-) !serializable.SerializableDomain
-{
-    return switch (fb_dom.domain_type()) {
-        .Time => .time,
-        .Picture => .picture,
-        .Audio => .audio,
-        .Metadata => .metadata,
-        .Other =>
-            .{
-                .other = .{
-                    .name = try allocator.dupe(
-                        u8,
-                        fb_dom.other_name() orelse "",
-                    ),
-                },
-            },
-    };
-}
-
-/// Convert FlatBuffers RateSpecifier to SerializableRateSpecifier
-fn fb_to_serializable_rate(
-    fb_rate: tlb.RateSpecifier,
-) serializable.SerializableRateSpecifier
-{
-    return switch (fb_rate) {
-        .IntRate => |rate| .{ .Integer = rate.value() },
-        .RationalRate => |rate|
-            .{ .Rational = .{ .num = rate.num(), .den = rate.den() } },
-        .NONE => .{ .Integer = 1 },
-    };
-}
-
-/// Convert FlatBuffers MediaReference to SerializableMediaReference
-fn fb_to_serializable_media_ref(
-    allocator: Allocator,
-    fb_ref: tlb.MediaReference,
-) !serializable.SerializableMediaReference
-{
-    return .{
-        .data_reference = try fb_to_serializable_data_ref(
-            allocator,
-            fb_ref.data_reference_type(),
-        ),
-        .bounds_s = if (fb_ref.bounds())
-            |b|
-            fb_to_serializable_bounds(b)
-        else
-            null,
-        .domain = if (fb_ref.domain())
-            |d|
-            try fb_to_serializable_domain(allocator, d)
-        else
-            .time,
-        .discrete_partition = if (fb_ref.discrete_partition())
-            |dp|
-            .{
-                .sample_rate_hz = fb_to_serializable_rate(
-                    dp.sample_rate_hz_type(),
-                ),
-                .start_index = dp.start_index(),
-            }
-        else
-            null,
-    };
-}
-
-/// Convert FlatBuffers Marker to SerializableMarker
-fn fb_to_serializable_marker(
-    allocator: Allocator,
-    fb_marker: tlb.Marker,
-) !serializable.SerializableMarker
-{
-    return .{
-        .name = if (fb_marker.name()) |n| try allocator.dupe(u8, n) else "",
-        .marked_range = [2]f64{
-            fb_marker.marked_range_start(),
-            fb_marker.marked_range_end(),
-        },
-        .color = try allocator.dupe(u8, fb_marker.color()),
-        .comment = if (fb_marker.comment())
-            |c|
-            try allocator.dupe(u8, c)
-        else
-            "",
-    };
-}
-
-/// Convert FlatBuffers Marker vector to SerializableMarker array
-fn fb_to_serializable_markers(
-    allocator: Allocator,
-    fb_markers: ?flatbuffers.Vector(tlb.Marker),
-) ![]serializable.SerializableMarker
-{
-    if (fb_markers)
-        |markers|
-    {
-        const len = markers.len();
-        if (len == 0)
+    const From = @TypeOf(value);
+    comptime {
+        const from_names = @typeInfo(From).@"enum".field_names;
+        const to_names = @typeInfo(To).@"enum".field_names;
+        if (from_names.len != to_names.len)
         {
-            return &.{};
+            @compileError("enum mismatch: " ++ @typeName(From));
         }
-        var result = (
-            try allocator.alloc(serializable.SerializableMarker, len)
-        );
-        for (0..len)
-            |i|
+        for (from_names, to_names)
+            |from_name, to_name|
         {
-            result[i] = try fb_to_serializable_marker(
-                allocator,
-                markers.get(i),
+            if (!same_enum_name(from_name, to_name))
+            {
+                @compileError(
+                    "enum mismatch: " ++ from_name ++ " vs " ++ to_name,
+                );
+            }
+        }
+    }
+    const Tag = @typeInfo(To).@"enum".tag_type;
+    return @enumFromInt(@as(Tag, @intCast(@intFromEnum(value))));
+}
+
+fn same_enum_name(
+    comptime a: []const u8,
+    comptime b: []const u8,
+) bool
+{
+    var i: usize = 0;
+    var j: usize = 0;
+    while (true)
+    {
+        while (i < a.len and a[i] == '_') i += 1;
+        while (j < b.len and b[j] == '_') j += 1;
+        if (i == a.len or j == b.len)
+        {
+            return i == a.len and j == b.len;
+        }
+        if (std.ascii.toLower(a[i]) != std.ascii.toLower(b[j]))
+        {
+            return false;
+        }
+        i += 1;
+        j += 1;
+    }
+}
+
+// ----------------------------------------------------------------------------
+// Schema -> FlatBuffers
+// ----------------------------------------------------------------------------
+
+/// Encodes schema values into a FlatBuffers builder, collecting clip and
+/// marker metadata into the document's metadata map.
+const Encoder = struct {
+    builder: *flatbuffers.Builder,
+    scratch: Allocator,
+    collector: doc_metadata.Collector,
+    with_metadata: bool,
+
+    fn interval(
+        value: opentime.ContinuousInterval,
+    ) tlb.ContinuousBounds
+    {
+        return .{ .start = value.start.as(f64), .end = value.end.as(f64) };
+    }
+
+    fn maybe_interval(
+        maybe_value: ?opentime.ContinuousInterval,
+    ) ?tlb.ContinuousBounds
+    {
+        const value = maybe_value orelse return null;
+        return interval(value);
+    }
+
+    fn bounds(
+        self: *Encoder,
+        maybe_interval_s: ?opentime.ContinuousInterval,
+        maybe_partition: ?sampling.SampleIndexGenerator,
+        policy: schema.BoundsWritePolicy,
+    ) !?tlb.Bounds
+    {
+        const file = (
+            try bounds_m.to_file(maybe_interval_s, maybe_partition, policy)
+        ) orelse return null;
+        return try self.builder.writeTable(
+            tlb.Bounds,
+            switch (file) {
+                .continuous => |c| .{
+                    .bounds_type = .Continuous,
+                    .continuous = .{ .start = c[0], .end = c[1] },
+                },
+                .discrete => |d| .{
+                    .bounds_type = .Discrete,
+                    .discrete = .{ .start = d[0], .end = d[1] },
+                },
+            },
+        );
+    }
+
+    /// The stored hash of `maybe_json` (0: no metadata).
+    fn metadata_hash(
+        self: *Encoder,
+        maybe_json: ?std.json.Value,
+    ) !u64
+    {
+        if (!self.with_metadata)
+        {
+            return 0;
+        }
+        const json = maybe_json orelse return 0;
+        return doc_metadata.key_to_hash(try self.collector.add(json)).?;
+    }
+
+    fn markers(
+        self: *Encoder,
+        items: []const schema.Marker,
+    ) !?[]tlb.Marker
+    {
+        if (items.len == 0)
+        {
+            return null;
+        }
+        const result = try self.scratch.alloc(tlb.Marker, items.len);
+        for (items, result)
+            |marker, *slot|
+        {
+            slot.* = try self.builder.writeTable(
+                tlb.Marker,
+                .{
+                    .name = marker.name,
+                    .marked_range = interval(marker.marked_range),
+                    .color = convert_enum(tlb.MarkerColor, marker.color),
+                    .comment = marker.comment,
+                    .metadata_hash = try self.metadata_hash(
+                        marker.maybe_metadata_json,
+                    ),
+                },
             );
         }
         return result;
     }
-    return &.{};
-}
 
-/// Convert FlatBuffers Clip to SerializableClip
-fn fb_to_serializable_clip(
-    allocator: Allocator,
-    fb_clip: tlb.Clip,
-) !serializable.SerializableClip
-{
-    const hash_val = fb_clip.metadata_hash();
-    // Convert u64 back to hex string for SerializableClip
-    const hash_str: ?[]const u8 = if (hash_val != 0) (
-        try serializable.hash_to_hex_string(allocator, hash_val)
-    )
-    else null;
-
-    return .{
-        .name = if (fb_clip.name()) |n| try allocator.dupe(u8, n) else "",
-        .bounds_s = if (fb_clip.bounds())
-            |b|
-            fb_to_serializable_bounds(b)
-        else
-            null,
-        .media = if (fb_clip.media())
-            |m|
-            try fb_to_serializable_media_ref(allocator, m)
-        else
+    fn sample_index_generator(
+        self: *Encoder,
+        maybe_sig: ?sampling.SampleIndexGenerator,
+    ) !?tlb.SampleIndexGenerator
+    {
+        const sig = maybe_sig orelse return null;
+        return try self.builder.writeTable(
+            tlb.SampleIndexGenerator,
             .{
-                .data_reference = .null,
-                .bounds_s = null,
-                .domain = .time,
-                .discrete_partition = null,
+                .sample_rate_hz_type = switch (sig.sample_rate_hz) {
+                    .Integer => |rate| .{
+                        .IntRate = try self.builder.writeTable(
+                            tlb.IntRate,
+                            .{ .value = rate },
+                        ),
+                    },
+                    .Rational => |rate| .{
+                        .RationalRate = try self.builder.writeTable(
+                            tlb.RationalRate,
+                            .{ .num = rate.num, .den = rate.den },
+                        ),
+                    },
+                },
+                .start_index = sig.start_index,
             },
-        .metadata_hash = hash_str,
-        .markers = try fb_to_serializable_markers(
-            allocator,
-            fb_clip.markers(),
-        ),
-    };
-}
+        );
+    }
 
-/// Convert FlatBuffers Gap to SerializableGap
-fn fb_to_serializable_gap(
-    allocator: Allocator,
-    fb_gap: tlb.Gap,
-) !serializable.SerializableGap
-{
-    return .{
-        .name = if (fb_gap.name()) |n| try allocator.dupe(u8, n) else "",
-        .bounds_s = .{ fb_gap.bounds_start(), fb_gap.bounds_end() },
-        .markers = try fb_to_serializable_markers(allocator, fb_gap.markers()),
-    };
-}
-
-/// Convert FlatBuffers Track to SerializableTrack
-fn fb_to_serializable_track(
-    allocator: Allocator,
-    fb_track: tlb.Track,
-) !serializable.SerializableTrack
-{
-    var children: std.ArrayList(SerializableComposable) = .empty;
-    if (fb_track.children())
-        |fb_children|
+    fn media(
+        self: *Encoder,
+        value: schema.MediaReference,
+    ) !tlb.MediaReference
     {
-        try children.ensureTotalCapacity(allocator, fb_children.len());
-        for (0..fb_children.len())
-            |i|
-        {
-            children.appendAssumeCapacity(
-                try fb_to_serializable_composable(
-                    allocator,
-                    fb_children.get(i),
+        return try self.builder.writeTable(
+            tlb.MediaReference,
+            .{
+                .data_reference_type = try self.data_reference(
+                    value.data_reference,
                 ),
+                .bounds = try self.bounds(
+                    value.maybe_bounds_s,
+                    value.maybe_discrete_partition,
+                    value.bounds_write_policy,
+                ),
+                .domain = try self.builder.writeTable(
+                    tlb.Domain,
+                    .{
+                        .domain_type = convert_enum(
+                            tlb.DomainType,
+                            std.meta.activeTag(value.domain),
+                        ),
+                        .other_name = switch (value.domain) {
+                            .other => |name| name,
+                            else => null,
+                        },
+                    },
+                ),
+                .discrete_partition = try self.sample_index_generator(
+                    value.maybe_discrete_partition,
+                ),
+                .interpolating = convert_enum(
+                    tlb.MediaInterpolationType,
+                    value.interpolating,
+                ),
+            },
+        );
+    }
+
+    fn data_reference(
+        self: *Encoder,
+        value: schema.MediaDataReference,
+    ) !tlb.MediaDataReference
+    {
+        return switch (value) {
+            .uri => |uri| .{
+                .URIReference = try self.builder.writeTable(
+                    tlb.URIReference,
+                    .{ .target_uri = uri.target_uri },
+                ),
+            },
+            .signal => |signal| .{
+                .SignalReference = try self.builder.writeTable(
+                    tlb.SignalReference,
+                    .{
+                        .signal_generator = try self.builder.writeTable(
+                            tlb.SignalGenerator,
+                            .{
+                                .frequency_hz = signal.signal_generator.frequency_hz,
+                                .amplitude = signal.signal_generator.amplitude,
+                                .duration_s = signal.signal_generator.duration_s.as(f64),
+                                .signal = convert_enum(
+                                    tlb.Signal,
+                                    signal.signal_generator.signal,
+                                ),
+                            },
+                        ),
+                    },
+                ),
+            },
+            .image_sequence => |seq| .{
+                .ImageSequenceReference = try self.builder.writeTable(
+                    tlb.ImageSequenceReference,
+                    .{
+                        .target_url_base = seq.target_url_base,
+                        .name_prefix = seq.name_prefix,
+                        .name_suffix = seq.name_suffix,
+                        .frame_zero_padding = seq.frame_zero_padding,
+                        .missing_frame_policy = convert_enum(
+                            tlb.MissingFramePolicy,
+                            seq.missing_frame_policy,
+                        ),
+                    },
+                ),
+            },
+            .null => .{
+                .NullReference = try self.builder.writeTable(
+                    tlb.NullReference,
+                    .{},
+                ),
+            },
+        };
+    }
+
+    fn topology(
+        self: *Encoder,
+        value: topology_m.Topology,
+    ) !tlb.Topology
+    {
+        const mappings = try self.scratch.alloc(
+            tlb.MappingWrapper,
+            value.mappings.len,
+        );
+        for (value.mappings, mappings)
+            |mapping, *slot|
+        {
+            slot.* = try self.builder.writeTable(
+                tlb.MappingWrapper,
+                switch (mapping) {
+                    .affine => |affine| .{
+                        .mapping_type = .Affine,
+                        .affine = try self.builder.writeTable(
+                            tlb.MappingAffine,
+                            .{
+                                .input_bounds_start = affine.input_bounds_val.start.as(f64),
+                                .input_bounds_end = affine.input_bounds_val.end.as(f64),
+                                .transform = .{
+                                    .offset = affine.input_to_output_xform.offset.as(f64),
+                                    .scale = affine.input_to_output_xform.scale.as(f64),
+                                },
+                            },
+                        ),
+                    },
+                    .linear => |linear| linear_blk: {
+                        const curve_knots = linear.input_to_output_curve.knots;
+                        const knots = try self.scratch.alloc(
+                            tlb.ControlPoint,
+                            curve_knots.len,
+                        );
+                        for (curve_knots, knots)
+                            |knot, *knot_slot|
+                        {
+                            knot_slot.* = .{
+                                .in_val = knot.in.as(f64),
+                                .out_val = knot.out.as(f64),
+                            };
+                        }
+                        const extents = (
+                            linear.input_to_output_curve.extents_input()
+                            orelse opentime.ContinuousInterval.init(
+                                .{ .start = 0, .end = 0 },
+                            )
+                        );
+                        break :linear_blk .{
+                            .mapping_type = .Linear,
+                            .linear = try self.builder.writeTable(
+                                tlb.MappingLinear,
+                                .{
+                                    .input_bounds_start = extents.start.as(f64),
+                                    .input_bounds_end = extents.end.as(f64),
+                                    .knots = knots,
+                                },
+                            ),
+                        };
+                    },
+                    .empty => |empty| .{
+                        .mapping_type = .Empty,
+                        .empty = try self.builder.writeTable(
+                            tlb.MappingEmpty,
+                            .{ .defined_range = interval(empty.defined_range) },
+                        ),
+                    },
+                },
             );
         }
+        return try self.builder.writeTable(
+            tlb.Topology,
+            .{ .mappings = mappings },
+        );
     }
-    return .{
-        .name = if (fb_track.name()) |n| try allocator.dupe(u8, n) else "",
-        .children = try children.toOwnedSlice(allocator),
-        .markers = try fb_to_serializable_markers(
-            allocator,
-            fb_track.markers(),
-        ),
-    };
-}
 
-/// Convert FlatBuffers Stack to SerializableStack
-fn fb_to_serializable_stack(
-    allocator: Allocator,
-    fb_stack: tlb.Stack,
-) !serializable.SerializableStack
-{
-    var children: std.ArrayList(SerializableComposable) = .empty;
-    if (fb_stack.children())
-        |fb_children|
+    fn children(
+        self: *Encoder,
+        items: []const Handle,
+    ) !?[]tlb.ComposableWrapper
     {
-        try children.ensureTotalCapacity(allocator, fb_children.len());
-        for (0..fb_children.len())
-            |i|
+        if (items.len == 0)
         {
-            children.appendAssumeCapacity(
-                try fb_to_serializable_composable(
-                    allocator,
-                    fb_children.get(i),
-                ),
-            );
+            return null;
         }
+        const result = try self.scratch.alloc(tlb.ComposableWrapper, items.len);
+        for (items, result)
+            |item_handle, *slot|
+        {
+            slot.* = try self.item(item_handle);
+        }
+        return result;
     }
-    return .{
-        .name = if (fb_stack.name()) |n| try allocator.dupe(u8, n) else "",
-        .children = try children.toOwnedSlice(allocator),
-        .markers = try fb_to_serializable_markers(
-            allocator,
-            fb_stack.markers(),
-        ),
-    };
-}
 
-/// Convert FlatBuffers Warp to SerializableWarp
-fn fb_to_serializable_warp(
-    allocator: Allocator,
-    fb_warp: tlb.Warp,
-) !serializable.SerializableWarp
-{
-    const child_ptr = try allocator.create(SerializableComposable);
-    child_ptr.* = if (fb_warp.child())
-        |c|
-        try fb_to_serializable_composable(allocator, c)
-    else
-        .{ .gap = .{ .name = "", .bounds_s = .{ 0.0, 0.0 } } };
-
-    const transform = if (fb_warp.transform())
-        |t|
-        try fb_to_serializable_topology(allocator, t)
-    else
-        serializable.SerializableTopology{ .mappings = &.{} };
-
-    return .{
-        .name = if (fb_warp.name()) |n| try allocator.dupe(u8, n) else "",
-        .child = child_ptr,
-        .transform = transform,
-    };
-}
-
-/// Convert FlatBuffers Topology to SerializableTopology
-fn fb_to_serializable_topology(
-    allocator: Allocator,
-    fb_topo: tlb.Topology,
-) !serializable.SerializableTopology
-{
-    if (fb_topo.mappings())
-        |fb_mappings|
+    fn stack(
+        self: *Encoder,
+        value: schema.Stack,
+    ) !tlb.Stack
     {
-        var mappings = try allocator.alloc(
-            serializable.SerializableMapping,
+        return try self.builder.writeTable(
+            tlb.Stack,
+            .{
+                .name = value.name,
+                .bounds = maybe_interval(value.maybe_bounds_s),
+                .children = try self.children(value.children),
+                .markers = try self.markers(value.markers),
+            },
+        );
+    }
+
+    /// A timeline table.  The root's metadata map goes in the metadata
+    /// segment (see `write_timeline`); a nested timeline keeps its own
+    /// entries in its table.
+    fn timeline(
+        self: *Encoder,
+        value: *const schema.Timeline,
+        nested: bool,
+    ) !tlb.Timeline
+    {
+        const own_map = (
+            if (nested and self.with_metadata)
+                doc_metadata.own_entries(value.metadata_map)
+            else
+                null
+        );
+        return try self.builder.writeTable(
+            tlb.Timeline,
+            .{
+                .schema_version = versioning.CURRENT_SCHEMA_VERSION,
+                .name = value.name,
+                .tracks = try self.stack(value.tracks),
+                .presentation_discrete_partitions = try self.partitions(
+                    value.discrete_space_partitions.presentation,
+                ),
+                .metadata_map = (
+                    if (own_map)
+                        |map|
+                        try metadata_map_to_fb(self.builder, self.scratch, map)
+                    else
+                        null
+                ),
+                .markers = try self.markers(value.markers),
+            },
+        );
+    }
+
+    fn partitions(
+        self: *Encoder,
+        value: schema.DiscretePartitionDomainMap,
+    ) !?tlb.DiscretePartitionDomainMap
+    {
+        if (value.picture == null and value.audio == null)
+        {
+            return null;
+        }
+        return try self.builder.writeTable(
+            tlb.DiscretePartitionDomainMap,
+            .{
+                .picture = try self.sample_index_generator(value.picture),
+                .audio = try self.sample_index_generator(value.audio),
+            },
+        );
+    }
+
+    fn item(
+        self: *Encoder,
+        handle: Handle,
+    ) anyerror!tlb.ComposableWrapper
+    {
+        const b = self.builder;
+        return try b.writeTable(
+            tlb.ComposableWrapper,
+            switch (handle) {
+                .clip => |clip| .{
+                    .comp_type = .Clip,
+                    .clip = try b.writeTable(
+                        tlb.Clip,
+                        .{
+                            .name = clip.name,
+                            .bounds = try self.bounds(
+                                clip.maybe_bounds_s,
+                                clip.media.maybe_discrete_partition,
+                                clip.bounds_write_policy,
+                            ),
+                            .media = try self.media(clip.media),
+                            .metadata_hash = try self.metadata_hash(
+                                clip.maybe_metadata_json,
+                            ),
+                            .markers = try self.markers(clip.markers),
+                        },
+                    ),
+                },
+                .gap => |gap| .{
+                    .comp_type = .Gap,
+                    .gap = try b.writeTable(
+                        tlb.Gap,
+                        .{
+                            .name = gap.name,
+                            .bounds = interval(gap.bounds_s),
+                            .markers = try self.markers(gap.markers),
+                        },
+                    ),
+                },
+                .track => |track| .{
+                    .comp_type = .Track,
+                    .track = try b.writeTable(
+                        tlb.Track,
+                        .{
+                            .name = track.name,
+                            .bounds = maybe_interval(track.maybe_bounds_s),
+                            .children = try self.children(track.children),
+                            .markers = try self.markers(track.markers),
+                        },
+                    ),
+                },
+                .stack => |value| .{
+                    .comp_type = .Stack,
+                    .stack = try self.stack(value.*),
+                },
+                .warp => |warp| .{
+                    .comp_type = .Warp,
+                    .warp = try b.writeTable(
+                        tlb.Warp,
+                        .{
+                            .name = warp.name,
+                            .child = try self.item(warp.child),
+                            .transform = try self.topology(warp.transform),
+                        },
+                    ),
+                },
+                .transition => |transition| .{
+                    .comp_type = .Transition,
+                    .transition = try b.writeTable(
+                        tlb.Transition,
+                        .{
+                            .name = transition.name,
+                            .container = try self.stack(transition.container),
+                            .kind = transition.kind,
+                            .bounds = maybe_interval(transition.maybe_bounds_s),
+                        },
+                    ),
+                },
+                .timeline => |value| .{
+                    .comp_type = .Timeline,
+                    .timeline = try self.timeline(value, true),
+                },
+                .collection => return error.NestedCollection,
+            },
+        );
+    }
+};
+
+// ----------------------------------------------------------------------------
+// FlatBuffers -> Schema
+// ----------------------------------------------------------------------------
+
+/// Decodes FlatBuffers tables into schema values allocated with `scratch`
+/// (strings borrow from the buffer; `read_*` deep-copies the result), and
+/// resolves clip and marker metadata against the document's map.
+const Decoder = struct {
+    scratch: Allocator,
+    resolver: doc_metadata.Resolver,
+    /// Ignore metadata (`.all_except_metadata`).
+    skip_metadata: bool,
+
+    fn string(
+        maybe_value: ?[:0]const u8,
+    ) []const u8
+    {
+        return maybe_value orelse "";
+    }
+
+    fn interval(
+        value: tlb.ContinuousBounds,
+    ) opentime.ContinuousInterval
+    {
+        return .init(.{ .start = value.start, .end = value.end });
+    }
+
+    fn maybe_interval(
+        maybe_value: ?tlb.ContinuousBounds,
+    ) ?opentime.ContinuousInterval
+    {
+        const value = maybe_value orelse return null;
+        return interval(value);
+    }
+
+    fn file_bounds(
+        maybe_value: ?tlb.Bounds,
+    ) ?bounds_m.FileBounds
+    {
+        const value = maybe_value orelse return null;
+        return switch (value.bounds_type()) {
+            .Continuous => cont: {
+                const c = value.continuous() orelse break :cont null;
+                break :cont .{ .continuous = .{ c.start, c.end } };
+            },
+            .Discrete => disc: {
+                const d = value.discrete() orelse break :disc null;
+                break :disc .{ .discrete = .{ d.start, d.end } };
+            },
+        };
+    }
+
+    fn metadata(
+        self: *Decoder,
+        hash: u64,
+    ) !?std.json.Value
+    {
+        if (self.skip_metadata or hash == 0)
+        {
+            return null;
+        }
+        const key = doc_metadata.hash_to_key(hash);
+        return try self.resolver.resolve(&key, null);
+    }
+
+    /// Free the metadata in a partly built value (for error paths): the
+    /// rest lives in `scratch`.
+    fn free(
+        self: *const Decoder,
+        comptime T: type,
+        value: T,
+    ) void
+    {
+        reflect.free_json(T, self.resolver.allocator, value);
+    }
+
+    fn markers(
+        self: *Decoder,
+        maybe_items: ?flatbuffers.Vector(tlb.Marker),
+    ) ![]schema.Marker
+    {
+        const items = maybe_items orelse return &.{};
+        const result = try self.scratch.alloc(schema.Marker, items.len());
+        var done: usize = 0;
+        errdefer self.free([]schema.Marker, result[0..done]);
+        for (result, 0..)
+            |*slot, i|
+        {
+            const marker = items.get(i);
+            slot.* = .{
+                .name = string(marker.name()),
+                .marked_range = (
+                    if (marker.marked_range())
+                        |range|
+                        interval(range)
+                    else
+                        .init(.{ .start = 0, .end = 0 })
+                ),
+                .color = convert_enum(schema.MarkerColor, marker.color()),
+                .comment = string(marker.comment()),
+                .maybe_metadata_json = try self.metadata(
+                    marker.metadata_hash(),
+                ),
+            };
+            done = i + 1;
+        }
+        return result;
+    }
+
+    fn sample_index_generator(
+        maybe_value: ?tlb.SampleIndexGenerator,
+    ) ?sampling.SampleIndexGenerator
+    {
+        const value = maybe_value orelse return null;
+        return .{
+            .sample_rate_hz = switch (value.sample_rate_hz_type()) {
+                .IntRate => |rate| .{ .Integer = rate.value() },
+                .RationalRate => |rate| .{
+                    .Rational = .{ .num = rate.num(), .den = rate.den() },
+                },
+                .NONE => .{ .Integer = 1 },
+            },
+            .start_index = value.start_index(),
+        };
+    }
+
+    fn media(
+        maybe_value: ?tlb.MediaReference,
+    ) !schema.MediaReference
+    {
+        const value = maybe_value orelse return error.InvalidData;
+        const partition = sample_index_generator(value.discrete_partition());
+        const file = file_bounds(value.bounds());
+        return .{
+            .data_reference = try data_reference(value.data_reference_type()),
+            .maybe_bounds_s = try bounds_m.from_file(file, partition),
+            .bounds_write_policy = bounds_m.policy_of(file),
+            .domain = if (value.domain())
+                |d|
+                switch (d.domain_type()) {
+                    .Time => .time,
+                    .Picture => .picture,
+                    .Audio => .audio,
+                    .Metadata => .metadata,
+                    .Other => .{ .other = string(d.other_name()) },
+                }
+            else
+                .time,
+            .maybe_discrete_partition = partition,
+            .interpolating = convert_enum(
+                schema.ResamplingBehavior,
+                value.interpolating(),
+            ),
+        };
+    }
+
+    fn data_reference(
+        value: tlb.MediaDataReference,
+    ) !schema.MediaDataReference
+    {
+        return switch (value) {
+            .URIReference => |uri| .{
+                .uri = .{ .target_uri = uri.target_uri() },
+            },
+            .SignalReference => |signal| sig_blk: {
+                const gen = signal.signal_generator() orelse {
+                    return error.InvalidData;
+                };
+                break :sig_blk .{
+                    .signal = .{
+                        .signal_generator = .{
+                            .frequency_hz = gen.frequency_hz(),
+                            .amplitude = gen.amplitude(),
+                            .duration_s = .init(gen.duration_s()),
+                            .signal = convert_enum(
+                                @FieldType(sampling.SignalGenerator, "signal"),
+                                gen.signal(),
+                            ),
+                        },
+                    },
+                };
+            },
+            .ImageSequenceReference => |seq| .{
+                .image_sequence = .{
+                    .target_url_base = seq.target_url_base(),
+                    .name_prefix = string(seq.name_prefix()),
+                    .name_suffix = string(seq.name_suffix()),
+                    .frame_zero_padding = seq.frame_zero_padding(),
+                    .missing_frame_policy = convert_enum(
+                        schema.ImageSequenceReference.MissingFramePolicy,
+                        seq.missing_frame_policy(),
+                    ),
+                },
+            },
+            .NullReference, .NONE => .null,
+        };
+    }
+
+    fn topology(
+        self: *Decoder,
+        maybe_value: ?tlb.Topology,
+    ) !topology_m.Topology
+    {
+        const value = maybe_value orelse return .{ .mappings = &.{} };
+        const fb_mappings = value.mappings() orelse {
+            return .{ .mappings = &.{} };
+        };
+        const mappings = try self.scratch.alloc(
+            topology_m.Mapping,
             fb_mappings.len(),
         );
-        for (0..fb_mappings.len())
-            |i|
+        for (mappings, 0..)
+            |*slot, i|
         {
-            mappings[i] = try fb_to_serializable_mapping(
-                allocator,
-                fb_mappings.get(i),
-            );
+            const wrapper = fb_mappings.get(i);
+            slot.* = switch (wrapper.mapping_type()) {
+                .Affine => affine_blk: {
+                    const affine = wrapper.affine() orelse {
+                        return error.InvalidData;
+                    };
+                    const xform = affine.transform() orelse {
+                        return error.InvalidData;
+                    };
+                    break :affine_blk (topology_m.MappingAffine{
+                        .input_bounds_val = .init(
+                            .{
+                                .start = affine.input_bounds_start(),
+                                .end = affine.input_bounds_end(),
+                            },
+                        ),
+                        .input_to_output_xform = .{
+                            .offset = .init(xform.offset),
+                            .scale = .init(xform.scale),
+                        },
+                    }).mapping();
+                },
+                .Linear => linear_blk: {
+                    const linear = wrapper.linear() orelse {
+                        return error.InvalidData;
+                    };
+                    const fb_knots = linear.knots();
+                    const count = if (fb_knots) |k| k.len() else 0;
+                    const knots = try self.scratch.alloc(
+                        curve.ControlPoint,
+                        count,
+                    );
+                    for (knots, 0..)
+                        |*knot, k|
+                    {
+                        const point = fb_knots.?.get(k);
+                        knot.* = .init(
+                            .{ .in = point.in_val, .out = point.out_val },
+                        );
+                    }
+                    break :linear_blk (topology_m.MappingCurveLinearMonotonic{
+                        .input_to_output_curve = .{ .knots = knots },
+                    }).mapping();
+                },
+                .Empty => empty_blk: {
+                    const empty = wrapper.empty() orelse {
+                        break :empty_blk topology_m.MappingEmpty.empty_infinite.mapping();
+                    };
+                    const range = empty.defined_range() orelse {
+                        break :empty_blk topology_m.MappingEmpty.empty_infinite.mapping();
+                    };
+                    break :empty_blk (topology_m.MappingEmpty{
+                        .defined_range = interval(range),
+                    }).mapping();
+                },
+            };
         }
         return .{ .mappings = mappings };
     }
-    return .{ .mappings = &.{} };
-}
 
-/// Convert FlatBuffers MappingWrapper to SerializableMapping
-fn fb_to_serializable_mapping(
-    allocator: Allocator,
-    fb_wrapper: tlb.MappingWrapper,
-) !serializable.SerializableMapping
-{
-    return switch (fb_wrapper.mapping_type()) {
-        .Affine => blk: {
-            if (fb_wrapper.affine())
-                |aff|
-            {
-                if (aff.transform())
-                    |xform|
-                {
-                    break :blk serializable.SerializableMapping{
-                        .affine = .{
-                            .input_bounds_val = .{
-                                aff.input_bounds_start(),
-                                aff.input_bounds_end(),
-                            },
-                            .input_to_output_xform = .{
-                                .offset = xform.offset,
-                                .scale = xform.scale,
-                            },
-                        },
-                    };
-                }
-            }
-            break :blk .empty;
-        },
-        .Linear => blk: {
-            if (fb_wrapper.linear())
-                |lin|
-            {
-                if (lin.knots())
-                    |fb_knots|
-                {
-                    const knots = try allocator.alloc(
-                        serializable.SerializableControlPoint,
-                        fb_knots.len(),
-                    );
-                    for (0..fb_knots.len())
-                        |i|
-                    {
-                        const k = fb_knots.get(i);
-                        knots[i] = .{ k.in_val, k.out_val };
-                    }
-                    break :blk serializable.SerializableMapping{
-                        .linear = .{
-                            .input_bounds_val = .{
-                                lin.input_bounds_start(),
-                                lin.input_bounds_end(),
-                            },
-                            .knots = knots,
-                        },
-                    };
-                }
-            }
-            break :blk .empty;
-        },
-        .Empty => .empty,
-    };
-}
-
-/// Convert FlatBuffers Transition to SerializableTransition
-fn fb_to_serializable_transition(
-    allocator: Allocator,
-    fb_trans: tlb.Transition,
-) !serializable.SerializableTransition
-{
-    // Deserialize container children if present
-    const container = if (fb_trans.container())
-        |c|
-        try fb_to_serializable_stack(allocator, c)
-    else
-        serializable.SerializableStack{ .name = "", .children = &.{} };
-
-    return .{
-        .name = if (fb_trans.name()) |n| try allocator.dupe(u8, n) else "",
-        .container = container,
-        .kind = try allocator.dupe(u8, fb_trans.kind()),
-        .bounds_s = if (fb_trans.has_bounds()) .{
-            fb_trans.bounds_start(),
-            fb_trans.bounds_end(),
+    fn children(
+        self: *Decoder,
+        maybe_items: ?flatbuffers.Vector(tlb.ComposableWrapper),
+    ) anyerror![]Handle
+    {
+        const items = maybe_items orelse return &.{};
+        const result = try self.scratch.alloc(Handle, items.len());
+        var done: usize = 0;
+        errdefer self.free([]Handle, result[0..done]);
+        for (result, 0..)
+            |*slot, i|
+        {
+            slot.* = try self.item(items.get(i));
+            done = i + 1;
         }
-        else null,
-    };
-}
+        return result;
+    }
 
-/// Convert FlatBuffers SampleIndexGenerator to
-/// SerializableSampleIndexGenerator
-fn fb_to_serializable_sig(
-    fb_sig: tlb.SampleIndexGenerator,
-) serializable.SerializableSampleIndexGenerator
-{
-    return .{
-        .sample_rate_hz = fb_to_serializable_rate(
-            fb_sig.sample_rate_hz_type(),
-        ),
-        .start_index = fb_sig.start_index(),
-    };
-}
+    fn stack(
+        self: *Decoder,
+        maybe_value: ?tlb.Stack,
+    ) !schema.Stack
+    {
+        const value = maybe_value orelse return .empty;
+        const items = try self.children(value.children());
+        errdefer self.free([]Handle, items);
+        return .{
+            .name = string(value.name()),
+            .maybe_bounds_s = maybe_interval(value.bounds()),
+            .children = items,
+            .markers = try self.markers(value.markers()),
+        };
+    }
 
-/// Convert FlatBuffers DiscretePartitionDomainMap to
-/// SerializableDiscretePartitionDomainMap
-fn fb_to_serializable_discrete_partitions(
-    fb_partitions: tlb.DiscretePartitionDomainMap,
-) serializable.SerializableDiscretePartitionDomainMap
-{
-    return .{
-        .picture = if (fb_partitions.picture())
-            |p|
-            fb_to_serializable_sig(p)
-        else
-            null,
-        .audio = if (fb_partitions.audio())
-            |a|
-            fb_to_serializable_sig(a)
-        else
-            null,
-    };
-}
+    fn partitions(
+        maybe_value: ?tlb.DiscretePartitionDomainMap,
+    ) schema.DiscretePartitionDomainMap
+    {
+        const value = maybe_value orelse return .no_discretizations;
+        return .{
+            .picture = sample_index_generator(value.picture()),
+            .audio = sample_index_generator(value.audio()),
+        };
+    }
 
-/// Convert FlatBuffers ComposableWrapper to SerializableComposable
-fn fb_to_serializable_composable(
-    allocator: Allocator,
-    fb_wrapper: tlb.ComposableWrapper,
-) anyerror!SerializableComposable
+    /// A timeline table, except for the root's metadata map (see
+    /// `read_timeline`); a nested timeline's own entries are in its table.
+    fn timeline(
+        self: *Decoder,
+        value: tlb.Timeline,
+        nested: bool,
+    ) !schema.Timeline
+    {
+        const tracks = try self.stack(value.tracks());
+        errdefer self.free(schema.Stack, tracks);
+        const timeline_markers = try self.markers(value.markers());
+        errdefer self.free([]schema.Marker, timeline_markers);
+        return .{
+            .name = string(value.name()),
+            .tracks = tracks,
+            .discrete_space_partitions = .{
+                .presentation = partitions(
+                    value.presentation_discrete_partitions(),
+                ),
+            },
+            .markers = timeline_markers,
+            .metadata_map = (
+                if (!nested or self.skip_metadata) null
+                else if (value.metadata_map())
+                    |fb_map|
+                    std.json.Value{
+                        .object = try fb_to_metadata_map_single_table(
+                            self.resolver.allocator,
+                            fb_map,
+                        ),
+                    }
+                else
+                    null
+            ),
+        };
+    }
+
+    /// A heap copy of `value` (in `scratch`) as a handle.
+    fn handle(
+        self: *Decoder,
+        value: anytype,
+    ) !Handle
+    {
+        errdefer self.free(@TypeOf(value), value);
+        const ptr = try self.scratch.create(@TypeOf(value));
+        ptr.* = value;
+        return .init(ptr);
+    }
+
+    fn item(
+        self: *Decoder,
+        wrapper: tlb.ComposableWrapper,
+    ) anyerror!Handle
+    {
+        switch (wrapper.comp_type()) {
+            .Clip => {
+                const clip = wrapper.clip() orelse return error.InvalidData;
+                const value_media = try media(clip.media());
+                const file = file_bounds(clip.bounds());
+                const maybe_bounds_s = try bounds_m.from_file(
+                    file,
+                    value_media.maybe_discrete_partition,
+                );
+                const maybe_metadata = try self.metadata(clip.metadata_hash());
+                errdefer self.free(?std.json.Value, maybe_metadata);
+                return try self.handle(
+                    schema.Clip{
+                        .name = string(clip.name()),
+                        .maybe_bounds_s = maybe_bounds_s,
+                        .bounds_write_policy = bounds_m.policy_of(file),
+                        .media = value_media,
+                        .maybe_metadata_json = maybe_metadata,
+                        .markers = try self.markers(clip.markers()),
+                    },
+                );
+            },
+            .Gap => {
+                const gap = wrapper.gap() orelse return error.InvalidData;
+                return try self.handle(
+                    schema.Gap{
+                        .name = string(gap.name()),
+                        .bounds_s = (
+                            maybe_interval(gap.bounds())
+                            orelse return error.InvalidData
+                        ),
+                        .markers = try self.markers(gap.markers()),
+                    },
+                );
+            },
+            .Track => {
+                const track = wrapper.track() orelse return error.InvalidData;
+                const items = try self.children(track.children());
+                errdefer self.free([]Handle, items);
+                return try self.handle(
+                    schema.Track{
+                        .name = string(track.name()),
+                        .maybe_bounds_s = maybe_interval(track.bounds()),
+                        .children = items,
+                        .markers = try self.markers(track.markers()),
+                    },
+                );
+            },
+            .Stack => {
+                const value = wrapper.stack() orelse return error.InvalidData;
+                return try self.handle(try self.stack(value));
+            },
+            .Warp => {
+                const warp = wrapper.warp() orelse return error.InvalidData;
+                const child = warp.child() orelse return error.InvalidData;
+                const child_item = try self.item(child);
+                errdefer self.free(Handle, child_item);
+                return try self.handle(
+                    schema.Warp{
+                        .name = string(warp.name()),
+                        .child = child_item,
+                        .transform = try self.topology(warp.transform()),
+                    },
+                );
+            },
+            .Transition => {
+                const transition = (
+                    wrapper.transition() orelse return error.InvalidData
+                );
+                return try self.handle(
+                    schema.Transition{
+                        .name = string(transition.name()),
+                        .container = try self.stack(transition.container()),
+                        .kind = transition.kind(),
+                        .maybe_bounds_s = maybe_interval(transition.bounds()),
+                    },
+                );
+            },
+            .Timeline => {
+                const value = (
+                    wrapper.timeline() orelse return error.InvalidData
+                );
+                return try self.handle(try self.timeline(value, true));
+            },
+        }
+    }
+};
+
+/// `data` as an 8-byte aligned slice (FlatBuffers requires it), copied into
+/// `scratch` if needed.
+fn aligned(
+    scratch: Allocator,
+    data: []const u8,
+) ![]align(8) const u8
 {
-    return switch (fb_wrapper.comp_type()) {
-        .Clip =>
-            .{
-                .clip = if (fb_wrapper.clip())
-                    |c|
-                    try fb_to_serializable_clip(allocator, c)
-                else
-                    .{
-                        .name = "",
-                        .bounds_s = null,
-                        .media = .{
-                            .data_reference = .null,
-                            .bounds_s = null,
-                            .domain = .time,
-                            .discrete_partition = null,
-                        },
-                        .metadata_hash = null,
-                    },
-            },
-        .Gap =>
-            .{
-                .gap = if (fb_wrapper.gap())
-                    |g|
-                    try fb_to_serializable_gap(allocator, g)
-                else
-                    .{
-                        .name = "",
-                        .bounds_s = .{ 0.0, 0.0 },
-                    },
-            },
-        .Track =>
-            .{
-                .track = if (fb_wrapper.track())
-                    |t|
-                    try fb_to_serializable_track(allocator, t)
-                else
-                    .{
-                        .name = "",
-                        .children = &.{},
-                    },
-            },
-        .Stack =>
-            .{
-                .stack = if (fb_wrapper.stack())
-                    |s|
-                    try fb_to_serializable_stack(allocator, s)
-                else
-                    .{
-                        .name = "",
-                        .children = &.{},
-                    },
-            },
-        .Warp =>
-            .{
-                .warp = if (fb_wrapper.warp())
-                    |w|
-                    try fb_to_serializable_warp(allocator, w)
-                else
-                    .{
-                        .name = "",
-                        .child = undefined,
-                        .transform = .{ .mappings = &.{} },
-                    },
-            },
-        .Transition =>
-            .{
-                .transition = if (fb_wrapper.transition())
-                    |t|
-                    try fb_to_serializable_transition(allocator, t)
-                else
-                    .{
-                        .name = "",
-                        .container = .{ .name = "", .children = &.{} },
-                        .kind = "",
-                        .bounds_s = null,
-                    },
-            },
-    };
+    if (@intFromPtr(data.ptr) % 8 == 0)
+    {
+        return @alignCast(data);
+    }
+    const copy = try scratch.alignedAlloc(u8, .@"8", data.len);
+    @memcpy(copy, data);
+    return copy;
 }
 
 // ----------------------------------------------------------------------------
-// Timeline Serialization (SerializableTimeline -> FlatBuffers)
+// Timeline documents (.tlb)
 // ----------------------------------------------------------------------------
+//
+// [0..16]                 header (magic, format version, metadata offset)
+// [16..metadata_offset]   Timeline table (its metadata_map is not set)
+// [metadata_offset..]     MetadataMap table: the document's metadata map
+//                         (only if metadata_offset > 0)
+//
+// The separate metadata segment lets readers skip metadata entirely.
 
-/// Serialize a SerializableTimeline to FlatBuffers format, preserving
-/// metadata.
-/// This is the preferred method when you need to preserve metadata through
-/// the binary format.
-pub fn serialize_from_serializable_timeline(
-    doc: serializable.Document(SerializableTimeline),
+/// Write `doc` as a TLB document.  Metadata is stored by hash unless
+/// `metadata_mode` is `.no_metadata`.
+fn write_timeline(
     allocator: Allocator,
-    writer: anytype,
+    doc: format_m.Document(*schema.Timeline),
+    metadata_mode: format_m.WriteOptions.MetadataMode,
+    writer: *std.Io.Writer,
 ) !void
 {
-    const ser_timeline = doc.content;
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const scratch = arena.allocator();
+
     const enable_timing = build_options.enable_tlb_timing;
     var last_ts: u64 = if (enable_timing) std.c.mach_absolute_time() else 0;
 
-    // Use arena allocator for all temporary allocations during serialization
-    // This dramatically reduces allocation overhead
-    var arena = std.heap.ArenaAllocator.init(allocator);
-    defer arena.deinit();
-    const arena_alloc = arena.allocator();
-
-    // Check if we have non-empty metadata
-    const has_metadata = if (ser_timeline.metadata_map)
-        |mm|
-        mm.fields.count() > 0
-    else
-        false;
-
-    // ========================================================================
-    // Phase 1: Build timeline structure FlatBuffer (without metadata_map)
-    // ========================================================================
-    var timeline_builder = try flatbuffers.Builder.init(arena_alloc);
-
+    var builder = try flatbuffers.Builder.init(scratch);
+    var encoder: Encoder = .{
+        .builder = &builder,
+        .scratch = scratch,
+        .collector = .{ .scratch = scratch },
+        .with_metadata = metadata_mode != .no_metadata,
+    };
+    const root = try encoder.timeline(doc.content, false);
+    try builder.writeRoot(tlb.Timeline, root);
+    const timeline_bytes = try builder.writeAlloc(scratch);
     if (enable_timing)
     {
-        std.debug.print("  [TLB] Builder init: {d:.3}ms\n", .{lap(&last_ts)});
+        std.debug.print("  [TLB] Timeline build: {d:.3}ms\n", .{lap(&last_ts)});
     }
 
-    // Convert children - pre-allocate exact capacity
-    const children: ?[]tlb.ComposableWrapper = if (ser_timeline.children.len
-    > 0) blk: {
-        const c = try arena_alloc.alloc(
-            tlb.ComposableWrapper,
-            ser_timeline.children.len,
-        );
-        for (ser_timeline.children, 0..)
-            |child, i|
-        {
-            c[i] = try serializable_composable_to_fb(
-                &timeline_builder,
-                arena_alloc,
-                child,
-            );
-        }
-        break :blk c;
+    if (encoder.with_metadata)
+    {
+        try encoder.collector.add_own(doc.content.metadata_map);
     }
-    else null;
-
+    var metadata_bytes: []const u8 = &.{};
+    if (encoder.collector.result())
+        |map|
+    {
+        var metadata_builder = try flatbuffers.Builder.init(scratch);
+        const fb_map = (
+            try metadata_map_to_fb(&metadata_builder, scratch, map)
+        ).?;
+        try metadata_builder.writeRoot(tlb.MetadataMap, fb_map);
+        metadata_bytes = try metadata_builder.writeAlloc(scratch);
+    }
     if (enable_timing)
     {
-        std.debug.print(
-            "  [TLB] Children conversion: {d:.3}ms\n",
-            .{lap(&last_ts)},
-        );
+        std.debug.print("  [TLB] Metadata build: {d:.3}ms\n", .{lap(&last_ts)});
     }
 
-    // Convert discrete partitions
-    const discrete_partitions = try serializable_discrete_partitions_to_fb(
-        &timeline_builder,
-        ser_timeline.presentation_space_discrete_partitions,
+    const metadata_offset: u64 = (
+        if (metadata_bytes.len > 0) TLB_HEADER_SIZE + timeline_bytes.len
+        else 0
     );
-
-    // Build Timeline root WITHOUT metadata_map (it will be stored separately)
-    const timeline_ref = try timeline_builder.writeTable(
-        tlb.Timeline,
-        .{
-            .schema_version = doc.schema_version,
-            .name = ser_timeline.name,
-            .children = children,
-            .presentation_space_discrete_partitions = discrete_partitions,
-            // Metadata stored separately for efficient skipping
-            .metadata_map = null,
-        },
-    );
-
-    try timeline_builder.writeRoot(tlb.Timeline, timeline_ref);
-    const timeline_bytes = try timeline_builder.writeAlloc(arena_alloc);
-
-    if (enable_timing)
-    {
-        std.debug.print(
-            "  [TLB] Timeline build: {d:.3}ms\n",
-            .{lap(&last_ts)},
-        );
-    }
-
-    // ========================================================================
-    // Phase 2: Build metadata FlatBuffer separately (if present)
-    // ========================================================================
-    var metadata_bytes: ?[]const u8 = null;
-    if (has_metadata)
-    {
-        var metadata_builder = try flatbuffers.Builder.init(arena_alloc);
-        const metadata_fb = try metadata_map_to_fb(
-            &metadata_builder,
-            arena_alloc,
-            ser_timeline.metadata_map.?,
-        );
-        if (metadata_fb)
-            |mfb|
-        {
-            try metadata_builder.writeRoot(tlb.MetadataMap, mfb);
-            metadata_bytes = try metadata_builder.writeAlloc(arena_alloc);
-        }
-    }
-
-    if (enable_timing)
-    {
-        std.debug.print(
-            "  [TLB] Metadata conversion: {d:.3}ms\n",
-            .{lap(&last_ts)},
-        );
-    }
-
-    // ========================================================================
-    // Phase 3: Write header + timeline data + metadata data
-    // ========================================================================
-    // Calculate metadata_offset: position where metadata starts (after header
-    // + timeline)
-    // No metadata
-    const metadata_offset: u64 = if (metadata_bytes != null) (
-        TLB_HEADER_SIZE
-        + timeline_bytes.len
-    )
-    else 0;
-    // Write header with correct metadata_offset
     try write_header(writer, metadata_offset);
-
-    // Write timeline structure
     try writer.writeAll(timeline_bytes);
-
-    // Write metadata if present
-    if (metadata_bytes)
-        |mb|
-    {
-        try writer.writeAll(mb);
-    }
+    try writer.writeAll(metadata_bytes);
 }
 
-// ----------------------------------------------------------------------------
-// Timeline Deserialization (FlatBuffers -> SerializableTimeline)
-// ----------------------------------------------------------------------------
-
-/// Deserialize FlatBuffers data directly to SerializableTimeline, preserving
-/// metadata. This is useful when you need to output to ziggy format while
-/// preserving metadata.
-///
-/// When content_filter == .all_except_metadata, the metadata_map is not
-/// parsed, providing significant performance gains for large files with
-/// extensive metadata. The resulting SerializableTimeline will have
-/// metadata_map = null.
-///
-/// The TLB format stores timeline structure and metadata in separate
-/// FlatBuffer segments: - [0..16]: Header with metadata_offset -
-/// [16..metadata_offset]: Timeline structure (without metadata_map) -
-/// [metadata_offset..]: Metadata FlatBuffer (if metadata_offset > 0)
-pub fn deserialize_to_serializable_timeline(
+/// Read a TLB document.  The result owns all of its memory (decoding
+/// happens in a scratch arena, then the result is deep-copied).
+fn read_timeline(
     allocator: Allocator,
     data: []const u8,
     content_filter: format_m.ReadOptions.ContentFilter,
-) !serializable.Document(SerializableTimeline)
+) !format_m.Document(*schema.Timeline)
 {
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const scratch = arena.allocator();
+
     const header = try read_header(data);
-
-    const skip_metadata = content_filter == .all_except_metadata;
-
-    // Determine timeline data range based on metadata_offset
-    // If metadata_offset > TLB_HEADER_SIZE, metadata is stored separately
-    const has_separate_metadata = (
+    const has_metadata = (
         header.metadata_offset > TLB_HEADER_SIZE
         and header.metadata_offset < data.len
     );
-
-    // Timeline data: from header end to metadata start (or end of file)
-    const timeline_end: usize = if (has_separate_metadata) @intCast(
-        header.metadata_offset,
-    )
-    else data.len;
-
-    const fb_data = data[TLB_HEADER_SIZE..timeline_end];
-
-    // FlatBuffers requires 8-byte alignment. Copy to aligned buffer if
-    // needed.
-    const needs_timeline_copy = @intFromPtr(fb_data.ptr) % 8 != 0;
-    const aligned_data: []align(8) const u8 = (
-        if (!needs_timeline_copy) @alignCast(fb_data)
-        else
-        blk: {
-            const aligned_copy = try allocator.alignedAlloc(
-                u8,
-                .@"8",
-                fb_data.len,
-            );
-            @memcpy(aligned_copy, fb_data);
-            break :blk aligned_copy;
-        }
+    const timeline_end: usize = (
+        if (has_metadata) @intCast(header.metadata_offset)
+        else data.len
     );
-    defer if (needs_timeline_copy)
-    {
-        allocator.free(@constCast(aligned_data));
+
+    const fb_timeline = try flatbuffers.decodeRoot(
+        tlb.Timeline,
+        try aligned(scratch, data[TLB_HEADER_SIZE..timeline_end]),
+    );
+    try check_readable_version(fb_timeline.schema_version());
+
+    // metadata is decoded with `allocator` and handed to the result
+    var decoder: Decoder = .{
+        .scratch = scratch,
+        .resolver = .{ .allocator = allocator, .scratch = scratch },
+        .skip_metadata = content_filter == .all_except_metadata,
     };
-
-    // Decode root Timeline
-    const fb_timeline = (
-        try flatbuffers.decodeRoot(tlb.Timeline, aligned_data)
-    );
-
-    // Convert children to SerializableComposable
-    var children: std.ArrayList(SerializableComposable) = .empty;
-    if (fb_timeline.children())
-        |fb_children|
+    errdefer decoder.resolver.deinit();
+    if (has_metadata and !decoder.skip_metadata)
     {
-        try children.ensureTotalCapacity(allocator, fb_children.len());
-        for (0..fb_children.len())
-            |i|
-        {
-            children.appendAssumeCapacity(
-                try fb_to_serializable_composable(
-                    allocator,
-                    fb_children.get(i),
-                ),
-            );
-        }
+        const fb_map = try flatbuffers.decodeRoot(
+            tlb.MetadataMap,
+            try aligned(scratch, data[timeline_end..]),
+        );
+        decoder.resolver.maybe_map = try fb_to_metadata_map_single_table(
+            allocator,
+            fb_map,
+        );
     }
 
-    // Convert metadata if present and requested
-    var metadata_map: ?MetadataMap = null;
-    if (!skip_metadata)
-    {
-        // First check if metadata is embedded in timeline (legacy/inline
-        // format)
-        if (fb_timeline.metadata_map())
-            |fb_metadata|
-        {
-            metadata_map = try fb_to_metadata_map_single_table(
-                allocator,
-                fb_metadata,
-            );
-        }
-        // Then check for separated metadata
-        else if (has_separate_metadata)
-        {
-            const metadata_data = data[@intCast(header.metadata_offset)..];
-
-            // FlatBuffers requires 8-byte alignment
-            const needs_copy = @intFromPtr(metadata_data.ptr) % 8 != 0;
-            const aligned_metadata: []align(8) const u8 = (
-                if (!needs_copy) @alignCast(metadata_data)
-                else
-                blk: {
-                    const aligned_copy = try allocator.alignedAlloc(
-                        u8,
-                        .@"8",
-                        metadata_data.len,
-                    );
-                    @memcpy(aligned_copy, metadata_data);
-                    break :blk aligned_copy;
-                }
-            );
-            defer if (needs_copy)
-            {
-                allocator.free(@constCast(aligned_metadata));
-            };
-
-            const fb_metadata = try flatbuffers.decodeRoot(
-                tlb.MetadataMap,
-                aligned_metadata,
-            );
-            metadata_map = try fb_to_metadata_map_single_table(
-                allocator,
-                fb_metadata,
-            );
-        }
-    }
-
-    // Convert discrete partitions if present
-    const discrete_partitions = (
-        if (fb_timeline.presentation_space_discrete_partitions())
-            |p|
-            fb_to_serializable_discrete_partitions(p)
-        else
-            serializable.SerializableDiscretePartitionDomainMap{}
-    );
+    const result = try scratch.create(schema.Timeline);
+    result.* = try decoder.timeline(fb_timeline, false);
+    errdefer decoder.free(schema.Timeline, result.*);
+    result.metadata_map = try decoder.resolver.take_unreferenced();
 
     return .{
-        .schema_version = fb_timeline.schema_version(),
-        .content = .{
-            .name = if (fb_timeline.name())
-                |n|
-                try allocator.dupe(u8, n)
-            else
-                "",
-            .children = try children.toOwnedSlice(allocator),
-            .presentation_space_discrete_partitions = discrete_partitions,
-            .metadata_map = metadata_map,
-        },
+        .schema_version = versioning.CURRENT_SCHEMA_VERSION,
+        .content = try reflect.deep_clone_with(
+            *schema.Timeline,
+            .move,
+            allocator,
+            result,
+        ),
     };
 }
 
 // ----------------------------------------------------------------------------
-// Collection Serialization/Deserialization
+// Collection documents (.tlcb)
 // ----------------------------------------------------------------------------
+//
+// [0..16]   header ("TLCB", format version, 0)
+// [16..]    Collection table, with the document's metadata map inline
 
 /// Collection file format constants - uses "TLCB" magic to distinguish from
 /// Timeline files
@@ -2768,7 +2370,7 @@ pub const TLCB_MAGIC: [4]u8 = .{ 'T', 'L', 'C', 'B' };
 
 /// Write TLCB header (Collection binary format)
 fn write_collection_header(
-    writer: anytype,
+    writer: *std.Io.Writer,
     metadata_offset: u64,
 ) !void
 {
@@ -2795,813 +2397,161 @@ fn read_collection_header(
     return .{ .version = version, .metadata_offset = metadata_offset };
 }
 
-/// Convert SerializableCollectionItem to FlatBuffers CollectionItemWrapper
-fn serializable_collection_item_to_fb(
-    builder: *flatbuffers.Builder,
-    arena_alloc: Allocator,
-    item: serializable.SerializableCollectionItem,
-) !tlb.CollectionItemWrapper
-{
-    return switch (item) {
-        .timeline => |tl| blk: {
-            // Convert children
-            const children: ?[]tlb.ComposableWrapper = (
-                if (tl.children.len > 0) child_blk: {
-                    const c = try arena_alloc.alloc(
-                        tlb.ComposableWrapper,
-                        tl.children.len,
-                    );
-                    for (tl.children, 0..)
-                        |child, i|
-                    {
-                        c[i] = try serializable_composable_to_fb(
-                            builder,
-                            arena_alloc,
-                            child,
-                        );
-                    }
-                    break :child_blk c;
-                }
-                else null
-            );
-
-            // Convert metadata
-            var metadata_fb: ?tlb.MetadataMap = null;
-            if (tl.metadata_map)
-                |mm|
-            {
-                metadata_fb = try metadata_map_to_fb(builder, arena_alloc, mm);
-            }
-
-            // Convert discrete partitions
-            const discrete_partitions = (
-                try serializable_discrete_partitions_to_fb(
-                    builder,
-                    tl.presentation_space_discrete_partitions,
-                )
-            );
-
-            // Convert markers
-            const markers_fb = try serializable_markers_to_fb(
-                builder,
-                tl.markers,
-            );
-
-            // The version lives on the document root only.
-            const timeline_ref = (
-                try builder.writeTable(
-                    tlb.Timeline,
-                    .{
-                        .name = tl.name,
-                        .children = children,
-                        .presentation_space_discrete_partitions = discrete_partitions,
-                        .metadata_map = metadata_fb,
-                        .markers = markers_fb,
-                    },
-                )
-            );
-
-            break :blk try builder.writeTable(
-                tlb.CollectionItemWrapper,
-                .{
-                    .item_type = .TimelineItem,
-                    .timeline = timeline_ref,
-                },
-            );
-        },
-        .track => |track| blk: {
-            const children: ?[]tlb.ComposableWrapper = if (track.children.len
-            > 0) child_blk: {
-                const c = try arena_alloc.alloc(
-                    tlb.ComposableWrapper,
-                    track.children.len,
-                );
-                for (track.children, 0..)
-                    |child, i|
-                {
-                    c[i] = try serializable_composable_to_fb(
-                        builder,
-                        arena_alloc,
-                        child,
-                    );
-                }
-                break :child_blk c;
-            }
-            else null;
-
-            const markers_fb = try serializable_markers_to_fb(
-                builder,
-                track.markers,
-            );
-            const bounds_fb = if (track.bounds_s)
-                |b|
-                try serializable_bounds_to_fb(builder, b)
-            else
-                null;
-
-            const track_ref = try builder.writeTable(
-                tlb.Track,
-                .{
-                    .name = track.name,
-                    .bounds = bounds_fb,
-                    .children = children,
-                    .markers = markers_fb,
-                },
-            );
-
-            break :blk try builder.writeTable(
-                tlb.CollectionItemWrapper,
-                .{
-                    .item_type = .TrackItem,
-                    .track = track_ref,
-                },
-            );
-        },
-        .stack => |stack| blk: {
-            const children: ?[]tlb.ComposableWrapper = if (stack.children.len
-            > 0) child_blk: {
-                const c = try arena_alloc.alloc(
-                    tlb.ComposableWrapper,
-                    stack.children.len,
-                );
-                for (stack.children, 0..)
-                    |child, i|
-                {
-                    c[i] = try serializable_composable_to_fb(
-                        builder,
-                        arena_alloc,
-                        child,
-                    );
-                }
-                break :child_blk c;
-            }
-            else null;
-
-            const markers_fb = try serializable_markers_to_fb(
-                builder,
-                stack.markers,
-            );
-            const bounds_fb = if (stack.bounds_s)
-                |b|
-                try serializable_bounds_to_fb(builder, b)
-            else
-                null;
-
-            const stack_ref = try builder.writeTable(
-                tlb.Stack,
-                .{
-                    .name = stack.name,
-                    .bounds = bounds_fb,
-                    .children = children,
-                    .markers = markers_fb,
-                },
-            );
-
-            break :blk try builder.writeTable(
-                tlb.CollectionItemWrapper,
-                .{
-                    .item_type = .StackItem,
-                    .stack = stack_ref,
-                },
-            );
-        },
-        .clip => |clip| blk: {
-            const media_fb = try serializable_media_ref_to_fb(
-                builder,
-                arena_alloc,
-                clip.media,
-            );
-            const bounds_fb = if (clip.bounds_s)
-                |b|
-                try serializable_bounds_to_fb(builder, b)
-            else
-                null;
-            const markers_fb = try serializable_markers_to_fb(
-                builder,
-                clip.markers,
-            );
-
-            // Convert hex string to u64 for binary storage
-            const hash_val: u64 = if (clip.metadata_hash)
-                |h|
-                serializable.hex_string_to_hash(h) orelse 0
-            else
-                0;
-
-            const clip_ref = try builder.writeTable(
-                tlb.Clip,
-                .{
-                    .name = clip.name,
-                    .bounds = bounds_fb,
-                    .media = media_fb,
-                    .metadata_hash = hash_val,
-                    .markers = markers_fb,
-                },
-            );
-
-            break :blk try builder.writeTable(
-                tlb.CollectionItemWrapper,
-                .{
-                    .item_type = .ClipItem,
-                    .clip = clip_ref,
-                },
-            );
-        },
-        .gap => |gap| blk: {
-            const markers_fb = try serializable_markers_to_fb(
-                builder,
-                gap.markers,
-            );
-
-            const gap_ref = try builder.writeTable(
-                tlb.Gap,
-                .{
-                    .name = gap.name,
-                    .bounds_start = gap.bounds_s[0],
-                    .bounds_end = gap.bounds_s[1],
-                    .markers = markers_fb,
-                },
-            );
-
-            break :blk try builder.writeTable(
-                tlb.CollectionItemWrapper,
-                .{
-                    .item_type = .GapItem,
-                    .gap = gap_ref,
-                },
-            );
-        },
-        .warp => |warp| blk: {
-            const child_wrapper = try serializable_composable_to_fb(
-                builder,
-                arena_alloc,
-                warp.child.*,
-            );
-            const topology_fb = try serializable_topology_to_fb(
-                builder,
-                arena_alloc,
-                warp.transform,
-            );
-
-            const warp_ref = try builder.writeTable(
-                tlb.Warp,
-                .{
-                    .name = warp.name,
-                    .child = child_wrapper,
-                    .transform = topology_fb,
-                },
-            );
-
-            break :blk try builder.writeTable(
-                tlb.CollectionItemWrapper,
-                .{
-                    .item_type = .WarpItem,
-                    .warp = warp_ref,
-                },
-            );
-        },
-        .transition => |trans| blk: {
-            // Convert container stack
-            const container_children: ?[]tlb.ComposableWrapper = (
-                if (trans.container.children.len > 0) child_blk: {
-                    const c = try arena_alloc.alloc(
-                        tlb.ComposableWrapper,
-                        trans.container.children.len,
-                    );
-                    for (trans.container.children, 0..)
-                        |child, i|
-                    {
-                        c[i] = try serializable_composable_to_fb(
-                            builder,
-                            arena_alloc,
-                            child,
-                        );
-                    }
-                    break :child_blk c;
-                }
-                else null
-            );
-
-            const container_bounds_fb = if (trans.container.bounds_s)
-                |b|
-                try serializable_bounds_to_fb(builder, b)
-            else
-                null;
-            const container_markers_fb = try serializable_markers_to_fb(
-                builder,
-                trans.container.markers,
-            );
-
-            const container_ref = try builder.writeTable(
-                tlb.Stack,
-                .{
-                    .name = trans.container.name,
-                    .bounds = container_bounds_fb,
-                    .children = container_children,
-                    .markers = container_markers_fb,
-                },
-            );
-
-            const trans_ref = try builder.writeTable(
-                tlb.Transition,
-                .{
-                    .name = trans.name,
-                    .container = container_ref,
-                    .kind = trans.kind,
-                    .bounds_start = if (trans.bounds_s) |b| b[0] else 0.0,
-                    .bounds_end = if (trans.bounds_s) |b| b[1] else 0.0,
-                    .has_bounds = trans.bounds_s != null,
-                },
-            );
-
-            break :blk try builder.writeTable(
-                tlb.CollectionItemWrapper,
-                .{
-                    .item_type = .TransitionItem,
-                    .transition = trans_ref,
-                },
-            );
-        },
-    };
-}
-
-/// Convert FlatBuffers CollectionItemWrapper to SerializableCollectionItem
-fn fb_to_serializable_collection_item(
+/// Write `doc` as a TLCB document (see `write_timeline`).
+fn write_collection(
     allocator: Allocator,
-    wrapper: tlb.CollectionItemWrapper,
-) !serializable.SerializableCollectionItem
-{
-    return switch (wrapper.item_type()) {
-        .TimelineItem => blk: {
-            const fb_tl = wrapper.timeline() orelse return error.InvalidData;
-
-            // Convert children
-            var children: std.ArrayList(serializable.SerializableComposable) = (
-                .empty
-            );
-            if (fb_tl.children())
-                |fb_children|
-            {
-                try children.ensureTotalCapacity(allocator, fb_children.len());
-                for (0..fb_children.len())
-                    |i|
-                {
-                    children.appendAssumeCapacity(
-                        try fb_to_serializable_composable(
-                            allocator,
-                            fb_children.get(i),
-                        ),
-                    );
-                }
-            }
-
-            // Convert metadata
-            var metadata_map: ?MetadataMap = null;
-            if (fb_tl.metadata_map())
-                |fb_metadata|
-            {
-                metadata_map = try fb_to_metadata_map_single_table(
-                    allocator,
-                    fb_metadata,
-                );
-            }
-
-            // Convert discrete partitions
-            const discrete_partitions = (
-                if (fb_tl.presentation_space_discrete_partitions())
-                    |p|
-                    fb_to_serializable_discrete_partitions(p)
-                else
-                    serializable.SerializableDiscretePartitionDomainMap{}
-            );
-
-            // Convert markers
-            const markers = try fb_to_serializable_markers(
-                allocator,
-                fb_tl.markers(),
-            );
-
-            break :blk .{
-                // Any version on a nested timeline is ignored.
-                .timeline = .{
-                    .name = if (fb_tl.name())
-                        |n|
-                        try allocator.dupe(u8, n)
-                    else
-                        "",
-                    .children = try children.toOwnedSlice(allocator),
-                    .presentation_space_discrete_partitions = discrete_partitions,
-                    .metadata_map = metadata_map,
-                    .markers = markers,
-                },
-            };
-        },
-        .TrackItem => blk: {
-            const fb_track = wrapper.track() orelse return error.InvalidData;
-
-            var children: std.ArrayList(serializable.SerializableComposable) = (
-                .empty
-            );
-            if (fb_track.children())
-                |fb_children|
-            {
-                try children.ensureTotalCapacity(allocator, fb_children.len());
-                for (0..fb_children.len())
-                    |i|
-                {
-                    children.appendAssumeCapacity(
-                        try fb_to_serializable_composable(
-                            allocator,
-                            fb_children.get(i),
-                        ),
-                    );
-                }
-            }
-
-            const markers = try fb_to_serializable_markers(
-                allocator,
-                fb_track.markers(),
-            );
-
-            break :blk .{
-                .track = .{
-                    .name = if (fb_track.name())
-                        |n|
-                        try allocator.dupe(u8, n)
-                    else
-                        "",
-                    .bounds_s = if (fb_track.bounds())
-                        |b|
-                        fb_to_serializable_bounds(b)
-                    else
-                        null,
-                    .children = try children.toOwnedSlice(allocator),
-                    .markers = markers,
-                },
-            };
-        },
-        .StackItem => blk: {
-            const fb_stack = wrapper.stack() orelse return error.InvalidData;
-
-            var children: std.ArrayList(serializable.SerializableComposable) = (
-                .empty
-            );
-            if (fb_stack.children())
-                |fb_children|
-            {
-                try children.ensureTotalCapacity(allocator, fb_children.len());
-                for (0..fb_children.len())
-                    |i|
-                {
-                    children.appendAssumeCapacity(
-                        try fb_to_serializable_composable(
-                            allocator,
-                            fb_children.get(i),
-                        ),
-                    );
-                }
-            }
-
-            const markers = try fb_to_serializable_markers(
-                allocator,
-                fb_stack.markers(),
-            );
-
-            break :blk .{
-                .stack = .{
-                    .name = if (fb_stack.name())
-                        |n|
-                        try allocator.dupe(u8, n)
-                    else
-                        "",
-                    .bounds_s = if (fb_stack.bounds())
-                        |b|
-                        fb_to_serializable_bounds(b)
-                    else
-                        null,
-                    .children = try children.toOwnedSlice(allocator),
-                    .markers = markers,
-                },
-            };
-        },
-        .ClipItem => blk: {
-            const fb_clip = wrapper.clip() orelse return error.InvalidData;
-            const markers = try fb_to_serializable_markers(
-                allocator,
-                fb_clip.markers(),
-            );
-            const fb_media = fb_clip.media() orelse return error.InvalidData;
-            const hash_val = fb_clip.metadata_hash();
-            // Convert u64 back to hex string
-            const hash_str: ?[]const u8 = if (hash_val != 0) (
-                try serializable.hash_to_hex_string(allocator, hash_val)
-            )
-            else null;
-
-            break :blk .{
-                .clip = .{
-                    .name = if (fb_clip.name())
-                        |n|
-                        try allocator.dupe(u8, n)
-                    else
-                        "",
-                    .bounds_s = if (fb_clip.bounds())
-                        |b|
-                        fb_to_serializable_bounds(b)
-                    else
-                        null,
-                    .media = try fb_to_serializable_media_ref(
-                        allocator,
-                        fb_media,
-                    ),
-                    .metadata_hash = hash_str,
-                    .markers = markers,
-                },
-            };
-        },
-        .GapItem => blk: {
-            const fb_gap = wrapper.gap() orelse return error.InvalidData;
-            const markers = try fb_to_serializable_markers(
-                allocator,
-                fb_gap.markers(),
-            );
-
-            break :blk .{
-                .gap = .{
-                    .name = if (fb_gap.name())
-                        |n|
-                        try allocator.dupe(u8, n)
-                    else
-                        "",
-                    .bounds_s = .{
-                        fb_gap.bounds_start(),
-                        fb_gap.bounds_end(),
-                    },
-                    .markers = markers,
-                },
-            };
-        },
-        .WarpItem => blk: {
-            const fb_warp = wrapper.warp() orelse return error.InvalidData;
-
-            // Convert child composable
-            const child_wrapper = fb_warp.child() orelse return (
-                error.InvalidData
-            );
-            const child_composable = try allocator.create(
-                serializable.SerializableComposable,
-            );
-            child_composable.* = try fb_to_serializable_composable(
-                allocator,
-                child_wrapper,
-            );
-
-            // Convert topology
-            const fb_topo = fb_warp.transform() orelse return (
-                error.InvalidData
-            );
-
-            break :blk .{
-                .warp = .{
-                    .name = if (fb_warp.name())
-                        |n|
-                        try allocator.dupe(u8, n)
-                    else
-                        "",
-                    .child = child_composable,
-                    .transform = try fb_to_serializable_topology(
-                        allocator,
-                        fb_topo,
-                    ),
-                },
-            };
-        },
-        .TransitionItem => blk: {
-            const fb_trans = wrapper.transition() orelse return (
-                error.InvalidData
-            );
-
-            // Convert container
-            const fb_container = fb_trans.container() orelse return (
-                error.InvalidData
-            );
-
-            var container_children: std.ArrayList(
-                serializable.SerializableComposable,
-            ) = .empty;
-            if (fb_container.children())
-                |fb_children|
-            {
-                try container_children.ensureTotalCapacity(
-                    allocator,
-                    fb_children.len(),
-                );
-                for (0..fb_children.len())
-                    |i|
-                {
-                    container_children.appendAssumeCapacity(
-                        try fb_to_serializable_composable(
-                            allocator,
-                            fb_children.get(i),
-                        ),
-                    );
-                }
-            }
-
-            const container_markers = try fb_to_serializable_markers(
-                allocator,
-                fb_container.markers(),
-            );
-
-            break :blk .{
-                .transition = .{
-                    .name = if (fb_trans.name())
-                        |n|
-                        try allocator.dupe(u8, n)
-                    else
-                        "",
-                    .container = .{
-                        .name = if (fb_container.name())
-                            |n|
-                            try allocator.dupe(u8, n)
-                        else
-                            "",
-                        .bounds_s = if (fb_container.bounds())
-                            |b|
-                            fb_to_serializable_bounds(b)
-                        else
-                            null,
-                        .children = try container_children.toOwnedSlice(
-                            allocator,
-                        ),
-                        .markers = container_markers,
-                    },
-                    .kind = try allocator.dupe(u8, fb_trans.kind()),
-                    .bounds_s = if (fb_trans.has_bounds()) .{
-                        fb_trans.bounds_start(),
-                        fb_trans.bounds_end(),
-                    }
-                    else null,
-                },
-            };
-        },
-    };
-}
-
-/// Serialize a SerializableCollection to FlatBuffers format (.tlcb).
-pub fn serialize_collection(
-    doc: serializable.Document(serializable.SerializableCollection),
-    allocator: Allocator,
-    writer: anytype,
+    doc: format_m.Document(*schema.Collection),
+    metadata_mode: format_m.WriteOptions.MetadataMode,
+    writer: *std.Io.Writer,
 ) !void
 {
-    const collection = doc.content;
-    // Use arena allocator for all temporary allocations during serialization
     var arena = std.heap.ArenaAllocator.init(allocator);
     defer arena.deinit();
-    const arena_alloc = arena.allocator();
+    const scratch = arena.allocator();
 
-    var builder = try flatbuffers.Builder.init(arena_alloc);
-
-    // Convert children
-    const children: ?[]tlb.CollectionItemWrapper = if (collection.children.len
-    > 0) blk: {
-        const c = try arena_alloc.alloc(
-            tlb.CollectionItemWrapper,
-            collection.children.len,
-        );
-        for (collection.children, 0..)
-            |child, i|
-        {
-            c[i] = try serializable_collection_item_to_fb(
-                &builder,
-                arena_alloc,
-                child,
-            );
-        }
-        break :blk c;
-    }
-    else null;
-
-    // Convert metadata if present
-    var metadata_fb: ?tlb.MetadataMap = null;
-    if (collection.metadata_map)
-        |mm|
+    var builder = try flatbuffers.Builder.init(scratch);
+    var encoder: Encoder = .{
+        .builder = &builder,
+        .scratch = scratch,
+        .collector = .{ .scratch = scratch },
+        .with_metadata = metadata_mode != .no_metadata,
+    };
+    const children = try encoder.children(doc.content.children);
+    if (encoder.with_metadata)
     {
-        metadata_fb = try metadata_map_to_fb(&builder, arena_alloc, mm);
+        try encoder.collector.add_own(doc.content.maybe_metadata_json);
     }
-
-    // Build Collection root
-    const collection_ref = try builder.writeTable(
+    const root = try builder.writeTable(
         tlb.Collection,
         .{
-            .schema_version = doc.schema_version,
-            .name = collection.name,
-            .description = collection.description,
+            .schema_version = versioning.CURRENT_SCHEMA_VERSION,
+            .name = doc.content.name,
+            .description = doc.content.description,
             .children = children,
-            .metadata_map = metadata_fb,
+            .metadata_map = (
+                if (encoder.collector.result())
+                    |map|
+                    try metadata_map_to_fb(&builder, scratch, map)
+                else
+                    null
+            ),
         },
     );
+    try builder.writeRoot(tlb.Collection, root);
 
-    try builder.writeRoot(tlb.Collection, collection_ref);
-
-    // Write TLCB header
     try write_collection_header(writer, 0);
-
-    // Get FlatBuffers data and write
-    const fb_bytes = try builder.writeAlloc(arena_alloc);
-    try writer.writeAll(fb_bytes);
+    try writer.writeAll(try builder.writeAlloc(scratch));
 }
 
-/// Deserialize FlatBuffers data (.tlcb) to SerializableCollection.
-pub fn deserialize_collection(
+/// Read a TLCB document (see `read_timeline`).
+fn read_collection(
     allocator: Allocator,
     data: []const u8,
-) !serializable.Document(serializable.SerializableCollection)
+    content_filter: format_m.ReadOptions.ContentFilter,
+) !format_m.Document(*schema.Collection)
 {
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const scratch = arena.allocator();
+
     _ = try read_collection_header(data);
-
-    // Get FlatBuffers data after header
-    const fb_data = data[TLB_HEADER_SIZE..];
-
-    // FlatBuffers requires 8-byte alignment. Copy to aligned buffer if
-    // needed.
-    const needs_copy = @intFromPtr(fb_data.ptr) % 8 != 0;
-    const aligned_data: []align(8) const u8 = if (!needs_copy) @alignCast(
-        fb_data,
-    )
-    else
-    blk: {
-        const aligned_copy = try allocator.alignedAlloc(
-            u8,
-            .@"8",
-            fb_data.len,
-        );
-        @memcpy(aligned_copy, fb_data);
-        break :blk aligned_copy;
-    };
-    defer if (needs_copy)
-    {
-        allocator.free(@constCast(aligned_data));
-    };
-
-    // Decode root Collection
     const fb_collection = try flatbuffers.decodeRoot(
         tlb.Collection,
-        aligned_data,
+        try aligned(scratch, data[TLB_HEADER_SIZE..]),
     );
+    try check_readable_version(fb_collection.schema_version());
 
-    // Convert children to SerializableCollectionItem
-    var children: std.ArrayList(serializable.SerializableCollectionItem) = (
-        .empty
-    );
-    if (fb_collection.children())
-        |fb_children|
+    // metadata is decoded with `allocator` and handed to the result
+    var decoder: Decoder = .{
+        .scratch = scratch,
+        .resolver = .{ .allocator = allocator, .scratch = scratch },
+        .skip_metadata = content_filter == .all_except_metadata,
+    };
+    errdefer decoder.resolver.deinit();
+    if (!decoder.skip_metadata)
     {
-        try children.ensureTotalCapacity(allocator, fb_children.len());
-        for (0..fb_children.len())
-            |i|
+        if (fb_collection.metadata_map())
+            |fb_map|
         {
-            children.appendAssumeCapacity(
-                try fb_to_serializable_collection_item(
-                    allocator,
-                    fb_children.get(i),
-                ),
+            decoder.resolver.maybe_map = try fb_to_metadata_map_single_table(
+                allocator,
+                fb_map,
             );
         }
     }
 
-    // Convert metadata if present
-    var metadata_map: ?MetadataMap = null;
-    if (fb_collection.metadata_map())
-        |fb_metadata|
-    {
-        metadata_map = try fb_to_metadata_map_single_table(
-            allocator,
-            fb_metadata,
-        );
-    }
+    const result = try scratch.create(schema.Collection);
+    result.* = .{
+        .name = Decoder.string(fb_collection.name()),
+        .description = Decoder.string(fb_collection.description()),
+        .children = try decoder.children(fb_collection.children()),
+    };
+    errdefer decoder.free(schema.Collection, result.*);
+    result.maybe_metadata_json = try decoder.resolver.take_unreferenced();
 
     return .{
-        .schema_version = fb_collection.schema_version(),
-        .content = .{
-            .name = if (fb_collection.name())
-                |n|
-                try allocator.dupe(u8, n)
-            else
-                "",
-            .description = if (fb_collection.description())
-                |d|
-                try allocator.dupe(u8, d)
-            else
-                "",
-            .children = try children.toOwnedSlice(allocator),
-            .metadata_map = metadata_map,
-        },
+        .schema_version = versioning.CURRENT_SCHEMA_VERSION,
+        .content = try reflect.deep_clone_with(
+            *schema.Collection,
+            .move,
+            allocator,
+            result,
+        ),
     };
 }
 
 // ----------------------------------------------------------------------------
+// Codec interface (see adapter.zig)
+// ----------------------------------------------------------------------------
+
+/// TLB: timeline document in FlatBuffers.
+pub const TimelineCodec = struct {
+    pub fn read(
+        allocator: Allocator,
+        reader: *std.Io.Reader,
+        options: format_m.ReadOptions,
+    ) !format_m.Document(*schema.Timeline)
+    {
+        const buffer = try reader.allocRemaining(allocator, .unlimited);
+        defer allocator.free(buffer);
+        return try read_timeline(allocator, buffer, options.content_filter);
+    }
+
+    pub fn write(
+        allocator: Allocator,
+        doc: format_m.Document(*schema.Timeline),
+        writer: *std.Io.Writer,
+        options: format_m.WriteOptions,
+    ) !void
+    {
+        try write_timeline(allocator, doc, options.metadata_mode, writer);
+    }
+};
+
+/// TLCB: collection document in FlatBuffers.
+pub const CollectionCodec = struct {
+    pub fn read(
+        allocator: Allocator,
+        reader: *std.Io.Reader,
+        options: format_m.ReadOptions,
+    ) !format_m.Document(*schema.Collection)
+    {
+        const buffer = try reader.allocRemaining(allocator, .unlimited);
+        defer allocator.free(buffer);
+        return try read_collection(allocator, buffer, options.content_filter);
+    }
+
+    pub fn write(
+        allocator: Allocator,
+        doc: format_m.Document(*schema.Collection),
+        writer: *std.Io.Writer,
+        options: format_m.WriteOptions,
+    ) !void
+    {
+        try write_collection(allocator, doc, options.metadata_mode, writer);
+    }
+};
+
 // Tests
 // ----------------------------------------------------------------------------
 
@@ -3639,1012 +2589,264 @@ test "header: invalid magic number"
     try std.testing.expectError(error.InvalidData, read_header(&bad_data));
 }
 
-test "flatbufs: direct flatbuffers roundtrip"
-{
-    const allocator = std.testing.allocator;
 
-    // Build FlatBuffers data directly
-    var builder = try flatbuffers.Builder.init(allocator);
-    defer builder.deinit();
+const ascii = @import("ascii.zig");
+const fixtures = @import("test_fixtures.zig");
 
-    // Create a gap wrapper
-    const gap_ref = try builder.writeTable(
-        tlb.Gap,
-        .{
-            .name = "Test Gap",
-            .bounds_start = 0.0,
-            .bounds_end = 5.0,
-        },
-    );
-
-    const gap_wrapper = try builder.writeTable(
-        tlb.ComposableWrapper,
-        .{
-            .comp_type = .Gap,
-            .gap = gap_ref,
-        },
-    );
-
-    // Create timeline with the gap as a child
-    const timeline_ref = try builder.writeTable(
-        tlb.Timeline,
-        .{
-            .schema_version = 1,
-            .name = "Test Timeline",
-            .children = &[_]tlb.ComposableWrapper{gap_wrapper},
-        },
-    );
-
-    try builder.writeRoot(tlb.Timeline, timeline_ref);
-
-    // Get FlatBuffers data
-    const fb_bytes = try builder.writeAlloc(allocator);
-    defer allocator.free(fb_bytes);
-
-    // Write header + FlatBuffers data to buffer
-    var buffer: std.Io.Writer.Allocating = .init(allocator);
-    defer buffer.deinit();
-    try write_header(&buffer.writer, 0);
-    try buffer.writer.writeAll(fb_bytes);
-
-    // Verify header
-    const header = try read_header(buffer.written());
-    try std.testing.expectEqual(TLB_FORMAT_VERSION, header.version);
-
-    // Decode
-    const fb_data = buffer.written()[TLB_HEADER_SIZE..];
-    const aligned_data: []align(8) const u8 = @alignCast(fb_data);
-    const fb_timeline = (
-        try flatbuffers.decodeRoot(tlb.Timeline, aligned_data)
-    );
-
-    // Verify timeline
-    try std.testing.expectEqualStrings("Test Timeline", fb_timeline.name().?);
-    try std.testing.expectEqual(@as(u32, 1), fb_timeline.schema_version());
-
-    // Verify children
-    const children = fb_timeline.children().?;
-    try std.testing.expectEqual(@as(usize, 1), children.len());
-
-    // Verify gap
-    const child = children.get(0);
-    try std.testing.expectEqual(tlb.ComposableType.Gap, child.comp_type());
-    const gap_val = child.gap().?;
-    try std.testing.expectEqualStrings("Test Gap", gap_val.name().?);
-    try std.testing.expectApproxEqAbs(
-        @as(f64, 0.0),
-        gap_val.bounds_start(),
-        0.001,
-    );
-    try std.testing.expectApproxEqAbs(
-        @as(f64, 5.0),
-        gap_val.bounds_end(),
-        0.001,
-    );
-}
-
-// ============================================================================
-// Metadata Separation Tests
-// ============================================================================
-
-test "tlb: metadata_offset written correctly when metadata present"
-{
-    const allocator = std.testing.allocator;
-
-    // Create a simple metadata map
-    var metadata: MetadataMap = .empty;
-    defer metadata.fields.deinit(allocator);
-    var inner: MetadataMap = .empty;
-    defer inner.fields.deinit(allocator);
-    try inner.fields.put(allocator, "test_key", .{ .bytes = "test_value" });
-    try inner.fields.put(allocator, "number", .{ .integer = 42 });
-    try metadata.fields.put(allocator, "test_hash", .{ .kv = inner });
-
-    // Create timeline with metadata
-    const timeline = SerializableTimeline{
-        .name = "Test Timeline",
-        .children = &.{},
-        .metadata_map = metadata,
-        .presentation_space_discrete_partitions = .{},
-    };
-
-    // Serialize
-    var buffer: std.Io.Writer.Allocating = .init(allocator);
-    defer buffer.deinit();
-    try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
-        allocator,
-        &buffer.writer,
-    );
-
-    // Read header and verify metadata_offset is non-zero
-    const header = try read_header(buffer.written());
-    try std.testing.expect(header.metadata_offset > TLB_HEADER_SIZE);
-    try std.testing.expect(header.metadata_offset < buffer.written().len);
-}
-
-test "tlb: metadata_offset is 0 when no metadata"
-{
-    const allocator = std.testing.allocator;
-
-    // Create timeline without metadata
-    const timeline = SerializableTimeline{
-        .name = "No Metadata Timeline",
-        .children = &.{},
-        .metadata_map = null,
-        .presentation_space_discrete_partitions = .{},
-    };
-
-    // Serialize
-    var buffer: std.Io.Writer.Allocating = .init(allocator);
-    defer buffer.deinit();
-    try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
-        allocator,
-        &buffer.writer,
-    );
-
-    // Read header and verify metadata_offset is 0
-    const header = try read_header(buffer.written());
-    try std.testing.expectEqual(@as(u64, 0), header.metadata_offset);
-}
-
-test "tlb: round-trip with metadata preserved"
-{
-    const allocator = std.testing.allocator;
-
-    // Create metadata map with various types
-    var metadata: MetadataMap = .empty;
-    defer metadata.fields.deinit(allocator);
-    var inner: MetadataMap = .empty;
-    defer inner.fields.deinit(allocator);
-    try inner.fields.put(allocator, "string_val", .{ .bytes = "test string" });
-    try inner.fields.put(allocator, "int_val", .{ .integer = 42 });
-    try inner.fields.put(allocator, "float_val", .{ .float = 3.14159 });
-    try inner.fields.put(allocator, "bool_val", .{ .bool = true });
-    try metadata.fields.put(allocator, "test_hash", .{ .kv = inner });
-
-    // Create timeline with metadata
-    const timeline = SerializableTimeline{
-        .name = "Test Timeline",
-        .children = &.{},
-        .metadata_map = metadata,
-        .presentation_space_discrete_partitions = .{},
-    };
-
-    // Serialize
-    var buffer: std.Io.Writer.Allocating = .init(allocator);
-    defer buffer.deinit();
-    try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
-        allocator,
-        &buffer.writer,
-    );
-
-    // Deserialize with metadata
-    var deserialized = try test_decode_tlb(
-        allocator,
-        buffer.written(),
-        .all,
-    );
-    defer deserialized.deinit(allocator);
-
-    // Verify metadata preserved
-    try std.testing.expect(deserialized.metadata_map != null);
-    const result_meta = deserialized.metadata_map.?;
-    const result_hash = result_meta.fields.get("test_hash").?;
-    try std.testing.expect(result_hash == .kv);
-    const result_kv = result_hash.kv;
-    try std.testing.expectEqualStrings(
-        "test string",
-        result_kv.fields.get("string_val").?.bytes,
-    );
-    try std.testing.expectEqual(
-        @as(i64, 42),
-        result_kv.fields.get("int_val").?.integer,
-    );
-    try std.testing.expectApproxEqAbs(
-        @as(f64, 3.14159),
-        result_kv.fields.get("float_val").?.float,
-        0.00001,
-    );
-    try std.testing.expectEqual(true, result_kv.fields.get("bool_val").?.bool);
-}
-
-test "tlb: round-trip without metadata (skip on read)"
-{
-    const allocator = std.testing.allocator;
-
-    // Create metadata map
-    var metadata: MetadataMap = .empty;
-    defer metadata.fields.deinit(allocator);
-    var inner: MetadataMap = .empty;
-    defer inner.fields.deinit(allocator);
-    try inner.fields.put(allocator, "key", .{ .bytes = "value" });
-    try metadata.fields.put(allocator, "test_hash", .{ .kv = inner });
-
-    // Create timeline with metadata
-    const timeline = SerializableTimeline{
-        .name = "Test Timeline",
-        .children = &.{},
-        .metadata_map = metadata,
-        .presentation_space_discrete_partitions = .{},
-    };
-
-    // Serialize with metadata
-    var buffer: std.Io.Writer.Allocating = .init(allocator);
-    defer buffer.deinit();
-    try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
-        allocator,
-        &buffer.writer,
-    );
-
-    // Deserialize WITHOUT metadata
-    var deserialized = try test_decode_tlb(
-        allocator,
-        buffer.written(),
-        .all_except_metadata,
-    );
-    defer deserialized.deinit(allocator);
-
-    // Verify metadata is null but structure preserved
-    try std.testing.expect(deserialized.metadata_map == null);
-    try std.testing.expectEqualStrings("Test Timeline", deserialized.name);
-    try std.testing.expectEqual(@as(usize, 0), deserialized.children.len);
-}
-
-test "tlb: empty metadata_map serialization"
-{
-    const allocator = std.testing.allocator;
-
-    // Create timeline with empty metadata map
-    const empty_map: MetadataMap = .empty;
-
-    const timeline = SerializableTimeline{
-        .name = "Empty Metadata",
-        .children = &.{},
-        .metadata_map = empty_map,
-        .presentation_space_discrete_partitions = .{},
-    };
-
-    // Serialize
-    var buffer: std.Io.Writer.Allocating = .init(allocator);
-    defer buffer.deinit();
-    try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
-        allocator,
-        &buffer.writer,
-    );
-
-    // Empty metadata map should result in metadata_offset = 0 (treated as no
-    // metadata)
-    const header = try read_header(buffer.written());
-    try std.testing.expectEqual(@as(u64, 0), header.metadata_offset);
-}
-
-test "tlb: large metadata handling"
-{
-    const allocator = std.testing.allocator;
-
-    // Create metadata map with many entries
-    var metadata: MetadataMap = .empty;
-    defer metadata.fields.deinit(allocator);
-    var inner: MetadataMap = .empty;
-    // Note: We need to free the dynamically allocated keys as well as the
-    // hashmap
-    defer {
-        var iter = inner.fields.iterator();
-        while (iter.next())
-            |entry|
-        {
-            allocator.free(entry.key_ptr.*);
-        }
-        inner.fields.deinit(allocator);
-    }
-
-    // Add 100 entries
-    var i: usize = 0;
-    while (i < 100)
-        : (i += 1)
-    {
-        var key_buf: [32]u8 = undefined;
-        const key_slice = std.fmt.bufPrint(&key_buf, "key_{d}", .{i})
-        catch unreachable;
-        const key = try allocator.dupe(u8, key_slice);
-        try inner.fields.put(allocator, key, .{ .integer = @intCast(i) });
-    }
-    try metadata.fields.put(allocator, "large_hash", .{ .kv = inner });
-
-    const timeline = SerializableTimeline{
-        .name = "Large Metadata",
-        .children = &.{},
-        .metadata_map = metadata,
-        .presentation_space_discrete_partitions = .{},
-    };
-
-    // Serialize
-    var buffer: std.Io.Writer.Allocating = .init(allocator);
-    defer buffer.deinit();
-    try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
-        allocator,
-        &buffer.writer,
-    );
-
-    // Round-trip verification
-    var result = try test_decode_tlb(allocator, buffer.written(), .all);
-    defer result.deinit(allocator);
-
-    try std.testing.expect(result.metadata_map != null);
-    const result_hash = result.metadata_map.?.fields.get("large_hash").?;
-    try std.testing.expectEqual(
-        @as(usize, 100),
-        result_hash.kv.fields.count(),
-    );
-}
-
-test "tlb: complex nested metadata round-trip"
-{
-    const allocator = std.testing.allocator;
-
-    // Create metadata with nested structures
-    var metadata: MetadataMap = .empty;
-    defer metadata.fields.deinit(allocator);
-    var inner: MetadataMap = .empty;
-    defer inner.fields.deinit(allocator);
-
-    // Add nested KV
-    var nested_kv: MetadataMap = .empty;
-    defer nested_kv.fields.deinit(allocator);
-    try nested_kv.fields.put(
-        allocator,
-        "inner_key",
-        .{ .bytes = "inner_value" },
-    );
-    try inner.fields.put(allocator, "nested_val", .{ .kv = nested_kv });
-
-    // Add array
-    const array_items = try allocator.alloc(MetadataValue, 3);
-    defer allocator.free(array_items);
-    array_items[0] = .{ .integer = 1 };
-    array_items[1] = .{ .integer = 2 };
-    array_items[2] = .{ .integer = 3 };
-    try inner.fields.put(allocator, "array_val", .{ .array = array_items });
-
-    try metadata.fields.put(allocator, "complex_hash", .{ .kv = inner });
-
-    const timeline = SerializableTimeline{
-        .name = "Complex Metadata",
-        .children = &.{},
-        .metadata_map = metadata,
-        .presentation_space_discrete_partitions = .{},
-    };
-
-    // Serialize and round-trip
-    var buffer: std.Io.Writer.Allocating = .init(allocator);
-    defer buffer.deinit();
-    try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
-        allocator,
-        &buffer.writer,
-    );
-
-    var result = try test_decode_tlb(allocator, buffer.written(), .all);
-    defer result.deinit(allocator);
-
-    // Verify nested structure
-    const rm = result.metadata_map.?;
-    const result_hash = rm.fields.get("complex_hash").?.kv;
-
-    // Check nested KV
-    const nested = result_hash.fields.get("nested_val").?.kv;
-    try std.testing.expectEqualStrings(
-        "inner_value",
-        nested.fields.get("inner_key").?.bytes,
-    );
-
-    // Check array
-    const arr = result_hash.fields.get("array_val").?.array;
-    try std.testing.expectEqual(@as(usize, 3), arr.len);
-    try std.testing.expectEqual(@as(i64, 1), arr[0].integer);
-    try std.testing.expectEqual(@as(i64, 2), arr[1].integer);
-    try std.testing.expectEqual(@as(i64, 3), arr[2].integer);
-}
-
-test "tlb: metadata offset points to correct boundary"
-{
-    const allocator = std.testing.allocator;
-
-    // Create timeline with metadata
-    var metadata: MetadataMap = .empty;
-    defer metadata.fields.deinit(allocator);
-    var inner: MetadataMap = .empty;
-    defer inner.fields.deinit(allocator);
-    try inner.fields.put(allocator, "key", .{ .bytes = "value" });
-    try metadata.fields.put(allocator, "hash", .{ .kv = inner });
-
-    const timeline = SerializableTimeline{
-        .name = "Test",
-        .children = &.{},
-        .metadata_map = metadata,
-        .presentation_space_discrete_partitions = .{},
-    };
-
-    // Serialize
-    var buffer: std.Io.Writer.Allocating = .init(allocator);
-    defer buffer.deinit();
-    try serialize_from_serializable_timeline(
-        .{ .schema_version = 1, .content = timeline },
-        allocator,
-        &buffer.writer,
-    );
-
-    const header = try read_header(buffer.written());
-
-    // Verify: timeline data ends at metadata_offset, metadata starts there
-    // metadata_offset should be > TLB_HEADER_SIZE (16) and < total buffer
-    // length
-    try std.testing.expect(header.metadata_offset > TLB_HEADER_SIZE);
-    try std.testing.expect(header.metadata_offset < buffer.written().len);
-
-    // The data at metadata_offset should be valid FlatBuffers metadata
-    // We can verify by attempting to decode the timeline portion only
-    const timeline_data = (
-        buffer.written()[TLB_HEADER_SIZE..header.metadata_offset]
-    );
-    const aligned_timeline: []align(8) const u8 = if (@intFromPtr(
-        timeline_data.ptr,
-    ) % 8 == 0) @alignCast(timeline_data)
-    else
-    blk: {
-        const aligned_copy = try allocator.alignedAlloc(
-            u8,
-            .@"8",
-            timeline_data.len,
-        );
-        @memcpy(aligned_copy, timeline_data);
-        break :blk aligned_copy;
-    };
-    defer if (@intFromPtr(timeline_data.ptr) % 8 != 0)
-    {
-        allocator.free(@constCast(aligned_timeline));
-    };
-
-    // Should be able to decode timeline without metadata
-    const fb_timeline = try flatbuffers.decodeRoot(
-        tlb.Timeline,
-        aligned_timeline,
-    );
-    try std.testing.expectEqualStrings("Test", fb_timeline.name().?);
-    // Timeline portion should have null metadata_map (it's stored separately)
-    try std.testing.expect(fb_timeline.metadata_map() == null);
-}
-
-// ============================================================================
-// Roundtrip Tests - verify TLA -> TLB -> TLA preserves all data
-// ============================================================================
-
-/// Test helper: encode a SerializableTimeline as TLA text (owned).
-fn test_tla_text(
+/// Test helper: encode `content` (a `*Timeline` / `*Collection`) with a
+/// codec namespace into a buffer allocated with `allocator`.
+fn test_encode(
+    comptime Codec: type,
     allocator: Allocator,
-    timeline: serializable.SerializableTimeline,
+    content: anytype,
+    metadata_mode: format_m.WriteOptions.MetadataMode,
 ) ![]u8
 {
     var out: std.Io.Writer.Allocating = .init(allocator);
-    errdefer out.deinit();
-    try ascii.TimelineCodec.write(
+    try Codec.write(
         allocator,
-        .{ .schema_version = 1, .content = timeline },
+        .{
+            .schema_version = versioning.CURRENT_SCHEMA_VERSION,
+            .content = content,
+        },
         &out.writer,
-        .{},
+        .{ .metadata_mode = metadata_mode },
     );
-    return try out.toOwnedSlice();
+    return out.written();
 }
 
-/// Test helper: read a TLA file as a SerializableTimeline.
-fn test_read_tla_file(
+/// Test helper: decode `bytes` with a codec namespace.
+fn test_decode(
+    comptime Codec: type,
     allocator: Allocator,
-    io: std.Io,
-    path: []const u8,
-) !serializable.SerializableTimeline
-{
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(
-        io,
-        path,
-        allocator,
-        .unlimited,
-    );
-    defer allocator.free(bytes);
-    var reader: std.Io.Reader = .fixed(bytes);
-    return (try ascii.TimelineCodec.read(allocator, &reader, .{})).content;
-}
-
-/// Test helper: decode TLB bytes to just the timeline content.
-fn test_decode_tlb(
-    allocator: Allocator,
-    data: []const u8,
+    bytes: []const u8,
     content_filter: format_m.ReadOptions.ContentFilter,
-) !SerializableTimeline
+) !@FieldType(
+    @typeInfo(@typeInfo(@TypeOf(Codec.read)).@"fn".return_type.?)
+        .error_union.payload,
+    "content",
+)
 {
-    const doc = try deserialize_to_serializable_timeline(
-        allocator,
-        data,
-        content_filter,
-    );
-    return doc.content;
+    var reader: std.Io.Reader = .fixed(bytes);
+    return (
+        try Codec.read(
+            allocator,
+            &reader,
+            .{ .content_filter = content_filter },
+        )
+    ).content;
 }
 
-/// Helper to run a single roundtrip test given file paths
-fn run_roundtrip_test_from_paths(
-    allocator: Allocator,
-    io: std.Io,
-    tla_path: []const u8,
-    tlb_path: []const u8,
-) !bool
+test "tlb: every type, field and variant round-trips losslessly"
 {
-    // Read and parse the TLA file
-    var arena = std.heap.ArenaAllocator.init(allocator);
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    const timeline_from_tla = try test_read_tla_file(
-        arena.allocator(),
-        io,
-        tla_path,
-    );
+    const allocator = arena.allocator();
 
-    // Serialize TLA timeline to TLA string (normalized)
-    const tla_output = try test_tla_text(
-        allocator,
-        timeline_from_tla,
-    );
-    defer allocator.free(tla_output);
-
-    // Read the TLB file and deserialize to SerializableTimeline
-    const tlb_content = std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
-        tlb_path,
-        allocator,
-        .unlimited,
-    )
-    catch |err| {
-        test_print("Failed to read {s}: {}\n", .{ tlb_path, err });
-        return err;
-    };
-    defer allocator.free(tlb_content);
-
-    var timeline_from_tlb = try test_decode_tlb(
-        allocator,
-        tlb_content,
-        .all,
-    );
-    defer timeline_from_tlb.deinit(allocator);
-
-    // Serialize TLB timeline to TLA string
-    const tlb_output = try test_tla_text(
-        allocator,
-        timeline_from_tlb,
-    );
-    defer allocator.free(tlb_output);
-
-    // Compare the outputs
-    return std.mem.eql(u8, tla_output, tlb_output);
-}
-
-/// Collect and run all roundtrip tests from a directory
-fn run_roundtrip_tests_from_dir(
-    allocator: Allocator,
-    io: std.Io,
-    dir_path: []const u8,
-    passed: *usize,
-    failed: *usize,
-) !void
-{
-    var dir = std.Io.Dir.cwd().openDir(
-        std.testing.io,
-        dir_path,
-        .{ .iterate = true },
-    )
-    catch |err| {
-        if (err == error.FileNotFound)
-        {
-            test_print("  Directory not found: {s}\n", .{dir_path});
-            return;
-        }
-        return err;
-    };
-    defer dir.close(std.testing.io);
-
-    // Collect .tla files
-    var tla_files: std.ArrayList([]const u8) = .empty;
-    defer {
-        for (tla_files.items)
-            |f|
-        {
-            allocator.free(f);
-        }
-        tla_files.deinit(allocator);
-    }
-
-    var iter = dir.iterate();
-    while (try iter.next(std.testing.io))
-        |entry|
+    // compared through their TLA text, which shows every field
+    const tl = try fixtures.coverage_timeline(allocator);
+    const collection = try fixtures.coverage_collection(allocator);
+    inline for (
+        .{
+            .{ TimelineCodec, ascii.TimelineCodec, tl },
+            .{ CollectionCodec, ascii.CollectionCodec, collection },
+        },
+    ) |case|
     {
-        if (entry.kind != .file)
+        inline for (.{ .hash_reference, .no_metadata })
+            |mode|
         {
-            continue;
-        }
-
-        if (std.mem.endsWith(u8, entry.name, ".tla"))
-        {
-            try tla_files.append(
-                allocator,
-                try allocator.dupe(u8, entry.name),
+            const binary_data = try test_encode(case[0], allocator, case[2], mode);
+            const back = try test_decode(case[0], allocator, binary_data, .all);
+            try std.testing.expectEqualStrings(
+                try test_encode(case[1], allocator, case[2], mode),
+                try test_encode(case[1], allocator, back, mode),
             );
         }
-    }
 
-    // Sort for consistent ordering
-    std.mem.sort(
-        []const u8,
-        tla_files.items,
-        {},
-        struct {
-            fn less_than(
-                _: void,
-                a: []const u8,
-                b: []const u8,
-            ) bool
-            {
-                return std.mem.lessThan(u8, a, b);
-            }
-        }.less_than,
-    );
-
-    // Run tests
-    for (tla_files.items)
-        |tla_name|
-    {
-        errdefer std.log.err("Error with file: {s}", .{tla_name});
-        const basename = tla_name[0..tla_name.len - 4];
-        const tlb_name = try std.fmt.allocPrint(
+        // without metadata, the read is the document minus its metadata
+        const binary_data = try test_encode(
+            case[0],
             allocator,
-            "{s}.tlb",
-            .{basename},
+            case[2],
+            .hash_reference,
         );
-        defer allocator.free(tlb_name);
-
-        // Check if corresponding .tlb exists
-        dir.access(io, tlb_name, .{}) catch continue;
-
-        // Build full paths
-        const tla_path = try std.fs.path.join(
+        const no_md = try test_decode(
+            case[0],
             allocator,
-            &.{ dir_path, tla_name },
+            binary_data,
+            .all_except_metadata,
         );
-        defer allocator.free(tla_path);
-        const tlb_path = try std.fs.path.join(
-            allocator,
-            &.{ dir_path, tlb_name },
+        try std.testing.expectEqualStrings(
+            try test_encode(case[1], allocator, case[2], .no_metadata),
+            try test_encode(case[1], allocator, no_md, .hash_reference),
         );
-        defer allocator.free(tlb_path);
-
-        // Run the test
-        const test_passed = run_roundtrip_test_from_paths(
-            allocator,
-            io,
-            tla_path,
-            tlb_path,
-        )
-        catch |err| {
-            test_print("  {s}... ERROR: {}\n", .{ basename, err });
-            failed.* += 1;
-            continue;
-        };
-
-        if (test_passed)
-        {
-            test_print("  {s}... OK\n", .{basename});
-            passed.* += 1;
-        }
-        else
-        {
-            test_print("  {s}... MISMATCH\n", .{basename});
-            failed.* += 1;
-        }
     }
 }
 
-test "ascii: parse just_clip.tla and deinit (leak test)"
+test "tlb: reading owns its memory and leaks nothing"
 {
-    const io = std.testing.io;
-
-    // Skip if file doesn't exist
-    std.Io.Dir.cwd().access(std.testing.io, "test_files/just_clip.tla", .{})
-    catch {
-        test_print("Skipping: test_files/just_clip.tla not found\n", .{});
-        return;
-    };
-
-    // Use arena because ziggy.deserializeLeaky returns data referencing the
-    // source buffer
-    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    const allocator = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(allocator);
     defer arena.deinit();
 
-    // Read and parse TLA file
-    const timeline = try test_read_tla_file(
+    const tl_data = try test_encode(
+        TimelineCodec,
         arena.allocator(),
-        io,
-        "test_files/just_clip.tla",
+        try fixtures.coverage_timeline(arena.allocator()),
+        .hash_reference,
     );
+    inline for (.{ .all, .all_except_metadata })
+        |filter|
+    {
+        const tl = try test_decode(TimelineCodec, allocator, tl_data, filter);
+        defer
+        {
+            tl.deinit(allocator);
+            allocator.destroy(tl);
+        }
+        try std.testing.expectEqualStrings("coverage", tl.name);
+    }
 
-    // Basic sanity check
-    try std.testing.expectEqualStrings("Clip-001", timeline.name);
-}
-
-test "binary: deserialize just_warp.tlb and deinit (leak test)"
-{
-    const allocator = std.testing.allocator;
-
-    // Skip if file doesn't exist
-    std.Io.Dir.cwd().access(std.testing.io, "test_files/just_warp.tlb", .{})
-    catch {
-        test_print("Skipping: test_files/just_warp.tlb not found\n", .{});
-        return;
-    };
-
-    // Read TLB file
-    const tlb_content = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
-        "test_files/just_warp.tlb",
-        allocator,
-        .unlimited,
+    const collection_data = try test_encode(
+        CollectionCodec,
+        arena.allocator(),
+        try fixtures.coverage_collection(arena.allocator()),
+        .hash_reference,
     );
-    defer allocator.free(tlb_content);
-
-    // Deserialize to SerializableTimeline
-    var timeline = try test_decode_tlb(
+    const collection = try test_decode(
+        CollectionCodec,
         allocator,
-        tlb_content,
+        collection_data,
         .all,
     );
-    defer timeline.deinit(allocator);
-
-    // Basic sanity check
-    try std.testing.expectEqualStrings("Linear Accel", timeline.name);
-}
-
-test "roundtrip: warp with affine transform"
-{
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-
-    // Skip if files don't exist
-    std.Io.Dir.cwd().access(std.testing.io, "test_files/just_warp.tla", .{})
-    catch {
-        test_print("Skipping: test_files/just_warp.tla not found\n", .{});
-        return;
-    };
-    std.Io.Dir.cwd().access(std.testing.io, "test_files/just_warp.tlb", .{})
-    catch {
-        test_print("Skipping: test_files/just_warp.tlb not found\n", .{});
-        return;
-    };
-
-    const passed = try run_roundtrip_test_from_paths(
-        allocator,
-        io,
-        "test_files/just_warp.tla",
-        "test_files/just_warp.tlb",
-    );
-    try std.testing.expect(passed);
-}
-
-test "roundtrip: warp with bezier transform (linearized)"
-{
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-
-    // Skip if files don't exist
-    std.Io.Dir.cwd().access(io, "test_files/just_warp_bez.tla", .{})
-    catch {
-        test_print("Skipping: test_files/just_warp_bez.tla not found\n", .{});
-        return;
-    };
-    std.Io.Dir.cwd().access(io, "test_files/just_warp_bez.tlb", .{})
-    catch {
-        test_print("Skipping: test_files/just_warp_bez.tlb not found\n", .{});
-        return;
-    };
-
-    const passed = try run_roundtrip_test_from_paths(
-        allocator,
-        io,
-        "test_files/just_warp_bez.tla",
-        "test_files/just_warp_bez.tlb",
-    );
-    try std.testing.expect(passed);
-}
-
-test "roundtrip: transition with container children"
-{
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-
-    // Skip if files don't exist
-    std.Io.Dir.cwd().access(io, "test_files/just_transition.tla", .{})
-    catch {
-        test_print(
-            "Skipping: test_files/just_transition.tla not found\n",
-            .{},
-        );
-        return;
-    };
-    std.Io.Dir.cwd().access(io, "test_files/just_transition.tlb", .{})
-    catch {
-        test_print(
-            "Skipping: test_files/just_transition.tlb not found\n",
-            .{},
-        );
-        return;
-    };
-
-    const passed = try run_roundtrip_test_from_paths(
-        allocator,
-        io,
-        "test_files/just_transition.tla",
-        "test_files/just_transition.tlb",
-    );
-    try std.testing.expect(passed);
-}
-
-test "roundtrip: all test_files"
-{
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-
-    test_print("\nRunning roundtrip tests from test_files/...\n", .{});
-
-    var passed: usize = 0;
-    var failed: usize = 0;
-
-    try run_roundtrip_tests_from_dir(
-        allocator,
-        io,
-        "test_files",
-        &passed,
-        &failed,
-    );
-
-    test_print("test_files: {d} passed, {d} failed\n", .{ passed, failed });
-    try std.testing.expect(failed == 0);
-}
-
-test "roundtrip: all otio_sample_data"
-{
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-
-    test_print("\nRunning roundtrip tests from otio_sample_data/...\n", .{});
-
-    var passed: usize = 0;
-    var failed: usize = 0;
-
-    try run_roundtrip_tests_from_dir(
-        allocator,
-        io,
-        "otio_sample_data",
-        &passed,
-        &failed,
-    );
-
-    test_print(
-        "otio_sample_data: {d} passed, {d} failed\n",
-        .{ passed, failed },
-    );
-    try std.testing.expect(failed == 0);
-}
-
-test "roundtrip: production_test_files (optional)"
-{
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
-
-    // Only run if build option is enabled
-    if (!build_options.include_production_tests)
+    defer
     {
-        test_print(
-            (
-                "\nSkipping production_test_files (use "
-                ++ "-Dinclude_production_tests=true to enable)\n"
-            ),
-            .{},
-        );
-        return error.SkipZigTest;
+        collection.deinit(allocator);
+        allocator.destroy(collection);
     }
-
-    test_print(
-        "\nRunning roundtrip tests from production_test_files/...\n",
-        .{},
-    );
-
-    var passed: usize = 0;
-    var failed: usize = 0;
-
-    try run_roundtrip_tests_from_dir(
-        allocator,
-        io,
-        "production_test_files",
-        &passed,
-        &failed,
-    );
-
-    test_print(
-        "production_test_files: {d} passed, {d} failed\n",
-        .{ passed, failed },
-    );
-    try std.testing.expect(failed == 0);
+    try std.testing.expectEqual(7, collection.children.len);
 }
 
-// ----------------------------------------------------------------------------
-// Codec interface (see adapter.zig)
-// ----------------------------------------------------------------------------
+test "tlb: metadata is a separate segment after the timeline"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
 
-/// TLB: timeline document in FlatBuffers.
-pub const TimelineCodec = struct {
-    pub fn read(
-        allocator: Allocator,
-        reader: *std.Io.Reader,
-        options: format_m.ReadOptions,
-    ) !serializable.Document(serializable.SerializableTimeline)
+    const tl = try fixtures.coverage_timeline(allocator);
+    const data = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+    const header = try read_header(data);
+    try std.testing.expect(header.metadata_offset > TLB_HEADER_SIZE);
+    try std.testing.expect(header.metadata_offset < data.len);
+
+    // the timeline segment alone decodes, without a metadata map
+    const fb_timeline = try flatbuffers.decodeRoot(
+        tlb.Timeline,
+        try aligned(allocator, data[TLB_HEADER_SIZE..@intCast(header.metadata_offset)]),
+    );
+    try std.testing.expectEqualStrings("coverage", fb_timeline.name().?);
+    try std.testing.expect(fb_timeline.metadata_map() == null);
+    try std.testing.expectEqual(
+        versioning.CURRENT_SCHEMA_VERSION,
+        fb_timeline.schema_version(),
+    );
+
+    // no metadata: no segment
+    const no_md = try test_encode(TimelineCodec, allocator, tl, .no_metadata);
+    try std.testing.expectEqual(0, (try read_header(no_md)).metadata_offset);
+    try std.testing.expect(no_md.len < data.len);
+}
+
+test "tlb: unreadable schema versions are rejected"
+{
+    try check_readable_version(versioning.CURRENT_SCHEMA_VERSION);
+    try std.testing.expectError(
+        error.SchemaVersionNewerThanSupported,
+        check_readable_version(versioning.CURRENT_SCHEMA_VERSION + 1),
+    );
+    try std.testing.expectError(
+        error.UpgradeNotSupported,
+        check_readable_version(OLDEST_READABLE_SCHEMA_VERSION - 1),
+    );
+}
+
+/// Expect every `.tlb` in `dir_path` to read to the same timeline as the
+/// `.tla` beside it (compared through their TLA text).
+fn expect_fixtures_match_tla(
+    dir_path: []const u8,
+) !void
+{
+    const io = std.testing.io;
+    var dir = try std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true });
+    defer dir.close(io);
+
+    var count: usize = 0;
+    var iter = dir.iterate();
+    while (try iter.next(io))
+        |entry|
     {
-        const buffer = try reader.allocRemaining(allocator, .unlimited);
-        defer allocator.free(buffer);
+        if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".tlb"))
+        {
+            continue;
+        }
+        var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer arena.deinit();
+        const allocator = arena.allocator();
 
-        return try deserialize_to_serializable_timeline(
-            allocator,
-            buffer,
-            options.content_filter,
-        );
+        const base = entry.name[0 .. entry.name.len - ".tlb".len];
+        const tla_name = try std.fmt.allocPrint(allocator, "{s}.tla", .{base});
+        const tla = try dir.readFileAlloc(io, tla_name, allocator, .unlimited);
+        const tlb_data = try dir.readFileAlloc(io, entry.name, allocator, .unlimited);
+
+        var reader: std.Io.Reader = .fixed(tla);
+        const from_tla = (try ascii.TimelineCodec.read(allocator, &reader, .{})).content;
+        const from_tlb = try test_decode(TimelineCodec, allocator, tlb_data, .all);
+        std.testing.expectEqualStrings(
+            try test_encode(ascii.TimelineCodec, allocator, from_tla, .hash_reference),
+            try test_encode(ascii.TimelineCodec, allocator, from_tlb, .hash_reference),
+        )
+        catch |err| {
+            std.debug.print("(fixture: {s}/{s})\n", .{ dir_path, entry.name });
+            return err;
+        };
+        count += 1;
     }
+    try std.testing.expect(count > 0);
+}
 
-    pub fn write(
-        allocator: Allocator,
-        doc: serializable.Document(serializable.SerializableTimeline),
-        writer: *std.Io.Writer,
-        options: format_m.WriteOptions,
-    ) !void
+test "tlb: fixtures read the same as their tla"
+{
+    try expect_fixtures_match_tla("test_files");
+    try expect_fixtures_match_tla("otio_sample_data");
+    if (build_options.include_production_tests)
     {
-        // TLB always stores metadata by hash reference.
-        _ = options;
-        try serialize_from_serializable_timeline(doc, allocator, writer);
+        try expect_fixtures_match_tla("production_test_files");
     }
-};
+}
 
-/// TLCB: collection document in FlatBuffers.
-pub const CollectionCodec = struct {
-    pub fn read(
-        allocator: Allocator,
-        reader: *std.Io.Reader,
-        options: format_m.ReadOptions,
-    ) !serializable.Document(serializable.SerializableCollection)
-    {
-        // all_except_metadata is applied by the adapter after decoding.
-        _ = options;
-        const buffer = try reader.allocRemaining(allocator, .unlimited);
-        defer allocator.free(buffer);
+test "tlb: a document failing after its metadata was handed out leaks nothing"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
 
-        return try deserialize_collection(allocator, buffer);
-    }
+    // the same structure, but a metadata segment without the markers'
+    // metadata: clips take their entries, then a marker's key is missing
+    const tl = try fixtures.coverage_timeline(allocator);
+    const data = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+    tl.markers[0].maybe_metadata_json = null;
+    const other = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
 
-    pub fn write(
-        allocator: Allocator,
-        doc: serializable.Document(serializable.SerializableCollection),
-        writer: *std.Io.Writer,
-        options: format_m.WriteOptions,
-    ) !void
-    {
-        // TLCB always stores metadata by hash reference.
-        _ = options;
-        try serialize_collection(doc, allocator, writer);
-    }
-};
+    const offset: usize = @intCast((try read_header(data)).metadata_offset);
+    const other_offset: usize = @intCast((try read_header(other)).metadata_offset);
+    const spliced = try std.mem.concat(
+        allocator,
+        u8,
+        &.{ data[0..offset], other[other_offset..] },
+    );
+    try std.testing.expectError(
+        error.UnknownMetadataHash,
+        test_decode(TimelineCodec, std.testing.allocator, spliced, .all),
+    );
+}

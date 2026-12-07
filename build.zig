@@ -304,59 +304,6 @@ pub fn module_with_tests_and_artifact(
     return mod;
 }
 
-/// Schema update step: regenerate tlca.ziggy-schema from tla.ziggy-schema
-/// and tlca_collection.ziggy-schema.part (see generate_tlca_schema.zig).
-///
-/// The generated file is checked into the tree; a unit test in ascii.zig
-/// fails if it is out of date.
-fn update_tlca_schema(
-    b: *std.Build,
-    options: Options,
-) void
-{
-    const schema_dir = "src/opentimelineio/serialization/tla_schema/";
-
-    const update_step = b.step(
-        "update-tlca-schema",
-        (
-            "Regenerate tlca.ziggy-schema from tla.ziggy-schema.  Run after "
-            ++ "changing tla.ziggy-schema or "
-            ++ "tlca_collection.ziggy-schema.part."
-        ),
-    );
-
-    const generator = b.addExecutable(
-        .{
-            .name = "generate-tlca-schema",
-            .root_module = b.createModule(
-                .{
-                    .root_source_file = b.path(
-                        schema_dir ++ "generate_tlca_schema.zig"
-                    ),
-                    .target = options.target,
-                    .optimize = options.optimize,
-                }
-            ),
-        }
-    );
-
-    const run_generator = b.addRunArtifact(generator);
-    const generated = run_generator.captureStdOut(
-        .{ .basename = "tlca.ziggy-schema" }
-    );
-
-    const copy_to_source = b.addUpdateSourceFiles();
-    copy_to_source.step.name = (
-        "UpdateSourceFiles (copy tlca.ziggy-schema -> "
-        ++ schema_dir ++ ")"
-    );
-    copy_to_source.addCopyFileToSource(
-        generated,
-        schema_dir ++ "tlca.ziggy-schema",
-    );
-    update_step.dependOn(&copy_to_source.step);
-}
-
 /// Schema update step: regenerate tlb.zig from tlb.fbs (Schema)
 /// Requires: flatc (FlatBuffers compiler) to be installed and on PATH
 /// Note that both the tlb.fbs and the resulting tlb.zig are checked into the
@@ -903,14 +850,6 @@ pub fn build(
         },
     ).module("wav_io");
 
-    const dep_ziggy = b.dependency(
-        "ziggy",
-        .{
-            .target = options.target,
-            .optimize = options.optimize,
-        }
-    );
-
     const dep_flatbuffers = b.dependency(
         "flatbuffers",
         .{
@@ -924,8 +863,6 @@ pub fn build(
         dep_flatbuffers,
         options,
     );
-
-    update_tlca_schema(b, options);
 
     const string_stuff = module_with_tests_and_artifact(
         "string_stuff",
@@ -1157,7 +1094,6 @@ pub fn build(
                     .{ .name = "treecode", .module = treecode },
                     .{ .name = "sampling", .module = sampling },
                     .{ .name = "build_options", .module = build_options_mod},
-                    .{ .name = "ziggy", .module = dep_ziggy.module("ziggy") },
                     .{ .name = "flatbuffers", .module = dep_flatbuffers.module("flatbuffers") },
                     .{ .name = "tlb_schema", .module = tlb_schema },
                 },
@@ -1367,7 +1303,6 @@ pub fn build(
                 .{ .name = "opentimelineio", .module = opentimelineio },
                 .{ .name = "opentime", .module = opentime },
                 .{ .name = "sampling", .module = sampling },
-                .{ .name = "ziggy", .module = dep_ziggy.module("ziggy") },
             },
         );
 
@@ -1380,7 +1315,6 @@ pub fn build(
             &.{
                 .{ .name = "string_stuff", .module = string_stuff },
                 .{ .name = "opentimelineio", .module = opentimelineio },
-                .{ .name = "ziggy", .module = dep_ziggy.module("ziggy") },
             },
         );
 
@@ -1412,6 +1346,59 @@ pub fn build(
             );
             otiocat_test_step.dependOn(&run_otiocat_tests.step);
             options.test_step.dependOn(otiocat_test_step);
+        }
+
+        try executable(
+            b,
+            "otio-lint-tlz",
+            "Check whether TLZ/TLCZ bundles are valid",
+            "src/apps/otio_lint_tlz.zig",
+            options,
+            &.{
+                .{ .name = "opentimelineio", .module = opentimelineio },
+            },
+        );
+
+        try executable(
+            b,
+            "gen-tlz-corpus",
+            "Regenerate the TLZ conformance corpus",
+            "src/apps/gen_tlz_corpus.zig",
+            options,
+            &.{
+                .{ .name = "opentimelineio", .module = opentimelineio },
+            },
+        );
+
+        // otio-lint-tlz's own unit tests (also run by `zig build test`)
+        {
+            const lint_tests = b.addTest(
+                .{
+                    .name = "test_otio_lint_tlz",
+                    .root_module = b.createModule(
+                        .{
+                            .root_source_file = b.path(
+                                "src/apps/otio_lint_tlz.zig",
+                            ),
+                            .target = options.target,
+                            .optimize = options.optimize,
+                            .imports = &.{
+                                .{ .name = "opentimelineio", .module = opentimelineio },
+                            },
+                        },
+                    ),
+                    .filters = &.{
+                        options.test_filter orelse &.{},
+                    },
+                },
+            );
+            const run_lint_tests = b.addRunArtifact(lint_tests);
+            const lint_test_step = b.step(
+                "test_otio_lint_tlz",
+                "Run unit tests for otio-lint-tlz",
+            );
+            lint_test_step.dependOn(&run_lint_tests.step);
+            options.test_step.dependOn(lint_test_step);
         }
 
         try executable(

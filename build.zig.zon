@@ -20,10 +20,6 @@
             .url = "git+https://github.com/ssteinbach/zig-wav-io.git#af18074e913f34ad41454e3b3769e1754e8bd94f",
             .hash = "zig_wav_io-0.1.0-PYygzHUTAQBFR_oWMxj8MCP3Rc3KKefwAjnu0eGkWfep",
         },
-        .ziggy = .{
-            .url = "git+https://github.com/ssteinbach/ziggy#8c115737db06c44d6cf9dfa602768fa900765d74",
-            .hash = "ziggy-0.3.0-kTg8v8PCCAB6FQFHlKPLc0aRKaw4bTDODvp-qJRPLdL8",
-        },
         .flatbuffers = .{
             .url = "git+https://github.com/ssteinbach/zig-flatbuffers#167ffdff2155c52a8a8317d0e29814a7f4ce80f0",
             .hash = "flatbuffers-0.4.0-Ntd6DmYkAgAP18GEwzxKcEw0okoHfdodAefxkajab6c-",

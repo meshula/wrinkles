@@ -1,37 +1,7 @@
-.schema_version = 1,
+.schema_version = 2,
 .name = "Stress Test - Heavy Metadata",
-.children = [
-    .track(.{
-        .name = "Track-001",
-        .children = [
-            .clip(.{
-                .name = "Clip-With-Metadata",
-                .bounds_s = .continuous([
-                    0,
-                    100,
-                ]),
-                .media = .{
-                    .data_reference = .uri(.{
-                        .target_uri = "file:///media/heavy_metadata_clip.mov",
-                    }),
-                    .bounds_s = .continuous([
-                        0,
-                        100,
-                    ]),
-                    .domain = .picture,
-                },
-                .metadata_hash = "6af6072e677d9019",
-                .markers = [
-                ],
-            }),
-        ],
-        .markers = [
-        ],
-    }),
-],
-.presentation_space_discrete_partitions = .{},
 .metadata_map = {
-    "6af6072e677d9019": {
+    "da627b9e913abb95": {
         "metadata_key_000000": "This is a longer string value for metadata key number 0 with some extra padding to make it larger",
         "metadata_key_000001": 12345,
         "metadata_key_000002": 6.28318,
@@ -21180,5 +21150,28 @@
         "metadata_key_013216": 163151520,
     },
 },
-.markers = [
-],
+.tracks = .{
+    .children = [
+        .track(.{
+            .name = "Track-001",
+            .children = [
+                .clip(.{
+                    .name = "Clip-With-Metadata",
+                    .bounds_s = .continuous([0, 100]),
+                    .media = .{
+                        .data_reference = .uri(.{
+                            .target_uri = "file:///media/heavy_metadata_clip.mov",
+                        }),
+                        .bounds_s = .continuous([0, 100]),
+                        .domain = .picture,
+                    },
+                    .metadata_hash = "da627b9e913abb95",
+                }),
+            ],
+        }),
+    ],
+},
+.discrete_space_partitions = .{
+    .presentation = .{
+    },
+},

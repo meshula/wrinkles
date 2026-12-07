@@ -8,3 +8,8 @@ zig-pkg
 imgui.ini
 production_test_files
 measure_performance.local.txt
+
+# local todo9 database (exported to blackboard.db9script)
+.todo.db9
+.todo.db9-lock
+.todo.db9.todo9-lock

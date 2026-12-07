@@ -249,7 +249,7 @@ cpp_binding/
 | Extension | Description |
 |-----------|-------------|
 | `.otio` | OpenTimelineIO v1 JSON (read-only) |
-| `.tla` | Human-readable text format (Ziggy) |
+| `.tla` | Human-readable text format |
 | `.tlb` | FlatBuffers based Binary format |
 | `.tlz` | ZIP bundle with media references |
 

@@ -1,10 +1,23 @@
-//! TLA / TLCA codec: the human-readable ziggy encoding of timelines and
-//! collections.
+//! TLA / TLCA codec: the human-readable text encoding of timelines and
+//! collections (syntax: see tla_text.zig).
 //!
-//! Reads and writes the intermediate representation defined in
-//! serializable.zig.  Also defines the TLA-only output variants
-//! (`*InlineMetadata`, `*NoMetadata`, `*StrippedMetadata`) used for the
-//! metadata output modes and for skipping metadata while parsing.
+//! Documents are the schema types written by reflection (`tla_text`), with
+//! a few general rules (`file_field_name`, `FileType`):
+//! - optional fields drop their `maybe_` prefix; null fields and fields at
+//!   their default value are omitted
+//! - `Ordinate` is a number; intervals and control points are `[a, b]`
+//! - enums are tags (`.red`) and unions `.tag(value)`; composition handles
+//!   are written as the item they point to (`.clip(.{...})`)
+//!
+//! and two deliberate conversions, in the file views below:
+//! - clip and media bounds are `.discrete([i, j])` (sample indices of the
+//!   media's discrete partition) or `.continuous([a, b])`, following
+//!   `schema.BoundsWritePolicy` (bounds.zig)
+//! - clip and marker metadata is stored once per content hash in the
+//!   document's `metadata_map` (written first) and referenced by
+//!   `metadata_hash`; or inline (`.inline_metadata`), or not at all
+//!   (`.no_metadata`).  Entries of the map that nothing references are the
+//!   root timeline's / collection's own metadata.
 //!
 //! Codec interface (see adapter.zig):
 //!   `TimelineCodec.read` / `.write`   - .tla
@@ -12,586 +25,924 @@
 
 const std = @import("std");
 
-const ziggy = @import("ziggy");
-
 const opentime = @import("opentime");
 const sampling = @import("sampling");
 const curve = @import("curve");
 
 const schema = @import("../schema.zig");
+const json_metadata = @import("../json_metadata.zig");
 
 const versioning = @import("versioning.zig");
-const binary = @import("binary.zig");
 const format_m = @import("format.zig");
-const serializable = @import("serializable.zig");
+const tla_text = @import("tla_text.zig");
+const bounds_m = @import("bounds.zig");
+const reflect = @import("reflect.zig");
+const metadata_map = @import("metadata_map.zig");
 
-// Intermediate representation types and helpers (see serializable.zig)
-const MetadataMap = serializable.MetadataMap;
-const MetadataValue = serializable.MetadataValue;
-const SerializableAffineTransform1D = (
-    serializable.SerializableAffineTransform1D
-);
-const SerializableBezierCurve = serializable.SerializableBezierCurve;
-const SerializableBounds = serializable.SerializableBounds;
-const SerializableClip = serializable.SerializableClip;
-const SerializableCollection = serializable.SerializableCollection;
-const SerializableCollectionItem = serializable.SerializableCollectionItem;
-const SerializableComposable = serializable.SerializableComposable;
-const SerializableContinuousInterval = (
-    serializable.SerializableContinuousInterval
-);
-const SerializableControlPoint = serializable.SerializableControlPoint;
-const SerializableDiscretePartitionDomainMap = (
-    serializable.SerializableDiscretePartitionDomainMap
-);
-const SerializableDomain = serializable.SerializableDomain;
-const SerializableGap = serializable.SerializableGap;
-const SerializableImageSequenceReference = (
-    serializable.SerializableImageSequenceReference
-);
-const SerializableLinearCurve = serializable.SerializableLinearCurve;
-const SerializableMapping = serializable.SerializableMapping;
-const SerializableMappingAffine = serializable.SerializableMappingAffine;
-const SerializableMappingLinear = serializable.SerializableMappingLinear;
-const SerializableMarker = serializable.SerializableMarker;
-const SerializableMediaDataReference = (
-    serializable.SerializableMediaDataReference
-);
-const SerializableMediaReference = serializable.SerializableMediaReference;
-const SerializableRateSpecifier = serializable.SerializableRateSpecifier;
-const SerializableSampleIndexGenerator = (
-    serializable.SerializableSampleIndexGenerator
-);
-const SerializableSignalGenerator = serializable.SerializableSignalGenerator;
-const SerializableSignalReference = serializable.SerializableSignalReference;
-const SerializableStack = serializable.SerializableStack;
-const SerializableTimeline = serializable.SerializableTimeline;
-const SerializableTopology = serializable.SerializableTopology;
-const SerializableTrack = serializable.SerializableTrack;
-const SerializableTransition = serializable.SerializableTransition;
-const SerializableURIReference = serializable.SerializableURIReference;
-const SerializableWarp = serializable.SerializableWarp;
-const bezier_curve_to_serializable = (
-    serializable.bezier_curve_to_serializable
-);
-const linear_curve_to_serializable = (
-    serializable.linear_curve_to_serializable
-);
-const serializable_to_bezier_curve = (
-    serializable.serializable_to_bezier_curve
-);
-const serializable_to_linear_curve = (
-    serializable.serializable_to_linear_curve
-);
-const serializable_to_timeline = serializable.serializable_to_timeline;
+const Timeline = schema.Timeline;
+const Collection = schema.Collection;
+const Clip = schema.Clip;
+const MediaReference = schema.MediaReference;
+const Marker = schema.Marker;
+const Stack = schema.Stack;
+const Handle = schema.references.CompositionItemHandle;
+const Partitions = @FieldType(Timeline, "discrete_space_partitions");
+const Domain = @FieldType(MediaReference, "domain");
+const MetadataMode = format_m.WriteOptions.MetadataMode;
 
-/// A placeholder that consumes one complete ziggy value from the token stream
-/// and discards it without allocating or building any data.
-///
-/// Used in place of fields that should be ignored during deserialization
-/// (for example `metadata_map` when reading with `.all_except_metadata`).
-/// Brackets are counted rather than matched, so a malformed document inside
-/// the skipped value is not detected.
-pub const SkippedValue = struct {
-    pub const ziggy_options: ziggy.Options(@This()) = .{
-        .deserialize = skip,
-        .roles = .any,
+/// Placeholder type for values to discard while parsing (e.g. metadata
+/// when reading with `.all_except_metadata`).
+pub const SkippedValue = tla_text.SkippedValue;
+
+// ----------------------------------------------------------------------------
+// File layout: general rules and file views
+// ----------------------------------------------------------------------------
+
+/// Name of schema field `name` in TLA: optional fields drop their `maybe_`
+/// prefix.
+fn file_field_name(
+    comptime name: []const u8,
+) []const u8
+{
+    const prefix = "maybe_";
+    return (
+        if (comptime std.mem.startsWith(u8, name, prefix)) name[prefix.len..]
+        else name
+    );
+}
+
+/// The type `T` is written as.  `Meta` is the type of inline metadata and
+/// `Map` of a nested timeline's own metadata entries (`SkippedValue` to
+/// discard them while parsing).
+fn FileType(
+    comptime T: type,
+    comptime Meta: type,
+    comptime Map: type,
+) type
+{
+    return switch (T) {
+        opentime.Ordinate => f64,
+        opentime.ContinuousInterval, curve.ControlPoint => [2]f64,
+        MediaReference => MediaReferenceFile,
+        Clip => ClipFile(Meta),
+        Marker => MarkerFile(Meta),
+        Timeline => TimelineFile(Map),
+        else => T,
     };
+}
 
-    fn skip(
-        d: *const ziggy.Deserializer,
-        first: ziggy.Tokenizer.Token,
-        _: bool,
-    ) ziggy.Deserializer.Error!SkippedValue
-    {
-        var depth: usize = 0;
-        var tok = first;
-        while (true)
-        {
-            switch (tok.tag) {
-                .dotlb, .lb, .lsb, .union_case => depth += 1,
-                .rb, .rsb, .rp => {
-                    if (depth == 0)
-                    {
-                        return d.unexpected(tok);
-                    }
-                    depth -= 1;
-                },
-                .eof, .eod, .invalid, .invalid_control => {
-                    return d.unexpected(tok);
-                },
-                else => {},
-            }
-
-            if (depth == 0)
-            {
-                // a multiline string is a run of consecutive `\\` lines
-                if (tok.tag == .bytes_line)
-                {
-                    while (d.peek() == .bytes_line)
-                    {
-                        _ = try d.next();
-                    }
-                }
-                return .{};
-            }
-
-            tok = try d.next();
-        }
-    }
-};
-
-// ----------------------------------------------------------------------------
-// TLA layouts
-// ----------------------------------------------------------------------------
-// TLA files use `serializable.Tree` with `TlaClip`, which stores metadata by
-// hash reference (`metadata_hash`, the default) or inline (`metadata`, for
-// `.inline_metadata` output).  `serializable.convert` maps between these
-// trees and the in-memory `serializable.Core` tree; see the hooks below.
-
-/// A clip as stored in TLA: the `SerializableClip` fields plus inline
-/// `metadata` of type `Meta` (`?MetadataValue`, or `?SkippedValue` to
-/// discard it while parsing).  At most one of `metadata_hash` and
-/// `metadata` may be set.
-fn TlaClip(
+/// A clip as written: bounds in file form, metadata by hash (or inline).
+fn ClipFile(
     comptime Meta: type,
 ) type
 {
     return struct {
         name: []const u8 = "",
-        bounds_s: ?SerializableBounds = null,
-        media: SerializableMediaReference,
-        /// Key of an entry in the enclosing timeline/collection metadata_map.
+        bounds_s: ?bounds_m.FileBounds = null,
+        media: MediaReference,
+        /// Key of the clip's metadata in the document's `metadata_map`.
         metadata_hash: ?[]const u8 = null,
-        /// Metadata stored inline instead of by hash reference.
-        metadata: Meta = null,
-        markers: []SerializableMarker = &.{},
+        /// The clip's metadata stored inline instead.
+        metadata: ?Meta = null,
+        markers: []Marker = &.{},
     };
 }
 
-/// TLA tree: clips with hash references or inline metadata.
-const TlaTree = serializable.Tree(TlaClip(?MetadataValue));
+/// A media reference as written: bounds in file form.
+const MediaReferenceFile = struct {
+    data_reference: schema.MediaDataReference,
+    bounds_s: ?bounds_m.FileBounds = null,
+    domain: Domain,
+    discrete_partition: ?sampling.SampleIndexGenerator = null,
+    interpolating: schema.ResamplingBehavior = .default_from_domain,
+};
 
-/// TLA tree that discards inline clip metadata while parsing.
-const TlaTreeSkipMetadata = serializable.Tree(TlaClip(?SkippedValue));
+/// A marker as written: metadata by hash (or inline).
+fn MarkerFile(
+    comptime Meta: type,
+) type
+{
+    return struct {
+        name: []const u8 = "",
+        marked_range: opentime.ContinuousInterval,
+        color: schema.MarkerColor = .red,
+        comment: []const u8 = "",
+        metadata_hash: ?[]const u8 = null,
+        metadata: ?Meta = null,
+    };
+}
 
-/// File layout of a TLA timeline document: the `Tr.Timeline` fields plus
-/// the document's (required) schema version, with a root `metadata_map` of
-/// type `Map` (`?MetadataMap`, or `SkippedValue` to discard it while
-/// parsing).  Timelines nested in collections are `Tr.Timeline`, which has
-/// no version field (a nested version is an unknown-field error).
-fn TimelineDocument(
-    comptime Tr: type,
+/// A timeline nested in a collection; its own metadata entries are stored
+/// inline.
+fn TimelineFile(
     comptime Map: type,
 ) type
 {
     return struct {
-        pub const schema_name: []const u8 = "Timeline";
-        pub const Tree = Tr;
-
-        /// The document's schema version (required).
-        schema_version: u32,
         name: []const u8 = "",
-        children: []Tr.Composable,
-        presentation_space_discrete_partitions: SerializableDiscretePartitionDomainMap,
-        metadata_map: Map = if (Map == SkippedValue) .{} else null,
-        markers: []SerializableMarker = &.{},
+        metadata_map: ?Map = null,
+        tracks: Stack = .empty,
+        discrete_space_partitions: Partitions = .no_discretizations,
+        markers: []Marker = &.{},
     };
 }
 
-/// File layout of a TLCA collection document: the `Tr.Collection` fields
-/// plus the document's (required) schema version.
-fn CollectionDocument(
-    comptime Tr: type,
+/// A TLA document: the root timeline, with the document's schema version
+/// and metadata map (written first, so readers have it before the clips).
+fn TimelineDocument(
+    comptime Map: type,
 ) type
 {
     return struct {
-        pub const schema_name: []const u8 = "Collection";
-        pub const Tree = Tr;
+        schema_version: u32,
+        name: []const u8 = "",
+        metadata_map: ?Map = null,
+        tracks: Stack = .empty,
+        discrete_space_partitions: Partitions = .no_discretizations,
+        markers: []Marker = &.{},
+    };
+}
 
-        /// The document's schema version (required).
+/// A TLCA document: the root collection, with the document's schema
+/// version and metadata map.
+fn CollectionDocument(
+    comptime Map: type,
+) type
+{
+    return struct {
         schema_version: u32,
         name: []const u8 = "",
         description: []const u8 = "",
-        children: []Tr.CollectionItem,
-        metadata_map: ?MetadataMap = null,
+        metadata_map: ?Map = null,
+        children: []Handle = &.{},
     };
 }
 
-/// Document layout of `content` (a `Tr.Timeline` or `Tr.Collection`) at
-/// `schema_version`.  Borrows every field of `content`.
-fn document_layout(
-    comptime Tr: type,
-    content: anytype,
-    schema_version: u32,
-) (
-    if (@TypeOf(content) == Tr.Timeline) 
-        TimelineDocument(Tr, ?MetadataMap)
-    else CollectionDocument(Tr)
-)
-{
-    const Content = @TypeOf(content);
-    const Layout = if (Content == Tr.Timeline) TimelineDocument(
-        Tr,
-        ?MetadataMap,
-    )
-    else CollectionDocument(Tr);
+/// The type of a document's root `metadata_map` while parsing: handing the
+/// parsed map to the `ReadRules` (`from_file`) lets the clips after it
+/// resolve their hashes in the same pass.
+const RootMap = struct {};
 
-    const content_fields = @typeInfo(Content).@"struct".field_names;
-    comptime std.debug.assert(
-        @typeInfo(Layout).@"struct".field_names.len == content_fields.len + 1,
+// ----------------------------------------------------------------------------
+// Writing
+// ----------------------------------------------------------------------------
+
+/// `tla_text` rules for writing (see `FileType`).  Clip and marker
+/// metadata is added to `collector`'s map as it is written.
+const WriteRules = struct {
+    scratch: std.mem.Allocator,
+    metadata_mode: MetadataMode,
+    collector: metadata_map.Collector,
+
+    pub fn field_name(
+        comptime name: []const u8,
+    ) []const u8
+    {
+        return file_field_name(name);
+    }
+
+    pub const omit_defaults = true;
+
+    pub fn File(
+        comptime T: type,
+    ) type
+    {
+        return FileType(T, std.json.Value, std.json.ObjectMap);
+    }
+
+    pub fn to_file(
+        self: *WriteRules,
+        comptime T: type,
+        value: T,
+    ) tla_text.ConversionError!File(T)
+    {
+        return switch (T) {
+            opentime.Ordinate => value.as(f64),
+            opentime.ContinuousInterval => .{
+                value.start.as(f64),
+                value.end.as(f64),
+            },
+            curve.ControlPoint => .{ value.in.as(f64), value.out.as(f64) },
+            MediaReference => .{
+                .data_reference = value.data_reference,
+                .bounds_s = try bounds_m.to_file(
+                    value.maybe_bounds_s,
+                    value.maybe_discrete_partition,
+                    value.bounds_write_policy,
+                ),
+                .domain = value.domain,
+                .discrete_partition = value.maybe_discrete_partition,
+                .interpolating = value.interpolating,
+            },
+            Clip => clip_blk: {
+                var file: File(Clip) = .{
+                    .name = value.name,
+                    .bounds_s = try bounds_m.to_file(
+                        value.maybe_bounds_s,
+                        value.media.maybe_discrete_partition,
+                        value.bounds_write_policy,
+                    ),
+                    .media = value.media,
+                    .markers = value.markers,
+                };
+                try self.set_metadata(&file, value.maybe_metadata_json);
+                break :clip_blk file;
+            },
+            Marker => marker_blk: {
+                var file: File(Marker) = .{
+                    .name = value.name,
+                    .marked_range = value.marked_range,
+                    .color = value.color,
+                    .comment = value.comment,
+                };
+                try self.set_metadata(&file, value.maybe_metadata_json);
+                break :marker_blk file;
+            },
+            Timeline => .{
+                .name = value.name,
+                .metadata_map = (
+                    if (self.metadata_mode == .no_metadata) null
+                    else metadata_map.own_entries(value.metadata_map)
+                ),
+                .tracks = value.tracks,
+                .discrete_space_partitions = value.discrete_space_partitions,
+                .markers = value.markers,
+            },
+            else => unreachable,
+        };
+    }
+
+    /// Store `maybe_json` on a clip or marker view as the metadata mode
+    /// says.
+    fn set_metadata(
+        self: *WriteRules,
+        file: anytype,
+        maybe_json: ?std.json.Value,
+    ) error{OutOfMemory}!void
+    {
+        const json = maybe_json orelse return;
+        switch (self.metadata_mode) {
+            .hash_reference => {
+                file.metadata_hash = try self.collector.add(json);
+            },
+            .inline_metadata => file.metadata = json,
+            .no_metadata => {},
+        }
+    }
+};
+
+/// Write `doc` (a `*Timeline` or `*Collection` document) as TLA/TLCA with
+/// the given metadata mode, downgrading the text if it asks for an older
+/// schema version.
+fn write_document(
+    comptime Content: type,
+    allocator: std.mem.Allocator,
+    doc: format_m.Document(Content),
+    metadata_mode: MetadataMode,
+    writer: *std.Io.Writer,
+) !void
+{
+    // the views share the document's values; only their containers and
+    // the metadata map are allocated
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const scratch = arena.allocator();
+
+    const current = versioning.CURRENT_SCHEMA_VERSION;
+    if (doc.schema_version == current)
+    {
+        return write_current(
+            Content,
+            scratch,
+            doc.content,
+            metadata_mode,
+            writer,
+        );
+    }
+
+    // an older version: write the current text, then downgrade it
+    var buffer: std.Io.Writer.Allocating = .init(scratch);
+    try write_current(
+        Content,
+        scratch,
+        doc.content,
+        metadata_mode,
+        &buffer.writer,
+    );
+    try writer.writeAll(
+        try downgrade_text(
+            versioning.TextDowngrades,
+            current,
+            scratch,
+            buffer.written(),
+            doc.schema_version,
+        ),
+    );
+}
+
+/// Write `content` as a current-version TLA/TLCA document.
+///
+/// The structure is written first, into a buffer, collecting the metadata
+/// map as clips are written; the document then starts with the map, so
+/// readers have it before the clips that refer to it.
+fn write_current(
+    comptime Content: type,
+    scratch: std.mem.Allocator,
+    content: Content,
+    metadata_mode: MetadataMode,
+    writer: *std.Io.Writer,
+) !void
+{
+    var rules: WriteRules = .{
+        .scratch = scratch,
+        .metadata_mode = metadata_mode,
+        .collector = .{ .scratch = scratch },
+    };
+
+    var body: std.Io.Writer.Allocating = .init(scratch);
+    const is_collection = Content == *Collection;
+    if (is_collection)
+    {
+        const fields: struct { children: []Handle = &.{} } = .{
+            .children = content.children,
+        };
+        try tla_text.write_with(&body.writer, fields, &rules);
+    }
+    else
+    {
+        const fields: struct {
+            tracks: Stack = .empty,
+            discrete_space_partitions: Partitions = .no_discretizations,
+            markers: []Marker = &.{},
+        } = .{
+            .tracks = content.tracks,
+            .discrete_space_partitions = content.discrete_space_partitions,
+            .markers = content.markers,
+        };
+        try tla_text.write_with(&body.writer, fields, &rules);
+    }
+
+    if (metadata_mode != .no_metadata)
+    {
+        try rules.collector.add_own(
+            if (is_collection) content.maybe_metadata_json
+            else content.metadata_map,
+        );
+    }
+    const header: struct {
+        schema_version: u32,
+        name: []const u8 = "",
+        description: []const u8 = "",
+        metadata_map: ?std.json.ObjectMap = null,
+    } = .{
+        .schema_version = versioning.CURRENT_SCHEMA_VERSION,
+        .name = content.name,
+        .description = if (is_collection) content.description else "",
+        .metadata_map = rules.collector.result(),
+    };
+    try tla_text.write_with(writer, header, &rules);
+    try writer.writeAll(body.written());
+}
+
+// ----------------------------------------------------------------------------
+// Reading
+// ----------------------------------------------------------------------------
+
+/// `tla_text` rules for reading (see `FileType`).  With `skip`, metadata
+/// is consumed without being built.
+fn ReadRules(
+    comptime skip: bool,
+) type
+{
+    const Meta = if (skip) SkippedValue else std.json.Value;
+    const Map = if (skip) SkippedValue else std.json.ObjectMap;
+
+    return struct {
+        resolver: metadata_map.Resolver,
+        map_seen: bool = false,
+
+        const Self = @This();
+
+        /// Metadata is allocated with the caller's allocator (see
+        /// `tla_text.json_allocator`), and handed to the result.
+        pub fn json_allocator(
+            self: *const Self,
+        ) std.mem.Allocator
+        {
+            return self.resolver.allocator;
+        }
+
+        pub fn field_name(
+            comptime name: []const u8,
+        ) []const u8
+        {
+            return file_field_name(name);
+        }
+
+        pub const omit_defaults = true;
+
+        pub fn File(
+            comptime T: type,
+        ) type
+        {
+            if (T == RootMap)
+            {
+                return Map;
+            }
+            return FileType(T, Meta, Map);
+        }
+
+        pub fn from_file(
+            self: *Self,
+            comptime T: type,
+            file: File(T),
+        ) tla_text.ConversionError!T
+        {
+            return switch (T) {
+                RootMap => root_blk: {
+                    if (!skip)
+                    {
+                        if (self.map_seen)
+                        {
+                            // read ahead of the parse (see `parse_content`)
+                            reflect.free_json(
+                                std.json.ObjectMap,
+                                self.resolver.allocator,
+                                file,
+                            );
+                        }
+                        else
+                        {
+                            self.resolver.maybe_map = file;
+                        }
+                    }
+                    self.map_seen = true;
+                    break :root_blk .{};
+                },
+                opentime.Ordinate => .init(file),
+                opentime.ContinuousInterval => .{
+                    .start = .init(file[0]),
+                    .end = .init(file[1]),
+                },
+                curve.ControlPoint => .{
+                    .in = .init(file[0]),
+                    .out = .init(file[1]),
+                },
+                MediaReference => .{
+                    .data_reference = file.data_reference,
+                    .maybe_bounds_s = try bounds_m.from_file(
+                        file.bounds_s,
+                        file.discrete_partition,
+                    ),
+                    .bounds_write_policy = bounds_m.policy_of(file.bounds_s),
+                    .domain = file.domain,
+                    .maybe_discrete_partition = file.discrete_partition,
+                    .interpolating = file.interpolating,
+                },
+                Clip => .{
+                    .name = file.name,
+                    .maybe_bounds_s = try bounds_m.from_file(
+                        file.bounds_s,
+                        file.media.maybe_discrete_partition,
+                    ),
+                    .bounds_write_policy = bounds_m.policy_of(file.bounds_s),
+                    .media = file.media,
+                    .maybe_metadata_json = try self.metadata(
+                        file.metadata_hash,
+                        file.metadata,
+                    ),
+                    .markers = file.markers,
+                },
+                Marker => .{
+                    .name = file.name,
+                    .marked_range = file.marked_range,
+                    .color = file.color,
+                    .comment = file.comment,
+                    .maybe_metadata_json = try self.metadata(
+                        file.metadata_hash,
+                        file.metadata,
+                    ),
+                },
+                Timeline => .{
+                    .name = file.name,
+                    .tracks = file.tracks,
+                    .discrete_space_partitions = file.discrete_space_partitions,
+                    .markers = file.markers,
+                    .metadata_map = (
+                        if (skip) null
+                        else if (file.metadata_map)
+                            |obj|
+                            std.json.Value{ .object = obj }
+                        else
+                            null
+                    ),
+                },
+                else => unreachable,
+            };
+        }
+
+        /// The metadata of a clip or marker: inline, or its hash's entry in
+        /// the document's map (see `metadata_map.Resolver`).
+        fn metadata(
+            self: *Self,
+            maybe_hash: ?[]const u8,
+            maybe_inline: ?Meta,
+        ) tla_text.ConversionError!?std.json.Value
+        {
+            if (skip)
+            {
+                if (maybe_hash != null and maybe_inline != null)
+                {
+                    return error.ConflictingClipMetadata;
+                }
+                return null;
+            }
+            else
+            {
+                return try self.resolver.resolve(maybe_hash, maybe_inline);
+            }
+        }
+    };
+}
+
+/// Store where a parse failed in `maybe_out`, if there is one.
+fn report_position(
+    maybe_out: ?*format_m.ParseDiagnostics,
+    diagnostics: tla_text.Diagnostics,
+) void
+{
+    if (maybe_out)
+        |out|
+    {
+        out.* = .{ .line = diagnostics.line, .column = diagnostics.column };
+    }
+}
+
+/// Parse TLA/TLCA text as `Content` (`*Timeline` or `*Collection`) into
+/// `scratch`, except for metadata, which is allocated with `allocator` and
+/// owned by the result (each value exactly once; see
+/// `metadata_map.Resolver`).  The rest points into `source` and `scratch`.
+/// A failing parse frees the metadata it read and, if there is
+/// `maybe_diagnostics`, reports where it failed.
+fn parse_content(
+    comptime Content: type,
+    comptime skip: bool,
+    allocator: std.mem.Allocator,
+    scratch: std.mem.Allocator,
+    source: [:0]const u8,
+    maybe_diagnostics: ?*format_m.ParseDiagnostics,
+) !Content
+{
+    const is_collection = Content == *Collection;
+    const Document = (
+        if (is_collection) CollectionDocument(RootMap)
+        else TimelineDocument(RootMap)
     );
 
-    var result: Layout = undefined;
-    result.schema_version = schema_version;
-    inline for (content_fields)
-        |name|
-    {
-        @field(result, name) = @field(content, name);
-    }
+    var rules: ReadRules(skip) = .{
+        .resolver = .{ .allocator = allocator, .scratch = scratch },
+    };
+    errdefer rules.resolver.deinit();
+
+    var diagnostics: tla_text.Diagnostics = .{};
+    const document = tla_text.parse_with(
+        Document,
+        scratch,
+        source,
+        &diagnostics,
+        &rules,
+    )
+    catch |err| retry: {
+        // a map written after the clips that use it: read it first
+        if (skip or err != error.UnknownMetadataHash or rules.map_seen)
+        {
+            report_position(maybe_diagnostics, diagnostics);
+            return err;
+        }
+        const maybe_span = tla_text.root_field_span(
+            scratch,
+            source,
+            "metadata_map",
+            &diagnostics,
+        )
+        catch |span_err| {
+            report_position(maybe_diagnostics, diagnostics);
+            return span_err;
+        };
+        // no map: the first failure is the one to report
+        const span = maybe_span orelse {
+            report_position(maybe_diagnostics, diagnostics);
+            return err;
+        };
+        rules.resolver.maybe_map = tla_text.parse_span(
+            std.json.ObjectMap,
+            scratch,
+            source,
+            span,
+            allocator,
+            &diagnostics,
+        )
+        catch |map_err| {
+            report_position(maybe_diagnostics, diagnostics);
+            return map_err;
+        };
+        rules.map_seen = true;
+        break :retry tla_text.parse_with(
+            Document,
+            scratch,
+            source,
+            &diagnostics,
+            &rules,
+        )
+        catch |retry_err| {
+            report_position(maybe_diagnostics, diagnostics);
+            return retry_err;
+        };
+    };
+    errdefer reflect.free_json(Document, allocator, document);
+
+    const own = try rules.resolver.take_unreferenced();
+    const result = try scratch.create(@typeInfo(Content).pointer.child);
+    result.* = (
+        if (is_collection) .{
+            .name = document.name,
+            .description = document.description,
+            .children = document.children,
+            .maybe_metadata_json = own,
+        }
+        else .{
+            .name = document.name,
+            .tracks = document.tracks,
+            .discrete_space_partitions = document.discrete_space_partitions,
+            .markers = document.markers,
+            .metadata_map = own,
+        }
+    );
     return result;
 }
 
-/// Write hooks for `.no_metadata`: clear clip hash references and drop the
-/// timeline/collection metadata maps; everything else is shared.
-const StripMetadata = struct {
-    pub const mode: serializable.ConvertMode = .share;
-    pub const Error = error{OutOfMemory};
-
-    pub fn overrides(
-        comptime T: type,
-    ) bool
-    {
-        return (
-            T == SerializableClip
-            or T == SerializableTimeline
-            or T == SerializableCollection
-        );
-    }
-
-    pub fn override(
-        self: *@This(),
-        comptime Src: type,
-        comptime Dst: type,
-        allocator: std.mem.Allocator,
-        value: Src,
-    ) Error!Dst
-    {
-        var result = try serializable.convert_fields(
-            Src,
-            Dst,
-            @This(),
-            self,
-            allocator,
-            value,
-        );
-        if (Src == SerializableClip)
-        {
-            result.metadata_hash = null;
-        }
-        else
-        {
-            result.metadata_map = null;
-        }
-        return result;
-    }
-};
-
-/// Write hooks for `.inline_metadata`: store each clip's metadata inline,
-/// looked up in the metadata map of its enclosing timeline or collection,
-/// and drop the maps; everything else is shared.
-const InlineMetadata = struct {
-    /// Metadata map of the enclosing timeline or collection.
-    maybe_map: ?MetadataMap = null,
-
-    pub const mode: serializable.ConvertMode = .share;
-    pub const Error = error{OutOfMemory};
-
-    pub fn overrides(
-        comptime T: type,
-    ) bool
-    {
-        return StripMetadata.overrides(T);
-    }
-
-    pub fn override(
-        self: *@This(),
-        comptime Src: type,
-        comptime Dst: type,
-        allocator: std.mem.Allocator,
-        value: Src,
-    ) Error!Dst
-    {
-        if (Src == SerializableClip)
-        {
-            var result: Dst = undefined;
-            inline for (@typeInfo(Src).@"struct".field_names)
-                |name|
-            {
-                @field(result, name) = @field(value, name);
-            }
-            result.metadata_hash = null;
-            result.metadata = (
-                if (value.metadata_hash)
-                    |hash|
-                    if (self.maybe_map) |mm| mm.fields.get(hash) else null
-                else
-                    null
-            );
-            return result;
-        }
-
-        // a timeline or collection: its clips use its own map
-        var inner: @This() = .{ .maybe_map = value.metadata_map };
-        var result = try serializable.convert_fields(
-            Src,
-            Dst,
-            @This(),
-            &inner,
-            allocator,
-            value,
-        );
-        result.metadata_map = null;
-        return result;
-    }
-};
-
-/// Read hooks for a parsed TLA tree `Tr`: convert it to the in-memory
-/// tree, moving inline clip metadata into the metadata map of the enclosing
-/// timeline or collection under its content hash (the key
-/// `MetadataContext` would give it), so in memory clips always reference
-/// metadata by hash.  A clip with both a hash and inline metadata is
-/// `error.ConflictingClipMetadata`.
+/// Read a TLA/TLCA document from `reader`.  The result owns all of its
+/// memory: the structure is parsed in a scratch arena and deep-copied into
+/// `allocator`, and the metadata is parsed straight into `allocator` and
+/// moved into the copy.  A rejected document leaks nothing.
 ///
-/// Shares the parsed values (`.share`); `parse_ziggy` copies the result.
-fn FoldInlineMetadata(
-    comptime Tr: type,
-) type
+/// Older documents are upgraded with `versioning.TextUpgrades` before they
+/// are parsed, so the result is always at the current schema version.
+fn read_document(
+    comptime Content: type,
+    allocator: std.mem.Allocator,
+    reader: *std.Io.Reader,
+    options: format_m.ReadOptions,
+) !format_m.Document(Content)
 {
-    return struct {
-        /// Metadata map of the enclosing timeline or collection.
-        map: *?MetadataMap,
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    const scratch = arena.allocator();
 
-        pub const mode: serializable.ConvertMode = .share;
-        pub const Error = error{OutOfMemory, ConflictingClipMetadata};
-
-        pub fn overrides(
-            comptime T: type,
-        ) bool
+    const source = try reader.allocRemainingAlignedSentinel(
+        scratch,
+        .unlimited,
+        .@"1",
+        0,
+    );
+    const current_source = upgrade_text(
+        versioning.TextUpgrades,
+        versioning.CURRENT_SCHEMA_VERSION,
+        scratch,
+        source,
+        if (Content == *Collection) versioning.OLDEST_COLLECTION_VERSION
+        else versioning.OLDEST_TIMELINE_VERSION,
+    )
+    catch |err| {
+        // a syntax error before or in `.schema_version` ends the search
+        // for it: find where
+        if (options.maybe_diagnostics)
+            |out|
         {
-            return (
-                T == Tr.Clip
-                or T == Tr.Timeline
-                or T == Tr.Collection
-            );
-        }
-
-        pub fn override(
-            self: *@This(),
-            comptime Src: type,
-            comptime Dst: type,
-            allocator: std.mem.Allocator,
-            value: Src,
-        ) Error!Dst
-        {
-            if (Src == Tr.Clip)
-            {
-                return try self.fold_clip(allocator, value);
-            }
-            return try convert_with_own_map(Src, Dst, allocator, value);
-        }
-
-        /// Convert a struct with its own `metadata_map` (a timeline, a
-        /// collection or a document layout): its clips fold into that map.
-        pub fn convert_with_own_map(
-            comptime Src: type,
-            comptime Dst: type,
-            allocator: std.mem.Allocator,
-            value: Src,
-        ) Error!Dst
-        {
-            var result: Dst = undefined;
-            result.metadata_map = (
-                if (@FieldType(Src, "metadata_map") == ?MetadataMap) (
-                    value.metadata_map
-                )
-                else null
-            );
-
-            var inner: @This() = .{ .map = &result.metadata_map };
-            const info = @typeInfo(Dst).@"struct";
-            inline for (info.field_names, info.field_types)
-                |name, FieldType|
-            {
-                if (comptime std.mem.eql(u8, name, "metadata_map"))
-                {
-                    continue;
-                }
-                @field(result, name) = try serializable.convert(
-                    @FieldType(Src, name),
-                    FieldType,
-                    @This(),
-                    &inner,
-                    allocator,
-                    @field(value, name),
-                );
-            }
-            return result;
-        }
-
-        fn fold_clip(
-            self: *@This(),
-            allocator: std.mem.Allocator,
-            clip: Tr.Clip,
-        ) Error!SerializableClip
-        {
-            var result: SerializableClip = undefined;
-            inline for (@typeInfo(SerializableClip).@"struct".field_names)
-                |name|
-            {
-                @field(result, name) = @field(clip, name);
-            }
-
-            const inline_value = clip.metadata orelse return result;
-            if (clip.metadata_hash != null)
-            {
-                return error.ConflictingClipMetadata;
-            }
-            if (@TypeOf(inline_value) == MetadataValue)
-            {
-                result.metadata_hash = try self.add(allocator, inline_value);
-            }
-            return result;
-        }
-
-        /// Store `value` in the map under its content hash; return the key.
-        fn add(
-            self: *@This(),
-            allocator: std.mem.Allocator,
-            value: MetadataValue,
-        ) error{OutOfMemory}![]const u8
-        {
-            const json = serializable.metadata_value_to_json(
-                allocator,
-                value,
+            var diagnostics: tla_text.Diagnostics = .{};
+            _ = tla_text.root_field_span(
+                scratch,
+                source,
+                "schema_version",
+                &diagnostics,
             )
-            catch |err| switch (err) {
-                error.OutOfMemory => return error.OutOfMemory,
+            catch blk: {
+                report_position(out, diagnostics);
+                break :blk null;
             };
-            const key = serializable.MetadataContext.hash_key(json);
-
-            if (self.map.* == null)
-            {
-                self.map.* = .empty;
-            }
-            const entry = try self.map.*.?.fields.getOrPut(allocator, &key);
-            if (!entry.found_existing)
-            {
-                entry.key_ptr.* = try allocator.dupe(u8, &key);
-                entry.value_ptr.* = value;
-            }
-            return entry.key_ptr.*;
         }
+        return err;
+    };
+
+    const content = switch (options.content_filter) {
+        .all => try parse_content(
+            Content,
+            false,
+            allocator,
+            scratch,
+            current_source,
+            options.maybe_diagnostics,
+        ),
+        .all_except_metadata => try parse_content(
+            Content,
+            true,
+            allocator,
+            scratch,
+            current_source,
+            options.maybe_diagnostics,
+        ),
+    };
+    errdefer reflect.free_json(Content, allocator, content);
+
+    return .{
+        .schema_version = versioning.CURRENT_SCHEMA_VERSION,
+        .content = try reflect.deep_clone_with(
+            Content,
+            .move,
+            allocator,
+            content,
+        ),
     };
 }
 
 // ----------------------------------------------------------------------------
-// Main Serialization Entry Points (using tla)
+// Schema versions: text steps (see versioning.zig)
 // ----------------------------------------------------------------------------
-// @TODO: collapse these serialize functions that recursively call components
-//        down
 
-/// Serialize a Bezier curve to tla format and write to the provided writer.
-fn serialize_bezier_curve(
-    bezier: curve.Bezier,
-    allocator: std.mem.Allocator,
-    writer: *std.Io.Writer,
-) !void
-{
-    // Convert to serializable format
-    const ser_bezier = try bezier_curve_to_serializable(
-        allocator,
-        bezier,
-    );
-
-    // Use ziggy to serialize
-    try ziggy.serialize(
-        ser_bezier,
-        .{
-            .whitespace = .space_4,
-            .emit_null_fields = false,
-        },
-        writer,
-    );
-}
-
-/// Deserialize a Bezier curve from tla format source string.
-fn deserialize_bezier_curve(
-    allocator: std.mem.Allocator,
+/// The root `.schema_version` of TLA/TLCA text.
+fn text_schema_version(
+    scratch: std.mem.Allocator,
     source: [:0]const u8,
-) !curve.Bezier
+) !u32
 {
-    // Use tla to deserialize
-    var meta: ziggy.Deserializer.Meta = .init;
-    const ser_bezier = try ziggy.deserializeLeaky(
-        SerializableBezierCurve,
-        allocator,
-        source,
-        &meta,
-        .{},
+    const span = (
+        try tla_text.root_field_span(scratch, source, "schema_version", null)
+        orelse return error.MissingField
     );
-
-    // Convert to curve format
-    return try serializable_to_bezier_curve(allocator, ser_bezier);
+    return std.fmt.parseInt(u32, span, 0) catch error.InvalidNumber;
 }
 
-/// Serialize a Linear curve to tla format and write to the provided writer.
-fn serialize_linear_curve(
-    linear: curve.Linear,
-    allocator: std.mem.Allocator,
-    writer: *std.Io.Writer,
-) !void
+/// `source` with its root `.schema_version` set to `version`.
+fn with_schema_version(
+    scratch: std.mem.Allocator,
+    source: []const u8,
+    version: u32,
+) ![:0]const u8
 {
-    // Convert to serializable format
-    const ser_linear = try linear_curve_to_serializable(allocator, linear);
-
-    // Use ziggy to serialize
-    try ziggy.serialize(
-        ser_linear,
-        .{
-            .whitespace = .space_4,
-            .emit_null_fields = false,
-        },
-        writer,
+    const terminated = try scratch.dupeSentinel(u8, source, 0);
+    const span = (
+        try tla_text.root_field_span(
+            scratch,
+            terminated,
+            "schema_version",
+            null,
+        )
+        orelse return error.MissingField
+    );
+    const start = @intFromPtr(span.ptr) - @intFromPtr(terminated.ptr);
+    return try std.fmt.allocPrintSentinel(
+        scratch,
+        "{s}{d}{s}",
+        .{ source[0..start], version, source[start + span.len ..] },
+        0,
     );
 }
 
-/// Deserialize a Linear curve from tla format source string.
-fn deserialize_linear_curve(
-    allocator: std.mem.Allocator,
+/// Bring TLA/TLCA `source` up to `current` with the text steps in
+/// `Upgrades`.  Text already at `current` is returned as is.
+///
+/// `noinline`: this is a cold path, and inlining it into `parse_tla`
+/// measurably slows the parse that follows (about 7% on large files read
+/// without metadata).
+noinline fn upgrade_text(
+    comptime Upgrades: type,
+    comptime current: u32,
+    scratch: std.mem.Allocator,
     source: [:0]const u8,
-) !curve.Linear
+    oldest: u32,
+) ![:0]const u8
 {
-    // Use ziggy to deserialize
-    var meta: ziggy.Deserializer.Meta = .init;
-    const ser_linear = try ziggy.deserializeLeaky(
-        SerializableLinearCurve,
-        allocator,
-        source,
-        &meta,
-        .{},
-    );
+    const version = try text_schema_version(scratch, source);
+    if (version == current)
+    {
+        return source;
+    }
+    if (version > current)
+    {
+        return error.SchemaVersionNewerThanSupported;
+    }
+    if (version < oldest)
+    {
+        return error.UpgradeNotSupported;
+    }
 
-    // Convert to curve format
-    return try serializable_to_linear_curve(allocator, ser_linear);
+    var doc: versioning.TextDocument = .{
+        .schema_version = version,
+        .bytes = source,
+    };
+    try versioning.upgrade_with(Upgrades, scratch, &doc, current);
+    return try with_schema_version(scratch, doc.bytes, current);
 }
 
-/// Test helper: encode `data` with a codec namespace into an owned buffer.
+/// Bring current-version TLA/TLCA `text` down to `target` with the text
+/// steps in `Downgrades`.
+fn downgrade_text(
+    comptime Downgrades: type,
+    comptime current: u32,
+    scratch: std.mem.Allocator,
+    text: []const u8,
+    target: u32,
+) ![]const u8
+{
+    var doc: versioning.TextDocument = .{
+        .schema_version = current,
+        .bytes = text,
+    };
+    try versioning.downgrade_with(Downgrades, scratch, &doc, target);
+    return try with_schema_version(scratch, doc.bytes, target);
+}
+
+
+// ----------------------------------------------------------------------------
+// Codec interface (see adapter.zig)
+// ----------------------------------------------------------------------------
+
+/// TLA: timeline document in TLA text.
+pub const TimelineCodec = struct {
+    /// Older versions are written by downgrading the current text.
+    pub const Downgrades = versioning.TextDowngrades;
+
+    pub fn read(
+        allocator: std.mem.Allocator,
+        reader: *std.Io.Reader,
+        options: format_m.ReadOptions,
+    ) !format_m.Document(*Timeline)
+    {
+        return try read_document(*Timeline, allocator, reader, options);
+    }
+
+    pub fn write(
+        allocator: std.mem.Allocator,
+        doc: format_m.Document(*Timeline),
+        writer: *std.Io.Writer,
+        options: format_m.WriteOptions,
+    ) !void
+    {
+        try write_document(
+            *Timeline,
+            allocator,
+            doc,
+            options.metadata_mode,
+            writer,
+        );
+    }
+};
+
+/// TLCA: collection document in TLA text.
+pub const CollectionCodec = struct {
+    /// Older versions are written by downgrading the current text.
+    pub const Downgrades = versioning.TextDowngrades;
+
+    pub fn read(
+        allocator: std.mem.Allocator,
+        reader: *std.Io.Reader,
+        options: format_m.ReadOptions,
+    ) !format_m.Document(*Collection)
+    {
+        return try read_document(*Collection, allocator, reader, options);
+    }
+
+    pub fn write(
+        allocator: std.mem.Allocator,
+        doc: format_m.Document(*Collection),
+        writer: *std.Io.Writer,
+        options: format_m.WriteOptions,
+    ) !void
+    {
+        try write_document(
+            *Collection,
+            allocator,
+            doc,
+            options.metadata_mode,
+            writer,
+        );
+    }
+};
+
+// ----------------------------------------------------------------------------
+// Tests
+// ----------------------------------------------------------------------------
+
+const topology = @import("topology");
+const fixtures = @import("test_fixtures.zig");
+
+/// Test helper: encode `content` with a codec namespace into an owned
+/// buffer.
 fn test_encode(
     comptime Codec: type,
     allocator: std.mem.Allocator,
-    data: anytype,
-    metadata_mode: format_m.WriteOptions.MetadataMode,
+    content: anytype,
+    metadata_mode: MetadataMode,
 ) ![]u8
 {
     var out: std.Io.Writer.Allocating = .init(allocator);
@@ -600,7 +951,7 @@ fn test_encode(
         allocator,
         .{
             .schema_version = versioning.CURRENT_SCHEMA_VERSION,
-            .content = data,
+            .content = content,
         },
         &out.writer,
         .{ .metadata_mode = metadata_mode },
@@ -608,7 +959,7 @@ fn test_encode(
     return try out.toOwnedSlice();
 }
 
-/// The content type (timeline or collection) a codec namespace reads.
+/// The content type (`*Timeline` or `*Collection`) a codec namespace reads.
 fn CodecData(
     comptime Codec: type,
 ) type
@@ -624,8 +975,28 @@ fn test_decode(
     bytes: []const u8,
 ) !CodecData(Codec)
 {
+    return try test_decode_with(Codec, allocator, bytes, .{});
+}
+
+fn test_decode_with(
+    comptime Codec: type,
+    allocator: std.mem.Allocator,
+    bytes: []const u8,
+    options: format_m.ReadOptions,
+) !CodecData(Codec)
+{
     var reader: std.Io.Reader = .fixed(bytes);
-    return (try Codec.read(allocator, &reader, .{})).content;
+    return (try Codec.read(allocator, &reader, options)).content;
+}
+
+/// Test helper: free a decoded `*Timeline` / `*Collection`.
+fn test_free(
+    allocator: std.mem.Allocator,
+    content: anytype,
+) void
+{
+    content.deinit(allocator);
+    allocator.destroy(content);
 }
 
 /// Test helper: decode the file at `path` with a codec namespace.
@@ -646,248 +1017,35 @@ fn test_read_file(
     return try test_decode(Codec, allocator, bytes);
 }
 
-test "timeline serialization: tla round-trip"
-{
-    const allocator = std.testing.allocator;
-
-    // Create test timeline with children
-    var timeline = schema.Timeline{
-        .name = "TestTimeline",
-        .tracks = .{
-            .name = "",
-            .children = &.{},
-        },
-        .discrete_space_partitions = .{
-            .presentation = .{
-                .picture = null,
-                .audio = null,
-            },
-        },
-    };
-
-    // Serialize to tla format
-    var ser_timeline = try SerializableTimeline.from(allocator, &timeline);
-    defer ser_timeline.deinit(allocator);
-    const buffer = try test_encode(
-        TimelineCodec,
-        allocator,
-        ser_timeline,
-        .hash_reference,
-    );
-    defer allocator.free(buffer);
-
-    // Deserialize back
-    var loaded_ser = try test_decode(TimelineCodec, allocator, buffer);
-    defer loaded_ser.deinit(allocator);
-    const loaded_timeline = try serializable_to_timeline(
-        allocator,
-        loaded_ser,
-    );
-    defer allocator.destroy(loaded_timeline);
-    defer loaded_timeline.deinit(allocator);
-
-    // Verify
-    try std.testing.expectEqualStrings(
-        "TestTimeline",
-        loaded_timeline.name,
-    );
-    try std.testing.expectEqual(
-        @as(usize, 0),
-        loaded_timeline.tracks.children.len,
-    );
-}
-
-test "timeline serialization: all_except_metadata skips metadata_map"
-{
-    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena.deinit();
-    const allocator = arena.allocator();
-
-    // metadata_map exercises every kind of nesting SkippedValue has to
-    // balance, and `markers` comes after it (in the document and in the type)
-    const source: [:0]const u8 =
-        \\.schema_version = 1,
-        \\.name = "WithMetadata",
-        \\.children = [],
-        \\.presentation_space_discrete_partitions = .{},
-        \\.metadata_map = {
-        \\    "46ce2bb4fbd1c246": {
-        \\        "nested": { "a": [1, 2.5, inf, -inf, nan, null, true] },
-        \\        "struct_like": .{ .x = "y", .z = [] },
-        \\        "tagged": .some_tag(.{ .v = [{}, [], .x(1)] }),
-        \\        "enum": .plain_enum,
-        \\        "text": "brackets in strings: } ] ) {",
-        \\        "lines":
-        \\            \\line one }
-        \\            \\line two
-        \\        ,
-        \\    },
-        \\},
-        \\.markers = [
-        \\    .{
-        \\        .name = "m1",
-        \\        .marked_range = [0, 1],
-        \\        .color = "red",
-        \\    },
-        \\],
-        \\
-    ;
-
-    var meta: ziggy.Deserializer.Meta = .init;
-    const no_md = try ziggy.deserializeLeaky(
-        TimelineDocument(TlaTreeSkipMetadata, SkippedValue),
-        allocator,
-        source,
-        &meta,
-        .{},
-    );
-    try std.testing.expectEqualStrings("WithMetadata", no_md.name);
-    try std.testing.expectEqual(@as(usize, 1), no_md.markers.len);
-    try std.testing.expectEqualStrings("m1", no_md.markers[0].name);
-
-    var reader: std.Io.Reader = .fixed(source);
-    const read_no_md = try TimelineCodec.read(
-        allocator,
-        &reader,
-        .{ .content_filter = .all_except_metadata },
-    );
-    try std.testing.expect(read_no_md.content.metadata_map == null);
-    try std.testing.expectEqual(@as(usize, 1), read_no_md.content.markers.len);
-
-    // the full parse of the same document still sees the metadata
-    const full = try ziggy.deserializeLeaky(
-        TimelineDocument(TlaTree, ?MetadataMap),
-        allocator,
-        source,
-        &meta,
-        .{},
-    );
-    try std.testing.expectEqual(
-        @as(usize, 1),
-        full.metadata_map.?.fields.count(),
-    );
-    try std.testing.expectEqual(@as(usize, 1), full.markers.len);
-}
-
-/// Ziggy schema describing the TLA format (see `tla_schema/`).
-const TLA_SCHEMA: [:0]const u8 = @embedFile("tla_schema/tla.ziggy-schema");
-
-/// Checked-in TLCA schema, generated from `TLA_SCHEMA`.
-const TLCA_SCHEMA: [:0]const u8 = @embedFile("tla_schema/tlca.ziggy-schema");
-
-/// Validate a document against a ziggy schema, printing every mismatch.
-fn expect_matches_schema(
+/// Serialize `content` (a `*Timeline` or `*Collection`) in every metadata
+/// mode and expect each output to read back and re-serialize to the same
+/// text.  Returns the hash_reference and inline_metadata outputs
+/// concatenated, for coverage checks.  Allocate with an arena.
+fn expect_all_modes_round_trip(
     allocator: std.mem.Allocator,
-    schema_name: []const u8,
-    schema_src: [:0]const u8,
-    source: [:0]const u8,
-) !void
-{
-    const schema_ast = try ziggy.schema.Ast.init(allocator, schema_src);
-    defer schema_ast.deinit(allocator);
-    for (schema_ast.errors)
-        |err|
-    {
-        std.debug.print(
-            "{s}: offset {d}: {f}\n",
-            .{ schema_name, err.main_location.start, err.tag },
-        );
-    }
-    if (schema_ast.errors.len > 0)
-    {
-        return error.InvalidSchema;
-    }
-
-    const doc_ast = try ziggy.Ast.init(allocator, source, .{});
-    defer doc_ast.deinit(allocator);
-    if (doc_ast.errors.len > 0)
-    {
-        return error.DocumentSyntaxError;
-    }
-
-    const mismatches = try schema_ast.validate(
-        allocator,
-        schema_src,
-        doc_ast,
-        source,
-    );
-    defer allocator.free(mismatches);
-    for (mismatches)
-        |mismatch|
-    {
-        const start = mismatch.main_location.start;
-        const line = std.mem.count(u8, source[0..start], "\n") + 1;
-        const line_start = (
-            if (std.mem.lastIndexOfScalar(u8, source[0..start], '\n'))
-                |nl|
-                nl + 1
-            else
-                0
-        );
-        const line_end = (
-            std.mem.indexOfScalarPos(u8, source, start, '\n')
-            orelse source.len
-        );
-        std.debug.print(
-            "{s} mismatch at line {d}: {f}\n    {s}\n",
-            .{
-                schema_name,
-                line,
-                mismatch.tag,
-                source[line_start..line_end],
-            },
-        );
-    }
-    if (mismatches.len > 0)
-    {
-        return error.SchemaMismatch;
-    }
-}
-
-/// Serialize `value` (a `SerializableTimeline` or `SerializableCollection`)
-/// in every metadata mode and validate each against the matching schema.
-/// Returns the hash_reference and inline_metadata outputs concatenated, for
-/// coverage checks.
-fn expect_all_modes_match_schema(
-    allocator: std.mem.Allocator,
-    value: anytype,
+    content: anytype,
 ) ![]const u8
 {
-    const is_collection = @TypeOf(value) == SerializableCollection;
-    const schema_name = (
-        if (is_collection) "tlca.ziggy-schema"
-        else "tla.ziggy-schema"
+    const Codec = (
+        if (@TypeOf(content) == *Collection) CollectionCodec
+        else TimelineCodec
     );
-    const schema_src = if (is_collection) TLCA_SCHEMA else TLA_SCHEMA;
 
     var all: std.Io.Writer.Allocating = .init(allocator);
-    errdefer all.deinit();
-
-    for (std.meta.tags(format_m.WriteOptions.MetadataMode))
+    for (std.meta.tags(MetadataMode))
         |mode|
     {
-        var buf: std.Io.Writer.Allocating = .init(allocator);
-        defer buf.deinit();
-        const Codec = if (is_collection) CollectionCodec else TimelineCodec;
-        try Codec.write(
-            allocator,
-            .{
-                .schema_version = versioning.CURRENT_SCHEMA_VERSION,
-                .content = value,
-            },
-            &buf.writer,
-            .{ .metadata_mode = mode },
-        );
-        try buf.writer.writeByte(0);
-        const written = buf.written();
-        const source: [:0]const u8 = written[0..written.len - 1:0];
-
-        expect_matches_schema(
-            allocator,
-            schema_name,
-            schema_src,
-            source,
-        )
+        const first = try test_encode(Codec, allocator, content, mode);
+        const loaded = test_decode(Codec, allocator, first)
+        catch |err| {
+            std.debug.print(
+                "(metadata mode: {t}) unable to read:\n{s}\n",
+                .{ mode, first },
+            );
+            return err;
+        };
+        const second = try test_encode(Codec, allocator, loaded, mode);
+        std.testing.expectEqualStrings(first, second)
         catch |err| {
             std.debug.print("(metadata mode: {t})\n", .{mode});
             return err;
@@ -895,11 +1053,10 @@ fn expect_all_modes_match_schema(
 
         if (mode != .no_metadata)
         {
-            try all.writer.writeAll(source);
+            try all.writer.writeAll(first);
         }
     }
-
-    return try all.toOwnedSlice();
+    return all.written();
 }
 
 /// True if `text` contains `name` not followed by an identifier character.
@@ -926,8 +1083,9 @@ fn contains_ident(
     return false;
 }
 
-/// Expect every field (struct) or tag (union) of `T` to appear in `text`,
-/// so the schema coverage sample can't silently miss new fields/variants.
+/// Expect every field (struct) or tag (union, enum) of `T` to appear in
+/// `text`, so the coverage samples can't silently miss new fields or
+/// variants.
 fn expect_all_names_serialized(
     comptime T: type,
     text: []const u8,
@@ -937,259 +1095,67 @@ fn expect_all_names_serialized(
     const field_names = switch (@typeInfo(T)) {
         .@"struct" => |info| info.field_names,
         .@"union" => |info| info.field_names,
-        else => @compileError("expected a struct or union"),
+        .@"enum" => |info| info.field_names,
+        else => @compileError("expected a struct, union or enum"),
     };
     inline for (field_names)
         |field_name|
     {
         const needle = (
-            if (is_struct) "." ++ field_name ++ " ="
+            if (is_struct) "." ++ comptime file_field_name(field_name) ++ " ="
             else "." ++ field_name
         );
         if (!contains_ident(text, needle))
         {
             std.debug.print(
-                "{s}.{s} is not covered by the schema coverage sample\n",
+                "{s}.{s} is not covered by the coverage sample\n",
                 .{ @typeName(T), field_name },
             );
-            return error.SchemaSampleIncomplete;
+            return error.SampleIncomplete;
         }
     }
 }
 
-/// A timeline that uses every serializable type, field and union variant,
-/// for validating the schemas.  Allocate with an arena.
-fn schema_coverage_timeline(
-    allocator: std.mem.Allocator,
-) !SerializableTimeline
-{
-    const markers = try allocator.dupe(
-        SerializableMarker,
-        &.{
-            .{
-                .name = "m",
-                .marked_range = .{ 0, 1 },
-                .color = "red",
-                .comment = "note",
-            },
-        },
-    );
-    const rate_24: SerializableSampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 24 },
-        .start_index = 1,
-    };
-    const rate_ntsc: SerializableSampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Rational = .{ .num = 24000, .den = 1001 } },
-        .start_index = 0,
-    };
-
-    // one clip per media data reference / domain variant
-    const media_variants = [_]SerializableMediaReference{
-        .{
-            .data_reference = .{ .uri = .{ .target_uri = "file:///a.mov" } },
-            .bounds_s = .{ .continuous = .{ 0, 10 } },
-            .domain = .picture,
-            .discrete_partition = rate_24,
-            .interpolating = .snap,
-        },
-        .{
-            .data_reference = .{
-                .signal = .{
-                    .signal_generator = .{ .sine = .{ .frequency_hz = 440 } },
-                },
-            },
-            .bounds_s = .{ .discrete = .{ 0, 48000 } },
-            .domain = .audio,
-        },
-        .{
-            .data_reference = .{
-                .signal = .{ .signal_generator = .linear_ramp },
-            },
-            .domain = .time,
-        },
-        .{
-            .data_reference = .{
-                .image_sequence = .{
-                    .target_url_base = "file:///seq/",
-                    .name_prefix = "shot.",
-                    .name_suffix = ".exr",
-                    .frame_zero_padding = 4,
-                    .missing_frame_policy = "hold",
-                },
-            },
-            .domain = .metadata,
-        },
-        .{
-            .data_reference = .null,
-            .domain = .{ .other = .{ .name = "custom" } },
-        },
-    };
-
-    var metadata_map: MetadataMap = .empty;
-    var clip_metadata: MetadataMap = .empty;
-    try clip_metadata.fields.put(allocator, "scene", .{ .bytes = "001" });
-    try metadata_map.fields.put(
-        allocator,
-        "0123456789abcdef",
-        .{ .kv = clip_metadata },
-    );
-
-    var clips: std.ArrayList(SerializableComposable) = .empty;
-    for (media_variants, 0..)
-        |media, i|
-    {
-        try clips.append(
-            allocator,
-            .{
-                .clip = .{
-                    .name = "clip",
-                    .bounds_s = .{ .discrete = .{ 0, 24 } },
-                    .media = media,
-                    .metadata_hash = (
-                        if (i == 0) "0123456789abcdef"
-                        else null
-                    ),
-                    .markers = markers,
-                },
-            },
-        );
-    }
-
-    try clips.append(
-        allocator,
-        .{
-            .gap = .{
-                .name = "gap",
-                .bounds_s = .{ 0, std.math.inf(f64) },
-                .markers = markers,
-            },
-        },
-    );
-
-    const warp_children = [_]SerializableMapping{
-        .{
-            .affine = .{
-                .input_bounds_val = .{ 0, 1 },
-                .input_to_output_xform = .{ .offset = 0.5, .scale = 2 },
-            },
-        },
-        .{
-            .linear = .{
-                .input_bounds_val = .{ 1, 2 },
-                .knots = try allocator.dupe(
-                    SerializableControlPoint,
-                    &.{ .{ 1, 3 }, .{ 2, 4 } },
-                ),
-            },
-        },
-        .empty,
-    };
-    const warped = try allocator.create(SerializableComposable);
-    warped.* = clips.items[0];
-    try clips.append(
-        allocator,
-        .{
-            .warp = .{
-                .name = "warp",
-                .child = warped,
-                .transform = .{
-                    .mappings = try allocator.dupe(
-                        SerializableMapping,
-                        &warp_children,
-                    ),
-                },
-            },
-        },
-    );
-
-    try clips.append(
-        allocator,
-        .{
-            .transition = .{
-                .name = "transition",
-                .container = .{
-                    .name = "transition container",
-                    .bounds_s = .{ .continuous = .{ 0, 1 } },
-                    .children = try allocator.dupe(
-                        SerializableComposable,
-                        clips.items[0..1],
-                    ),
-                    .markers = markers,
-                },
-                .kind = "dissolve",
-                .bounds_s = .{ 0, 1 },
-            },
-        },
-    );
-
-    const track: SerializableComposable = .{
-        .track = .{
-            .name = "track",
-            .bounds_s = .{ .continuous = .{ 0, 100 } },
-            .children = clips.items,
-            .markers = markers,
-        },
-    };
-    const stack: SerializableComposable = .{
-        .stack = .{
-            .name = "stack",
-            .bounds_s = .{ .discrete = .{ 0, 100 } },
-            .children = try allocator.dupe(SerializableComposable, &.{track}),
-            .markers = markers,
-        },
-    };
-
-    return .{
-        .name = "schema coverage",
-        .children = try allocator.dupe(SerializableComposable, &.{stack}),
-        .presentation_space_discrete_partitions = .{
-            .picture = rate_ntsc,
-            .audio = rate_24,
-        },
-        .metadata_map = metadata_map,
-        .markers = markers,
-    };
-}
-
-test "tla schema: every serializable type and variant matches the schema"
+test "tla: every type, field and variant round-trips in every mode"
 {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    const tl = try schema_coverage_timeline(allocator);
-    const text = try expect_all_modes_match_schema(allocator, tl);
+    const tl = try fixtures.coverage_timeline(allocator);
+    const text = try expect_all_modes_round_trip(allocator, tl);
 
-    // the sample above has to keep exercising everything the serializer
-    // can write
     inline for (
         .{
-            SerializableTimeline,
-            SerializableDiscretePartitionDomainMap,
-            SerializableMarker,
-            SerializableComposable,
-            SerializableClip,
-            SerializableGap,
-            SerializableTrack,
-            SerializableStack,
-            SerializableWarp,
-            SerializableTransition,
-            SerializableTopology,
-            SerializableMapping,
-            SerializableMappingAffine,
-            SerializableMappingLinear,
-            SerializableAffineTransform1D,
-            SerializableBounds,
-            SerializableMediaReference,
-            SerializableMediaDataReference,
-            SerializableURIReference,
-            SerializableSignalReference,
-            SerializableSignalGenerator,
-            SerializableImageSequenceReference,
-            SerializableDomain,
-            SerializableSampleIndexGenerator,
-            SerializableRateSpecifier,
-            TlaClip(?MetadataValue),
+            TimelineDocument(std.json.ObjectMap),
+            Partitions,
+            schema.DiscretePartitionDomainMap,
+            MarkerFile(std.json.Value),
+            ClipFile(std.json.Value),
+            MediaReferenceFile,
+            schema.MediaDataReference,
+            schema.URIReference,
+            schema.SignalReference,
+            sampling.SignalGenerator,
+            @FieldType(sampling.SignalGenerator, "signal"),
+            schema.ImageSequenceReference,
+            Domain,
+            sampling.SampleIndexGenerator,
+            sampling.RateSpecifier,
+            sampling.URational,
+            bounds_m.FileBounds,
+            schema.Gap,
+            schema.Track,
+            Stack,
+            schema.Warp,
+            schema.Transition,
+            topology.Topology,
+            topology.Mapping,
+            topology.MappingEmpty,
+            topology.MappingAffine,
+            topology.MappingCurveLinearMonotonic,
+            curve.Linear.Monotonic,
+            opentime.AffineTransform1D,
         },
     ) |T|
     {
@@ -1197,11 +1163,67 @@ test "tla schema: every serializable type and variant matches the schema"
     }
 }
 
-test "tla schema: fixtures match the schema when re-serialized"
+test "tla: data the v1 writers dropped is kept"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const original = try fixtures.coverage_timeline(allocator);
+    const text = try test_encode(
+        TimelineCodec,
+        allocator,
+        original,
+        .hash_reference,
+    );
+    const tl = try test_decode(TimelineCodec, allocator, text);
+
+    // the timeline's own stack
+    try std.testing.expectEqualStrings("top", tl.tracks.name);
+    try std.testing.expectEqual(25, tl.tracks.maybe_bounds_s.?.end.as(f64));
+    try std.testing.expectEqual(1, tl.tracks.markers.len);
+
+    // track and stack bounds
+    const stack = tl.tracks.children[0].stack;
+    try std.testing.expectEqual(50, stack.maybe_bounds_s.?.end.as(f64));
+    const track = stack.children[0].track;
+    try std.testing.expectEqual(100, track.maybe_bounds_s.?.end.as(f64));
+
+    // marker metadata
+    try std.testing.expectEqual(
+        1,
+        tl.markers[0].maybe_metadata_json.?.object.get("marker").?.integer,
+    );
+
+    // the signal generator's amplitude and duration
+    const sine = track.children[1].clip.media.data_reference.signal;
+    try std.testing.expectEqual(0.5, sine.signal_generator.amplitude);
+    try std.testing.expectEqual(2, sine.signal_generator.duration_s.as(f64));
+
+    // an empty mapping's range
+    const warp = track.children[6].warp;
+    const empty = warp.transform.mappings[2].empty;
+    try std.testing.expectEqual(3, empty.defined_range.end.as(f64));
+
+    // policies and the timeline's own metadata
+    try std.testing.expectEqual(
+        schema.BoundsWritePolicy.discrete,
+        track.children[0].clip.bounds_write_policy,
+    );
+    try std.testing.expect(tl.metadata_map.?.object.get("own") != null);
+
+    // shared clip metadata is stored once
+    try std.testing.expectEqual(
+        1,
+        std.mem.count(u8, text, "\"scene\""),
+    );
+}
+
+test "tla: fixtures round-trip in every metadata mode"
 {
     const io = std.testing.io;
 
-    const fixtures = [_][]const u8{
+    const fixture_paths = [_][]const u8{
         "test_files/just_clip_ntsc.tla",
         "test_files/just_clip_with_metadata.tla",
         "test_files/just_transition.tla",
@@ -1220,7 +1242,7 @@ test "tla schema: fixtures match the schema when re-serialized"
         "otio_sample_data/transition.tla",
     };
 
-    for (fixtures)
+    for (fixture_paths)
         |path|
     {
         var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
@@ -1232,7 +1254,7 @@ test "tla schema: fixtures match the schema when re-serialized"
             std.debug.print("unable to read {s}: {t}\n", .{ path, err });
             return err;
         };
-        _ = expect_all_modes_match_schema(allocator, tl)
+        _ = expect_all_modes_round_trip(allocator, tl)
         catch |err| {
             std.debug.print("(fixture: {s})\n", .{path});
             return err;
@@ -1240,84 +1262,50 @@ test "tla schema: fixtures match the schema when re-serialized"
     }
 }
 
-test "tlca schema: checked-in file is up to date with the generator"
-{
-    const generator = @import("tla_schema/generate_tlca_schema.zig");
-    std.testing.expectEqualStrings(
-        generator.TLCA_SCHEMA,
-        TLCA_SCHEMA,
-    )
-    catch |err| {
-        std.debug.print(
-            "tlca.ziggy-schema is stale: run `zig build update_tlca_schema`\n",
-            .{},
-        );
-        return err;
-    };
-}
-
-test "tlca schema: every collection item kind matches the schema"
+test "tlca: every collection item kind round-trips in every mode"
 {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    const tl = try schema_coverage_timeline(allocator);
+    const collection = try fixtures.coverage_collection(allocator);
+    const text = try expect_all_modes_round_trip(allocator, collection);
 
-    // timeline -> stack -> track -> {clips, gap, warp, transition}
-    const stack = tl.children[0].stack;
-    const track = stack.children[0].track;
-
-    var items: std.ArrayList(SerializableCollectionItem) = .empty;
-    try items.append(allocator, .{ .timeline = tl });
-    try items.append(allocator, .{ .stack = stack });
-    try items.append(allocator, .{ .track = track });
-    var seen_clip = false;
-    for (track.children)
-        |child|
+    try expect_all_names_serialized(
+        CollectionDocument(std.json.ObjectMap),
+        text,
+    );
+    try expect_all_names_serialized(TimelineFile(std.json.ObjectMap), text);
+    inline for (.{ "clip", "gap", "track", "stack", "warp", "transition", "timeline" })
+        |tag|
     {
-        switch (child) {
-            .clip => |clip| {
-                if (seen_clip)
-                {
-                    continue;
-                }
-                seen_clip = true;
-                try items.append(allocator, .{ .clip = clip });
-            },
-            .gap => |gap| try items.append(allocator, .{ .gap = gap }),
-            .warp => |warp| try items.append(allocator, .{ .warp = warp }),
-            .transition => |tr|
-                try items.append(
-                    allocator,
-                    .{ .transition = tr },
-                ),
-            .track, .stack => {},
-        }
+        try std.testing.expect(contains_ident(text, "." ++ tag ++ "("));
     }
 
-    const collection: SerializableCollection = .{
-        .name = "schema coverage",
-        .description = "every collection item kind",
-        .children = items.items,
-        .metadata_map = tl.metadata_map,
-    };
-
-    const text = try expect_all_modes_match_schema(allocator, collection);
-    try expect_all_names_serialized(SerializableCollection, text);
-    try expect_all_names_serialized(SerializableCollectionItem, text);
+    // the collection's own metadata and the nested timeline's
+    const loaded = try test_decode(
+        CollectionCodec,
+        allocator,
+        try test_encode(CollectionCodec, allocator, collection, .hash_reference),
+    );
+    try std.testing.expect(
+        loaded.maybe_metadata_json.?.object.get("collection") != null,
+    );
+    try std.testing.expect(
+        loaded.children[0].timeline.metadata_map.?.object.get("own") != null,
+    );
 }
 
-test "tlca schema: fixtures match the schema when re-serialized"
+test "tlca: fixtures round-trip in every metadata mode"
 {
     const io = std.testing.io;
 
-    const fixtures = [_][]const u8{
+    const fixture_paths = [_][]const u8{
         "test_files/collection_with_metadata.tlca",
         "test_files/sample_collection.tlca",
     };
 
-    for (fixtures)
+    for (fixture_paths)
         |path|
     {
         var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
@@ -1334,7 +1322,7 @@ test "tlca schema: fixtures match the schema when re-serialized"
             std.debug.print("unable to read {s}: {t}\n", .{ path, err });
             return err;
         };
-        _ = expect_all_modes_match_schema(allocator, collection)
+        _ = expect_all_modes_round_trip(allocator, collection)
         catch |err| {
             std.debug.print("(fixture: {s})\n", .{path});
             return err;
@@ -1342,96 +1330,101 @@ test "tlca schema: fixtures match the schema when re-serialized"
     }
 }
 
-// ----------------------------------------------------------------------------
-// TLA / TLCA writers (metadata output modes)
-// ----------------------------------------------------------------------------
-
-/// Write `doc` (a `SerializableTimeline` or `SerializableCollection`
-/// document) as TLA/TLCA with the given metadata mode.
-fn write_document(
-    comptime Content: type,
-    allocator: std.mem.Allocator,
-    doc: serializable.Document(Content),
-    metadata_mode: format_m.WriteOptions.MetadataMode,
-    writer: *std.Io.Writer,
-) !void
+test "tla: reading owns its memory and leaks nothing"
 {
-    // the layouts below share the document's values; only their containers
-    // are allocated
+    const allocator = std.testing.allocator;
+
     var arena: std.heap.ArenaAllocator = .init(allocator);
     defer arena.deinit();
-    const scratch = arena.allocator();
-
-    const Core = serializable.Core;
-    const version = doc.schema_version;
-    switch (metadata_mode) {
-        .hash_reference => {
-            try write_ziggy(
-                document_layout(Core, doc.content, version),
-                writer,
-            );
-        },
-        .no_metadata => {
-            var hooks: StripMetadata = .{};
-            const stripped = try serializable.convert(
-                Content,
-                Content,
-                StripMetadata,
-                &hooks,
-                scratch,
-                doc.content,
-            );
-            try write_ziggy(
-                document_layout(Core, stripped, version),
-                writer,
-            );
-        },
-        .inline_metadata => {
-            const InlineContent = (
-                if (Content == SerializableTimeline) TlaTree.Timeline
-                else TlaTree.Collection
-            );
-            var hooks: InlineMetadata = .{};
-            const inlined = try serializable.convert(
-                Content,
-                InlineContent,
-                InlineMetadata,
-                &hooks,
-                scratch,
-                doc.content,
-            );
-            try write_ziggy(
-                document_layout(TlaTree, inlined, version),
-                writer,
-            );
-        },
-    }
-}
-
-/// Serialize `value` as a ziggy document followed by a newline.
-fn write_ziggy(
-    value: anytype,
-    writer: *std.Io.Writer,
-) !void
-{
-    try ziggy.serialize(
-        value,
-        .{
-            .whitespace = .space_4,
-            .emit_null_fields = false,
-        },
-        writer,
+    const text = try test_encode(
+        TimelineCodec,
+        arena.allocator(),
+        try fixtures.coverage_timeline(arena.allocator()),
+        .hash_reference,
     );
-    try writer.writeAll("\n");
+
+    inline for (.{ .all, .all_except_metadata })
+        |filter|
+    {
+        const tl = try test_decode_with(
+            TimelineCodec,
+            allocator,
+            text,
+            .{ .content_filter = filter },
+        );
+        defer test_free(allocator, tl);
+        try std.testing.expectEqualStrings("coverage", tl.name);
+        try std.testing.expectEqual(
+            filter == .all,
+            tl.metadata_map != null,
+        );
+    }
+
+    const collection_text = try test_encode(
+        CollectionCodec,
+        arena.allocator(),
+        try fixtures.coverage_collection(arena.allocator()),
+        .inline_metadata,
+    );
+    const collection = try test_decode(
+        CollectionCodec,
+        allocator,
+        collection_text,
+    );
+    defer test_free(allocator, collection);
+    try std.testing.expectEqual(7, collection.children.len);
 }
 
-/// Number of non-overlapping occurrences of `needle` in `haystack`.
-fn count_of(
-    haystack: []const u8,
-    needle: []const u8,
-) usize
+test "tla: all_except_metadata skips the metadata map"
 {
-    return std.mem.count(u8, haystack, needle);
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    // metadata_map exercises every kind of nesting skipping has to handle
+    // (including values only valid outside metadata), and the structure
+    // comes after it
+    const source = std.fmt.comptimePrint(
+        \\.schema_version = {d},
+        \\.name = "WithMetadata",
+        \\.metadata_map = {{
+        \\    "46ce2bb4fbd1c246": {{
+        \\        "nested": {{ "a": [1, 2.5, inf, -inf, nan, null, true] }},
+        \\        "struct_like": .{{ .x = "y", .z = [] }},
+        \\        "tagged": .some_tag(.{{ .v = [{{}}, [], .x(1)] }}),
+        \\        "enum": .plain_enum,
+        \\        "text": "brackets in strings: }} ] ) {{",
+        \\        "lines":
+        \\            \\line one }}
+        \\            \\line two
+        \\        ,
+        \\    }},
+        \\}},
+        \\.tracks = .{{ .children = [] }},
+        \\.markers = [
+        \\    .{{ .name = "m1", .marked_range = [0, 1], .color = .green }},
+        \\],
+        \\
+    ,
+        .{versioning.CURRENT_SCHEMA_VERSION},
+    );
+
+    const no_md = try test_decode_with(
+        TimelineCodec,
+        allocator,
+        source,
+        .{ .content_filter = .all_except_metadata },
+    );
+    try std.testing.expectEqualStrings("WithMetadata", no_md.name);
+    try std.testing.expect(no_md.metadata_map == null);
+    try std.testing.expectEqual(1, no_md.markers.len);
+    try std.testing.expectEqual(schema.MarkerColor.green, no_md.markers[0].color);
+
+    // a full read rejects the non-metadata values that skipping tolerates
+    try std.testing.expectError(
+        error.InvalidMetadataValue,
+        test_decode(TimelineCodec, allocator, source),
+    );
 }
 
 test "tla: every metadata mode keeps markers"
@@ -1439,500 +1432,588 @@ test "tla: every metadata mode keeps markers"
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
-    const io = std.testing.io;
 
-    const timelines = [_]SerializableTimeline{
-        try schema_coverage_timeline(allocator),
-        try test_read_file(
-            TimelineCodec,
-            allocator,
-            io,
-            "test_files/simple_cut_with_markers.tla",
-        ),
-    };
+    const tl = try fixtures.coverage_timeline(allocator);
+    const hashed = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+    const expected = std.mem.count(u8, hashed, ".marked_range");
+    try std.testing.expect(expected > 0);
 
-    for (timelines)
-        |timeline|
+    inline for (.{ .inline_metadata, .no_metadata })
+        |mode|
     {
-        const hashed = try test_encode(
-            TimelineCodec,
-            allocator,
-            timeline,
-            .hash_reference,
+        const written = try test_encode(TimelineCodec, allocator, tl, mode);
+        try std.testing.expectEqual(
+            expected,
+            std.mem.count(u8, written, ".marked_range"),
         );
-        const expected = count_of(hashed, ".marked_range");
-        try std.testing.expect(expected > 0);
-
-        const other_modes = [_]format_m.WriteOptions.MetadataMode{
-            .inline_metadata,
-            .no_metadata,
-        };
-        for (other_modes)
-            |mode|
-        {
-            const written = try test_encode(
-                TimelineCodec,
-                allocator,
-                timeline,
-                mode,
-            );
-            try std.testing.expectEqual(
-                expected,
-                count_of(written, ".marked_range"),
-            );
-        }
     }
 }
 
-test "tla: inline metadata reads back into the metadata map"
+test "tla: inline metadata reads back like hash references"
 {
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
 
-    // { codec, path, keys are this library's content hashes }
-    // (stress_heavy_metadata.tla's key predates the current hash)
-    const cases = .{
-        .{ TimelineCodec, "test_files/simple_cut_with_metadata.tla", true },
-        .{ TimelineCodec, "test_files/just_clip_with_metadata.tla", true },
-        .{ TimelineCodec, "test_files/stress_heavy_metadata.tla", false },
-        .{
-            CollectionCodec,
-            "test_files/collection_with_metadata.tlca",
-            false,
-        },
-    };
-    inline for (cases)
-        |case|
+    inline for (.{ TimelineCodec, CollectionCodec })
+        |Codec|
     {
-        const Codec = case[0];
-        var original = try test_read_file(Codec, allocator, io, case[1]);
-        defer original.deinit(allocator);
-
-        const hashed = try test_encode(
-            Codec,
-            allocator,
-            original,
-            .hash_reference,
+        const original = (
+            if (Codec == TimelineCodec) try fixtures.coverage_timeline(allocator)
+            else try fixtures.coverage_collection(allocator)
         );
-        defer allocator.free(hashed);
+        const hashed = try test_encode(Codec, allocator, original, .hash_reference);
         const inlined = try test_encode(
             Codec,
             allocator,
             original,
             .inline_metadata,
         );
-        defer allocator.free(inlined);
-        try std.testing.expectEqual(0, count_of(inlined, "metadata_hash"));
-        try std.testing.expectEqual(0, count_of(inlined, "metadata_map"));
-        try std.testing.expect(count_of(inlined, ".metadata = ") > 0);
+        try std.testing.expectEqual(0, std.mem.count(u8, inlined, "metadata_hash"));
+        try std.testing.expect(std.mem.count(u8, inlined, ".metadata = ") > 0);
 
-        // reading inline metadata stores it by hash in the map again
-        var folded = try test_decode(Codec, allocator, inlined);
-        defer folded.deinit(allocator);
-        try std.testing.expect(folded.metadata_map != null);
-
-        const folded_inlined = try test_encode(
-            Codec,
-            allocator,
-            folded,
-            .inline_metadata,
+        // read back inline, the metadata is written by hash as before
+        const folded = try test_decode(Codec, allocator, inlined);
+        try std.testing.expectEqualStrings(
+            hashed,
+            try test_encode(Codec, allocator, folded, .hash_reference),
         );
-        defer allocator.free(folded_inlined);
-        try std.testing.expectEqualStrings(inlined, folded_inlined);
-
-        if (case[2])
-        {
-            const folded_hashed = try test_encode(
-                Codec,
-                allocator,
-                folded,
-                .hash_reference,
-            );
-            defer allocator.free(folded_hashed);
-            try std.testing.expectEqualStrings(hashed, folded_hashed);
-        }
     }
 }
 
 test "tla: inline clip metadata with content filters and conflicts"
 {
-    const allocator = std.testing.allocator;
-    const io = std.testing.io;
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
 
-    const original = try std.Io.Dir.cwd().readFileAlloc(
-        io,
-        "test_files/just_clip_with_metadata.tla",
+    const original = try test_encode(
+        TimelineCodec,
         allocator,
-        .unlimited,
+        try fixtures.coverage_timeline(allocator),
+        .hash_reference,
     );
-    defer allocator.free(original);
-
-    const hash_line = ".metadata_hash = \"4eda2567c141183c\",";
+    const hash_start = std.mem.indexOf(u8, original, ".metadata_hash = ").?;
+    const hash_end = std.mem.indexOfScalarPos(u8, original, hash_start, ',').?;
+    const hash_line = original[hash_start .. hash_end + 1];
     const inline_line = ".metadata = { \"note\": \"inline\" },";
-    const inline_source = try std.mem.replaceOwned(
-        u8,
+
+    // the first clip's metadata, inline
+    const inline_source = try std.mem.concat(
         allocator,
-        original,
-        hash_line,
-        inline_line,
-    );
-    defer allocator.free(inline_source);
-    const both_source = try std.mem.replaceOwned(
         u8,
-        allocator,
-        original,
-        hash_line,
-        hash_line ++ inline_line,
+        &.{ original[0..hash_start], inline_line, original[hash_end + 1 ..] },
     );
-    defer allocator.free(both_source);
+    const tl = try test_decode(TimelineCodec, allocator, inline_source);
+    const clip = tl.tracks.children[0].stack.children[0].track.children[0].clip;
+    try std.testing.expectEqualStrings(
+        "inline",
+        clip.maybe_metadata_json.?.object.get("note").?.string,
+    );
 
-    // .all: the inline value joins the existing map entry
-    {
-        var reader: std.Io.Reader = .fixed(inline_source);
-        var doc = try TimelineCodec.read(allocator, &reader, .{});
-        defer doc.content.deinit(allocator);
-
-        const mm = doc.content.metadata_map.?;
-        try std.testing.expectEqual(2, mm.fields.count());
-        const clip = doc.content.children[0].track.children[0].clip;
-        const value = mm.fields.get(clip.metadata_hash.?).?;
-        try std.testing.expectEqualStrings(
-            "inline",
-            value.kv.fields.get("note").?.bytes,
-        );
-    }
-
-    // .all_except_metadata: neither the map nor the inline value is kept
-    {
-        var reader: std.Io.Reader = .fixed(inline_source);
-        var doc = try TimelineCodec.read(
-            allocator,
-            &reader,
-            .{ .content_filter = .all_except_metadata },
-        );
-        defer doc.content.deinit(allocator);
-
-        try std.testing.expect(doc.content.metadata_map == null);
-        const clip = doc.content.children[0].track.children[0].clip;
-        try std.testing.expect(clip.metadata_hash == null);
-    }
+    const no_md = try test_decode_with(
+        TimelineCodec,
+        allocator,
+        inline_source,
+        .{ .content_filter = .all_except_metadata },
+    );
+    const no_md_clip = (
+        no_md.tracks.children[0].stack.children[0].track.children[0].clip
+    );
+    try std.testing.expect(no_md_clip.maybe_metadata_json == null);
 
     // a hash and an inline value on one clip is rejected, leaking nothing
+    const both_source = try std.mem.concat(
+        allocator,
+        u8,
+        &.{
+            original[0..hash_start],
+            hash_line,
+            inline_line,
+            original[hash_end + 1 ..],
+        },
+    );
     inline for (.{ .all, .all_except_metadata })
         |filter|
     {
-        var reader: std.Io.Reader = .fixed(both_source);
         try std.testing.expectError(
             error.ConflictingClipMetadata,
-            TimelineCodec.read(
-                allocator,
-                &reader,
+            test_decode_with(
+                TimelineCodec,
+                std.testing.allocator,
+                both_source,
                 .{ .content_filter = filter },
             ),
         );
     }
-}
 
-test "collection serialization: tlca round-trip"
-{
-    const allocator = std.testing.allocator;
-
-    // Create a test collection
-    var children = [_]SerializableCollectionItem{
-        .{
-            .clip = .{
-                .name = "Test Clip",
-                .bounds_s = .{ .continuous = .{ 0.0, 5.0 } },
-                .media = .{
-                    .data_reference = .{
-                        .uri = .{ .target_uri = "file:///test.mov" },
-                    },
-                    .bounds_s = .{ .continuous = .{ 0.0, 10.0 } },
-                    .domain = .picture,
-                },
-                .markers = &[_]SerializableMarker{},
-            },
-        },
-    };
-    const original = SerializableCollection{
-        .name = "Test Collection",
-        .description = "A test collection",
-        .children = &children,
-        .metadata_map = null,
-    };
-
-    // Serialize to TLCA
-    const buffer = try test_encode(
-        CollectionCodec,
+    // an unknown hash is rejected
+    const unknown_source = try std.mem.replaceOwned(
+        u8,
         allocator,
         original,
-        .hash_reference,
+        hash_line,
+        ".metadata_hash = \"0000000000000000\",",
     );
-    defer allocator.free(buffer);
-
-    // Deserialize back
-    var roundtrip = try test_decode(CollectionCodec, allocator, buffer);
-    defer roundtrip.deinit(allocator);
-
-    // Verify
-    try std.testing.expectEqualStrings("Test Collection", roundtrip.name);
-    try std.testing.expectEqualStrings(
-        "A test collection",
-        roundtrip.description,
-    );
-    try std.testing.expectEqual(@as(usize, 1), roundtrip.children.len);
-    try std.testing.expectEqualStrings(
-        "Test Clip",
-        roundtrip.children[0].clip.name,
+    try std.testing.expectError(
+        error.UnknownMetadataHash,
+        test_decode_with(TimelineCodec, std.testing.allocator, unknown_source, .{}),
     );
 }
 
-test "collection serialization: tlcb round-trip"
+test "tla: a metadata map after the clips is still read"
 {
-    const allocator = std.testing.allocator;
-
-    // Create a test collection
-    var children = [_]SerializableCollectionItem{
-        .{
-            .gap = .{
-                .name = "Test Gap",
-                .bounds_s = .{ 0.0, 2.0 },
-                .markers = &[_]SerializableMarker{},
-            },
-        },
-    };
-    const original = SerializableCollection{
-        .name = "Binary Test Collection",
-        .description = "A binary test collection",
-        .children = &children,
-        .metadata_map = null,
-    };
-
-    // Serialize to TLCB
-    const buffer = try test_encode(
-        binary.CollectionCodec,
-        allocator,
-        original,
-        .hash_reference,
-    );
-    defer allocator.free(buffer);
-
-    // Deserialize back
-    var roundtrip = (
-        try test_decode(binary.CollectionCodec, allocator, buffer)
-    );
-    defer roundtrip.deinit(allocator);
-
-    // Verify
-    try std.testing.expectEqualStrings(
-        "Binary Test Collection",
-        roundtrip.name,
-    );
-    try std.testing.expectEqualStrings(
-        "A binary test collection",
-        roundtrip.description,
-    );
-    try std.testing.expectEqual(@as(usize, 1), roundtrip.children.len);
-    try std.testing.expectEqualStrings(
-        "Test Gap",
-        roundtrip.children[0].gap.name,
-    );
-}
-
-test "collection serialization: tlca to tlcb cross-format"
-{
-    const allocator = std.testing.allocator;
-
-    // Create a test collection with timeline
-    var children = [_]SerializableCollectionItem{
-        .{
-            .timeline = .{
-                .name = "Embedded Timeline",
-                .children = &[_]SerializableComposable{},
-                .presentation_space_discrete_partitions = .{},
-                .markers = &[_]SerializableMarker{},
-                .metadata_map = null,
-            },
-        },
-    };
-    const original = SerializableCollection{
-        .name = "Cross-Format Collection",
-        .description = "",
-        .children = &children,
-        .metadata_map = null,
-    };
-
-    // Serialize to TLCA first
-    const tlca_buffer = try test_encode(
-        CollectionCodec,
-        allocator,
-        original,
-        .hash_reference,
-    );
-    defer allocator.free(tlca_buffer);
-
-    // Read TLCA back
-    var from_tlca = try test_decode(CollectionCodec, allocator, tlca_buffer);
-    defer from_tlca.deinit(allocator);
-
-    // Convert to TLCB
-    const tlcb_buffer = try test_encode(
-        binary.CollectionCodec,
-        allocator,
-        from_tlca,
-        .hash_reference,
-    );
-    defer allocator.free(tlcb_buffer);
-
-    // Read TLCB back
-    var from_tlcb = try test_decode(
-        binary.CollectionCodec,
-        allocator,
-        tlcb_buffer,
-    );
-    defer from_tlcb.deinit(allocator);
-
-    // Verify
-    try std.testing.expectEqualStrings(
-        "Cross-Format Collection",
-        from_tlcb.name,
-    );
-    try std.testing.expectEqual(@as(usize, 1), from_tlcb.children.len);
-    try std.testing.expectEqualStrings(
-        "Embedded Timeline",
-        from_tlcb.children[0].timeline.name,
-    );
-}
-
-// ----------------------------------------------------------------------------
-// Codec interface (see adapter.zig)
-// ----------------------------------------------------------------------------
-
-/// Parse a TLA document with layout `Layout` from `reader` and convert it
-/// to a `Document(Content)`.  The result owns all of its memory and is
-/// freed with its `deinit`.
-///
-/// Parsing and conversion happen in a scratch arena, so a rejected document
-/// (e.g. one missing a required field) leaks nothing; the result is then
-/// deep-copied into `allocator`.  The copy also takes ownership of the
-/// strings ziggy leaves pointing into the source, even with
-/// `.copy_strings = .always` (dictionary keys, union tags and enum names in
-/// metadata).
-fn parse_ziggy(
-    comptime Layout: type,
-    comptime Content: type,
-    allocator: std.mem.Allocator,
-    reader: *std.Io.Reader,
-) !serializable.Document(Content)
-{
-    var arena = std.heap.ArenaAllocator.init(allocator);
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    const scratch = arena.allocator();
+    const allocator = arena.allocator();
 
-    const source = try reader.allocRemainingAlignedSentinel(
-        scratch,
-        .unlimited,
-        .@"1",
-        0,
+    const tl = try fixtures.coverage_timeline(allocator);
+    const original = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+
+    // move the `.metadata_map = {...},` field to the end
+    const start = std.mem.indexOf(u8, original, ".metadata_map = ").?;
+    const end = std.mem.indexOfPos(u8, original, start, "\n}").? + "\n},\n".len;
+    const moved = try std.mem.concat(
+        allocator,
+        u8,
+        &.{ original[0..start], original[end..], original[start..end] },
+    );
+    const loaded = try test_decode(TimelineCodec, allocator, moved);
+    try std.testing.expectEqualStrings(
+        original,
+        try test_encode(TimelineCodec, allocator, loaded, .hash_reference),
+    );
+}
+
+/// Made-up text step for a fake schema version 2 that renames marker
+/// `color` to `marker_color`.
+fn fake_upgrade_marker_color(
+    allocator: std.mem.Allocator,
+    doc: *versioning.TextDocument,
+) anyerror!void
+{
+    doc.bytes = try std.mem.replaceOwned(
+        u8,
+        allocator,
+        doc.bytes,
+        ".color = ",
+        ".marker_color = ",
+    );
+}
+
+/// The reverse of `fake_upgrade_marker_color`.
+fn fake_downgrade_marker_color(
+    allocator: std.mem.Allocator,
+    doc: *versioning.TextDocument,
+) anyerror!void
+{
+    doc.bytes = try std.mem.replaceOwned(
+        u8,
+        allocator,
+        doc.bytes,
+        ".marker_color = ",
+        ".color = ",
+    );
+}
+
+const FakeTextUpgrades = versioning.TransformTable(
+    versioning.TextDocument,
+    .upgrade,
+    &.{
+        .{
+            .from = 1,
+            .to = 2,
+            .change = .{ .transform = fake_upgrade_marker_color },
+        },
+    },
+);
+
+const FakeTextDowngrades = versioning.TransformTable(
+    versioning.TextDocument,
+    .downgrade,
+    &.{
+        .{
+            .from = 2,
+            .to = 1,
+            .change = .{ .transform = fake_downgrade_marker_color },
+        },
+    },
+);
+
+test "tla: text steps upgrade older documents before parsing"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const v1: [:0]const u8 =
+        \\.schema_version = 1,
+        \\.name = "v1 file with \".color = \" in a string",
+        \\.markers = [
+        \\    .{ .marked_range = [0, 1], .color = "red" },
+        \\],
+        \\
+    ;
+
+    const upgraded = try upgrade_text(FakeTextUpgrades, 2, allocator, v1, 1);
+    try std.testing.expectEqual(2, try text_schema_version(allocator, upgraded));
+    try std.testing.expect(
+        std.mem.indexOf(u8, upgraded, ".marker_color = \"red\"") != null,
     );
 
-    var meta: ziggy.Deserializer.Meta = .init;
-    const parsed = try ziggy.deserializeLeaky(
-        Layout,
-        scratch,
-        source,
-        &meta,
-        .{},
-    );
-    const content = try FoldInlineMetadata(Layout.Tree).convert_with_own_map(
-        Layout,
-        Content,
-        scratch,
-        parsed,
+    // text already at the current version is used as is
+    try std.testing.expectEqual(
+        upgraded.ptr,
+        (try upgrade_text(FakeTextUpgrades, 2, allocator, upgraded, 1)).ptr,
     );
 
+    // too new, too old, unversioned
+    try std.testing.expectError(
+        error.SchemaVersionNewerThanSupported,
+        upgrade_text(FakeTextUpgrades, 0, allocator, v1, 0),
+    );
+    try std.testing.expectError(
+        error.UpgradeNotSupported,
+        upgrade_text(FakeTextUpgrades, 2, allocator, v1, 2),
+    );
+    try std.testing.expectError(
+        error.MissingField,
+        upgrade_text(FakeTextUpgrades, 2, allocator, ".name = \"\",", 1),
+    );
+
+    // and back down again
+    const downgraded = try downgrade_text(
+        FakeTextDowngrades,
+        2,
+        allocator,
+        upgraded,
+        1,
+    );
+    try std.testing.expectEqualStrings(v1, downgraded);
+}
+
+test "tla: the current version reads and writes without text steps"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const tl = try fixtures.coverage_timeline(allocator);
+    const text = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+    try std.testing.expect(
+        std.mem.startsWith(
+            u8,
+            text,
+            std.fmt.comptimePrint(
+                ".schema_version = {d},\n",
+                .{versioning.CURRENT_SCHEMA_VERSION},
+            ),
+        ),
+    );
+
+    // a newer document is rejected before parsing
+    const newer = try with_schema_version(
+        allocator,
+        text,
+        versioning.CURRENT_SCHEMA_VERSION + 1,
+    );
+    try std.testing.expectError(
+        error.SchemaVersionNewerThanSupported,
+        test_decode(TimelineCodec, allocator, newer),
+    );
+}
+
+test "tla: a document failing after its metadata was handed out leaks nothing"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const original = try test_encode(
+        TimelineCodec,
+        allocator,
+        try fixtures.coverage_timeline(allocator),
+        .hash_reference,
+    );
+    // the last marker, after every clip took its metadata
+    const at = std.mem.lastIndexOf(u8, original, ".color = .blue").?;
+    const broken = try std.mem.concat(
+        allocator,
+        u8,
+        &.{
+            original[0..at],
+            ".color = .chartreuse",
+            original[at + ".color = .blue".len ..],
+        },
+    );
+    try std.testing.expectError(
+        error.InvalidTag,
+        test_decode(TimelineCodec, std.testing.allocator, broken),
+    );
+}
+
+/// Test helper: the 1-based line and column of the byte at `offset`.
+fn line_and_column(
+    source: []const u8,
+    offset: usize,
+) struct { usize, usize }
+{
+    const line_start = (
+        if (std.mem.findScalarLast(u8, source[0..offset], '\n')) |newline|
+            newline + 1
+        else
+            0
+    );
     return .{
-        .schema_version = parsed.schema_version,
-        .content = try serializable.deep_clone(Content, allocator, content),
+        std.mem.count(u8, source[0..offset], "\n") + 1,
+        offset - line_start + 1,
     };
 }
 
-/// TLA: timeline document in ziggy text.
-pub const TimelineCodec = struct {
-    pub fn read(
-        allocator: std.mem.Allocator,
-        reader: *std.Io.Reader,
-        options: format_m.ReadOptions,
-    ) !serializable.Document(SerializableTimeline)
+test "tla: a parse failure reports where it is"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const original = try test_encode(
+        TimelineCodec,
+        allocator,
+        try fixtures.coverage_timeline(allocator),
+        .hash_reference,
+    );
+
+    // a rejected tag: the position is just after the rejected token
+    const color_at = std.mem.lastIndexOf(u8, original, ".color = .blue").?;
+    const bad_tag = try std.mem.concat(
+        allocator,
+        u8,
+        &.{
+            original[0..color_at],
+            ".color = .chartreuse",
+            original[color_at + ".color = .blue".len ..],
+        },
+    );
+    const tag_line, const tag_column = line_and_column(bad_tag, color_at);
+    inline for (.{ .all, .all_except_metadata })
+        |filter|
     {
-        return switch (options.content_filter) {
-            .all =>
-                try parse_ziggy(
-                    TimelineDocument(TlaTree, ?MetadataMap),
-                    SerializableTimeline,
-                    allocator,
-                    reader,
+        var diagnostics: format_m.ParseDiagnostics = .{};
+        try std.testing.expectError(
+            error.InvalidTag,
+            test_decode_with(
+                TimelineCodec,
+                std.testing.allocator,
+                bad_tag,
+                .{
+                    .content_filter = filter,
+                    .maybe_diagnostics = &diagnostics,
+                },
+            ),
+        );
+        try std.testing.expectEqual(tag_line, diagnostics.line);
+        try std.testing.expectEqual(
+            tag_column + ".color = .chartreuse".len,
+            diagnostics.column,
+        );
+    }
+
+    // an unknown metadata hash, found on the second read (the first one
+    // met a clip before the map): reported when the clip that holds the
+    // reference has been read, so at or after the reference
+    const hash_key = ".metadata_hash = \"";
+    const hash_at = std.mem.indexOf(u8, original, hash_key).? + hash_key.len;
+    const unknown_hash = try allocator.dupe(u8, original);
+    @memset(unknown_hash[hash_at..][0..16], '0');
+    const hash_line, _ = line_and_column(unknown_hash, hash_at);
+    {
+        var diagnostics: format_m.ParseDiagnostics = .{};
+        try std.testing.expectError(
+            error.UnknownMetadataHash,
+            test_decode_with(
+                TimelineCodec,
+                std.testing.allocator,
+                unknown_hash,
+                .{ .maybe_diagnostics = &diagnostics },
+            ),
+        );
+        try std.testing.expect(diagnostics.line > hash_line);
+        try std.testing.expect(diagnostics.column > 0);
+    }
+
+    // a successful read, and a failure that is not a parse failure, leave
+    // it as it was
+    var untouched: format_m.ParseDiagnostics = .{ .line = 7, .column = 9 };
+    {
+        const loaded = try test_decode_with(
+            TimelineCodec,
+            std.testing.allocator,
+            original,
+            .{ .maybe_diagnostics = &untouched },
+        );
+        test_free(std.testing.allocator, loaded);
+    }
+    try std.testing.expectError(
+        error.SchemaVersionNewerThanSupported,
+        test_decode_with(
+            TimelineCodec,
+            std.testing.allocator,
+            try with_schema_version(
+                allocator,
+                original,
+                versioning.CURRENT_SCHEMA_VERSION + 1,
+            ),
+            .{ .maybe_diagnostics = &untouched },
+        ),
+    );
+    try std.testing.expectEqual(7, untouched.line);
+    try std.testing.expectEqual(9, untouched.column);
+}
+
+test "tla: a collection's parse failure reports where it is"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const original = try test_encode(
+        CollectionCodec,
+        allocator,
+        try fixtures.coverage_collection(allocator),
+        .hash_reference,
+    );
+    const color_at = std.mem.lastIndexOf(u8, original, ".color = .").?;
+    const color_end = std.mem.indexOfPos(u8, original, color_at, ",").?;
+    const broken = try std.mem.concat(
+        allocator,
+        u8,
+        &.{
+            original[0..color_at],
+            ".color = .chartreuse",
+            original[color_end..],
+        },
+    );
+    const expected_line, _ = line_and_column(broken, color_at);
+
+    var diagnostics: format_m.ParseDiagnostics = .{};
+    try std.testing.expectError(
+        error.InvalidTag,
+        test_decode_with(
+            CollectionCodec,
+            std.testing.allocator,
+            broken,
+            .{ .maybe_diagnostics = &diagnostics },
+        ),
+    );
+    try std.testing.expectEqual(expected_line, diagnostics.line);
+}
+
+test "tla: failures outside the main parse report where they are"
+{
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+
+    const original = try test_encode(
+        TimelineCodec,
+        allocator,
+        try fixtures.coverage_timeline(allocator),
+        .hash_reference,
+    );
+
+    // a syntax error before `.schema_version`, found while looking for it
+    {
+        var diagnostics: format_m.ParseDiagnostics = .{};
+        try std.testing.expect(
+            std.meta.isError(
+                test_decode_with(
+                    TimelineCodec,
+                    std.testing.allocator,
+                    "\n\n.name = @@@,\n.schema_version = 2,\n",
+                    .{ .maybe_diagnostics = &diagnostics },
                 ),
+            ),
+        );
+        try std.testing.expectEqual(3, diagnostics.line);
+        try std.testing.expect(diagnostics.column > 0);
+    }
 
-            // Skips the metadata tokens without building values.
-            .all_except_metadata =>
-                try parse_ziggy(
-                    TimelineDocument(TlaTreeSkipMetadata, SkippedValue),
-                    SerializableTimeline,
-                    allocator,
-                    reader,
+    // the map written after the clips (so it is read on a second pass)
+    const map_start = std.mem.indexOf(u8, original, ".metadata_map = ").?;
+    const map_end = std.mem.indexOfPos(u8, original, map_start, "\n}").?
+        + "\n},\n".len;
+    const moved = try std.mem.concat(
+        allocator,
+        u8,
+        &.{
+            original[0..map_start],
+            original[map_end..],
+            original[map_start..],
+        },
+    );
+    const moved_map_start = std.mem.indexOf(u8, moved, ".metadata_map = ").?;
+    const map_line, _ = line_and_column(moved, moved_map_start);
+
+    // ... with a syntax error inside it
+    {
+        const broken = try allocator.dupe(u8, moved);
+        const at = std.mem.indexOfPos(u8, broken, moved_map_start, "\"").?;
+        broken[at] = '@';
+        var diagnostics: format_m.ParseDiagnostics = .{};
+        try std.testing.expect(
+            std.meta.isError(
+                test_decode_with(
+                    TimelineCodec,
+                    std.testing.allocator,
+                    broken,
+                    .{ .maybe_diagnostics = &diagnostics },
                 ),
-        };
+            ),
+        );
+        try std.testing.expect(diagnostics.line >= map_line);
     }
 
-    pub fn write(
-        allocator: std.mem.Allocator,
-        doc: serializable.Document(SerializableTimeline),
-        writer: *std.Io.Writer,
-        options: format_m.WriteOptions,
-    ) !void
+    // ... with a value that is not a map
     {
-        try write_document(
-            SerializableTimeline,
+        const value_at = moved_map_start + ".metadata_map = ".len;
+        const value_end = std.mem.indexOfPos(u8, moved, value_at, "\n}").?
+            + "\n}".len;
+        const not_a_map = try std.mem.concat(
             allocator,
-            doc,
-            options.metadata_mode,
-            writer,
+            u8,
+            &.{ moved[0..value_at], "5", moved[value_end..] },
         );
-    }
-};
-
-/// TLCA: collection document in ziggy text.
-pub const CollectionCodec = struct {
-    pub fn read(
-        allocator: std.mem.Allocator,
-        reader: *std.Io.Reader,
-        options: format_m.ReadOptions,
-    ) !serializable.Document(SerializableCollection)
-    {
-        // all_except_metadata is applied by the adapter after parsing.
-        _ = options;
-        return try parse_ziggy(
-            CollectionDocument(TlaTree),
-            SerializableCollection,
-            allocator,
-            reader,
+        var diagnostics: format_m.ParseDiagnostics = .{};
+        try std.testing.expect(
+            std.meta.isError(
+                test_decode_with(
+                    TimelineCodec,
+                    std.testing.allocator,
+                    not_a_map,
+                    .{ .maybe_diagnostics = &diagnostics },
+                ),
+            ),
         );
+        try std.testing.expect(diagnostics.line >= map_line);
     }
 
-    pub fn write(
-        allocator: std.mem.Allocator,
-        doc: serializable.Document(SerializableCollection),
-        writer: *std.Io.Writer,
-        options: format_m.WriteOptions,
-    ) !void
+    // ... and with no map at all: the clips' unknown hash is reported
     {
-        try write_document(
-            SerializableCollection,
+        const no_map = try std.mem.concat(
             allocator,
-            doc,
-            options.metadata_mode,
-            writer,
+            u8,
+            &.{ original[0..map_start], original[map_end..] },
         );
+        var diagnostics: format_m.ParseDiagnostics = .{};
+        try std.testing.expectError(
+            error.UnknownMetadataHash,
+            test_decode_with(
+                TimelineCodec,
+                std.testing.allocator,
+                no_map,
+                .{ .maybe_diagnostics = &diagnostics },
+            ),
+        );
+        try std.testing.expect(diagnostics.line > 0);
     }
-};
+}

@@ -1,453 +1,7 @@
-.schema_version = 1,
+.schema_version = 2,
 .name = "sc01_sh010_layerA",
-.children = [
-    .track(.{
-        .name = "",
-        .children = [
-            .gap(.{
-                .name = "",
-                .bounds_s = [
-                    0,
-                    17.866666666666667,
-                ],
-                .markers = [
-                ],
-            }),
-            .clip(.{
-                .name = "sc01_sh010_anim.mov",
-                .bounds_s = .discrete([
-                    0,
-                    50,
-                ]),
-                .media = .{
-                    .data_reference = .null,
-                    .domain = .picture,
-                    .discrete_partition = .{
-                        .sample_rate_hz = .Integer(15),
-                        .start_index = 0,
-                    },
-                },
-                .metadata_hash = "0479a26907f53d90",
-                .markers = [
-                ],
-            }),
-        ],
-        .markers = [
-        ],
-    }),
-    .track(.{
-        .name = "",
-        .children = [
-            .gap(.{
-                .name = "",
-                .bounds_s = [
-                    0,
-                    0.43333333333333335,
-                ],
-                .markers = [
-                ],
-            }),
-            .clip(.{
-                .name = "sc01_sh010_anim.mov",
-                .bounds_s = .discrete([
-                    0,
-                    100,
-                ]),
-                .media = .{
-                    .data_reference = .null,
-                    .domain = .picture,
-                    .discrete_partition = .{
-                        .sample_rate_hz = .Integer(30),
-                        .start_index = 0,
-                    },
-                },
-                .metadata_hash = "608a2c58e080db71",
-                .markers = [
-                ],
-            }),
-            .gap(.{
-                .name = "",
-                .bounds_s = [
-                    0,
-                    1.7333333333333334,
-                ],
-                .markers = [
-                ],
-            }),
-            .clip(.{
-                .name = "sc01_sh020_anim.mov",
-                .bounds_s = .discrete([
-                    0,
-                    157,
-                ]),
-                .media = .{
-                    .data_reference = .null,
-                    .domain = .picture,
-                    .discrete_partition = .{
-                        .sample_rate_hz = .Integer(30),
-                        .start_index = 0,
-                    },
-                },
-                .metadata_hash = "8b60e805d8c31407",
-                .markers = [
-                ],
-            }),
-            .clip(.{
-                .name = "sc01_sh030_anim.mov",
-                .bounds_s = .discrete([
-                    0,
-                    235,
-                ]),
-                .media = .{
-                    .data_reference = .null,
-                    .domain = .picture,
-                    .discrete_partition = .{
-                        .sample_rate_hz = .Integer(30),
-                        .start_index = 0,
-                    },
-                },
-                .metadata_hash = "47f1fbb104e3a9ac",
-                .markers = [
-                    .{
-                        .name = "",
-                        .marked_range = [
-                            2.433333333333333,
-                            2.433333333333333,
-                        ],
-                        .color = "red",
-                        .comment = "",
-                    },
-                ],
-            }),
-            .transition(.{
-                .name = "Cross Dissolve",
-                .container = .{
-                    .name = "",
-                    .children = [
-                    ],
-                    .markers = [
-                    ],
-                },
-                .kind = "SMPTE_Dissolve",
-            }),
-            .gap(.{
-                .name = "",
-                .bounds_s = [
-                    0,
-                    2.6333333333333333,
-                ],
-                .markers = [
-                ],
-            }),
-            .stack(.{
-                .name = "sc01_sh010_anim",
-                .children = [
-                ],
-                .markers = [
-                ],
-            }),
-        ],
-        .markers = [
-        ],
-    }),
-    .track(.{
-        .name = "",
-        .children = [
-            .gap(.{
-                .name = "",
-                .bounds_s = [
-                    0,
-                    0.5,
-                ],
-                .markers = [
-                ],
-            }),
-            .clip(.{
-                .name = "test_title",
-                .bounds_s = .discrete([
-                    108000,
-                    108941,
-                ]),
-                .media = .{
-                    .data_reference = .null,
-                    .domain = .picture,
-                    .discrete_partition = .{
-                        .sample_rate_hz = .Integer(30),
-                        .start_index = 0,
-                    },
-                },
-                .metadata_hash = "e7790436a85d2786",
-                .markers = [
-                ],
-            }),
-        ],
-        .markers = [
-        ],
-    }),
-    .track(.{
-        .name = "",
-        .children = [
-            .gap(.{
-                .name = "",
-                .bounds_s = [
-                    0,
-                    31.866666666666667,
-                ],
-                .markers = [
-                ],
-            }),
-            .clip(.{
-                .name = "sc01_master_layerA_sh030_temp.mov",
-                .bounds_s = .discrete([
-                    133,
-                    341,
-                ]),
-                .media = .{
-                    .data_reference = .null,
-                    .domain = .picture,
-                    .discrete_partition = .{
-                        .sample_rate_hz = .Integer(30),
-                        .start_index = 0,
-                    },
-                },
-                .metadata_hash = "97f533c2d177051b",
-                .markers = [
-                ],
-            }),
-            .transition(.{
-                .name = "Cross Dissolve",
-                .container = .{
-                    .name = "",
-                    .children = [
-                    ],
-                    .markers = [
-                    ],
-                },
-                .kind = "SMPTE_Dissolve",
-            }),
-            .clip(.{
-                .name = "sc01_sh010_anim.mov",
-                .bounds_s = .discrete([
-                    18,
-                    100,
-                ]),
-                .media = .{
-                    .data_reference = .null,
-                    .domain = .picture,
-                    .discrete_partition = .{
-                        .sample_rate_hz = .Integer(30),
-                        .start_index = 0,
-                    },
-                },
-                .metadata_hash = "71e9d8822537e397",
-                .markers = [
-                ],
-            }),
-        ],
-        .markers = [
-        ],
-    }),
-    .track(.{
-        .name = "",
-        .children = [
-            .gap(.{
-                .name = "",
-                .bounds_s = [
-                    0,
-                    0.43333333333333335,
-                ],
-                .markers = [
-                ],
-            }),
-            .clip(.{
-                .name = "sc01_sh010_anim.mov",
-                .bounds_s = .discrete([
-                    0,
-                    100,
-                ]),
-                .media = .{
-                    .data_reference = .null,
-                    .domain = .picture,
-                    .discrete_partition = .{
-                        .sample_rate_hz = .Integer(30),
-                        .start_index = 0,
-                    },
-                },
-                .metadata_hash = "425eb017951b32dc",
-                .markers = [
-                ],
-            }),
-            .gap(.{
-                .name = "",
-                .bounds_s = [
-                    0,
-                    14.1,
-                ],
-                .markers = [
-                ],
-            }),
-            .clip(.{
-                .name = "sc01_sh010_anim.mov",
-                .bounds_s = .discrete([
-                    0,
-                    100,
-                ]),
-                .media = .{
-                    .data_reference = .null,
-                    .domain = .picture,
-                    .discrete_partition = .{
-                        .sample_rate_hz = .Integer(30),
-                        .start_index = 0,
-                    },
-                },
-                .metadata_hash = "819eb4e81109dead",
-                .markers = [
-                ],
-            }),
-        ],
-        .markers = [
-        ],
-    }),
-    .track(.{
-        .name = "",
-        .children = [
-            .gap(.{
-                .name = "",
-                .bounds_s = [
-                    0,
-                    11.166666666666666,
-                ],
-                .markers = [
-                ],
-            }),
-            .clip(.{
-                .name = "sc01_placeholder.wav",
-                .bounds_s = .discrete([
-                    8497,
-                    8667,
-                ]),
-                .media = .{
-                    .data_reference = .null,
-                    .domain = .picture,
-                    .discrete_partition = .{
-                        .sample_rate_hz = .Integer(30),
-                        .start_index = 0,
-                    },
-                },
-                .metadata_hash = "1541a35ffe7f083d",
-                .markers = [
-                ],
-            }),
-            .gap(.{
-                .name = "",
-                .bounds_s = [
-                    0,
-                    4.366666666666666,
-                ],
-                .markers = [
-                ],
-            }),
-            .stack(.{
-                .name = "sc01_sh010_anim",
-                .children = [
-                ],
-                .markers = [
-                ],
-            }),
-        ],
-        .markers = [
-        ],
-    }),
-    .track(.{
-        .name = "",
-        .children = [
-            .gap(.{
-                .name = "",
-                .bounds_s = [
-                    0,
-                    5.1,
-                ],
-                .markers = [
-                ],
-            }),
-            .clip(.{
-                .name = "track_08.wav",
-                .bounds_s = .discrete([
-                    6896,
-                    7094,
-                ]),
-                .media = .{
-                    .data_reference = .null,
-                    .domain = .picture,
-                    .discrete_partition = .{
-                        .sample_rate_hz = .Integer(30),
-                        .start_index = 0,
-                    },
-                },
-                .metadata_hash = "60cd32df17802097",
-                .markers = [
-                ],
-            }),
-        ],
-        .markers = [
-        ],
-    }),
-    .track(.{
-        .name = "",
-        .children = [
-            .gap(.{
-                .name = "",
-                .bounds_s = [
-                    0,
-                    31.866666666666667,
-                ],
-                .markers = [
-                ],
-            }),
-            .clip(.{
-                .name = "sc01_master_layerA_sh030_temp.mov",
-                .bounds_s = .discrete([
-                    133,
-                    354,
-                ]),
-                .media = .{
-                    .data_reference = .null,
-                    .domain = .picture,
-                    .discrete_partition = .{
-                        .sample_rate_hz = .Integer(30),
-                        .start_index = 0,
-                    },
-                },
-                .metadata_hash = "8fe06f51a61e54cc",
-                .markers = [
-                ],
-            }),
-            .clip(.{
-                .name = "sc01_sh010_anim.mov",
-                .bounds_s = .discrete([
-                    6,
-                    100,
-                ]),
-                .media = .{
-                    .data_reference = .null,
-                    .domain = .picture,
-                    .discrete_partition = .{
-                        .sample_rate_hz = .Integer(30),
-                        .start_index = 0,
-                    },
-                },
-                .metadata_hash = "c6bac7797491f8d0",
-                .markers = [
-                ],
-            }),
-        ],
-        .markers = [
-        ],
-    }),
-],
-.presentation_space_discrete_partitions = .{},
 .metadata_map = {
-    "0479a26907f53d90": {
+    "970309b0cf767457": {
         "fcp_xml": {
             "@frameBlend": "FALSE",
             "@id": "clipitem-1",
@@ -457,24 +11,28 @@
             "labels": {
                 "label2": "Iris",
             },
-            "link": [{
-                "clipindex": "1",
-                "linkclipref": "clipitem-1",
-                "mediatype": "video",
-                "trackindex": "1",
-            }, {
-                "clipindex": "2",
-                "groupindex": "1",
-                "linkclipref": "clipitem-14",
-                "mediatype": "audio",
-                "trackindex": "1",
-            }, {
-                "clipindex": "2",
-                "groupindex": "1",
-                "linkclipref": "clipitem-16",
-                "mediatype": "audio",
-                "trackindex": "2",
-            }],
+            "link": [
+                {
+                    "clipindex": "1",
+                    "linkclipref": "clipitem-1",
+                    "mediatype": "video",
+                    "trackindex": "1",
+                },
+                {
+                    "clipindex": "2",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-14",
+                    "mediatype": "audio",
+                    "trackindex": "1",
+                },
+                {
+                    "clipindex": "2",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-16",
+                    "mediatype": "audio",
+                    "trackindex": "2",
+                },
+            ],
             "logginginfo": {
                 "description": null,
                 "lognote": null,
@@ -488,7 +46,7 @@
         },
         "my_hook_function_was_here": true,
     },
-    "608a2c58e080db71": {
+    "0b5a689b2db2a98d": {
         "fcp_xml": {
             "@frameBlend": "FALSE",
             "@id": "clipitem-2",
@@ -497,24 +55,28 @@
             "labels": {
                 "label2": "Iris",
             },
-            "link": [{
-                "clipindex": "1",
-                "linkclipref": "clipitem-2",
-                "mediatype": "video",
-                "trackindex": "2",
-            }, {
-                "clipindex": "1",
-                "groupindex": "1",
-                "linkclipref": "clipitem-13",
-                "mediatype": "audio",
-                "trackindex": "1",
-            }, {
-                "clipindex": "1",
-                "groupindex": "1",
-                "linkclipref": "clipitem-15",
-                "mediatype": "audio",
-                "trackindex": "2",
-            }],
+            "link": [
+                {
+                    "clipindex": "1",
+                    "linkclipref": "clipitem-2",
+                    "mediatype": "video",
+                    "trackindex": "2",
+                },
+                {
+                    "clipindex": "1",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-13",
+                    "mediatype": "audio",
+                    "trackindex": "1",
+                },
+                {
+                    "clipindex": "1",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-15",
+                    "mediatype": "audio",
+                    "trackindex": "2",
+                },
+            ],
             "logginginfo": {
                 "description": null,
                 "lognote": null,
@@ -527,7 +89,7 @@
         },
         "my_hook_function_was_here": true,
     },
-    "8b60e805d8c31407": {
+    "bfa9a0d27543446f": {
         "fcp_xml": {
             "@frameBlend": "FALSE",
             "@id": "clipitem-3",
@@ -550,7 +112,7 @@
         },
         "my_hook_function_was_here": true,
     },
-    "47f1fbb104e3a9ac": {
+    "12c099a6c78d6a96": {
         "fcp_xml": {
             "@frameBlend": "FALSE",
             "@id": "clipitem-4",
@@ -573,7 +135,12 @@
         },
         "my_hook_function_was_here": true,
     },
-    "e7790436a85d2786": {
+    "29558e0940d74e43": {
+        "fcp_xml": {
+            "comment": null,
+        },
+    },
+    "05a8805ea92dd45d": {
         "fcp_xml": {
             "@frameBlend": "FALSE",
             "@id": "clipitem-10",
@@ -596,7 +163,7 @@
         },
         "my_hook_function_was_here": true,
     },
-    "97f533c2d177051b": {
+    "8b04e5d316a18f69": {
         "fcp_xml": {
             "@frameBlend": "FALSE",
             "@id": "clipitem-11",
@@ -606,24 +173,28 @@
             "labels": {
                 "label2": "Iris",
             },
-            "link": [{
-                "clipindex": "1",
-                "linkclipref": "clipitem-11",
-                "mediatype": "video",
-                "trackindex": "4",
-            }, {
-                "clipindex": "1",
-                "groupindex": "1",
-                "linkclipref": "clipitem-23",
-                "mediatype": "audio",
-                "trackindex": "7",
-            }, {
-                "clipindex": "1",
-                "groupindex": "1",
-                "linkclipref": "clipitem-25",
-                "mediatype": "audio",
-                "trackindex": "8",
-            }],
+            "link": [
+                {
+                    "clipindex": "1",
+                    "linkclipref": "clipitem-11",
+                    "mediatype": "video",
+                    "trackindex": "4",
+                },
+                {
+                    "clipindex": "1",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-23",
+                    "mediatype": "audio",
+                    "trackindex": "7",
+                },
+                {
+                    "clipindex": "1",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-25",
+                    "mediatype": "audio",
+                    "trackindex": "8",
+                },
+            ],
             "logginginfo": {
                 "description": null,
                 "lognote": null,
@@ -637,7 +208,7 @@
         },
         "my_hook_function_was_here": true,
     },
-    "71e9d8822537e397": {
+    "2257017a3f7ad51a": {
         "fcp_xml": {
             "@frameBlend": "FALSE",
             "@id": "clipitem-12",
@@ -646,24 +217,28 @@
             "labels": {
                 "label2": "Iris",
             },
-            "link": [{
-                "clipindex": "3",
-                "linkclipref": "clipitem-12",
-                "mediatype": "video",
-                "trackindex": "4",
-            }, {
-                "clipindex": "2",
-                "groupindex": "1",
-                "linkclipref": "clipitem-24",
-                "mediatype": "audio",
-                "trackindex": "7",
-            }, {
-                "clipindex": "2",
-                "groupindex": "1",
-                "linkclipref": "clipitem-26",
-                "mediatype": "audio",
-                "trackindex": "8",
-            }],
+            "link": [
+                {
+                    "clipindex": "3",
+                    "linkclipref": "clipitem-12",
+                    "mediatype": "video",
+                    "trackindex": "4",
+                },
+                {
+                    "clipindex": "2",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-24",
+                    "mediatype": "audio",
+                    "trackindex": "7",
+                },
+                {
+                    "clipindex": "2",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-26",
+                    "mediatype": "audio",
+                    "trackindex": "8",
+                },
+            ],
             "logginginfo": {
                 "description": null,
                 "lognote": null,
@@ -676,7 +251,7 @@
         },
         "my_hook_function_was_here": true,
     },
-    "425eb017951b32dc": {
+    "3c98b77454654951": {
         "fcp_xml": {
             "@frameBlend": "FALSE",
             "@id": "clipitem-13",
@@ -685,24 +260,28 @@
             "labels": {
                 "label2": "Iris",
             },
-            "link": [{
-                "clipindex": "1",
-                "linkclipref": "clipitem-2",
-                "mediatype": "video",
-                "trackindex": "2",
-            }, {
-                "clipindex": "1",
-                "groupindex": "1",
-                "linkclipref": "clipitem-13",
-                "mediatype": "audio",
-                "trackindex": "1",
-            }, {
-                "clipindex": "1",
-                "groupindex": "1",
-                "linkclipref": "clipitem-15",
-                "mediatype": "audio",
-                "trackindex": "2",
-            }],
+            "link": [
+                {
+                    "clipindex": "1",
+                    "linkclipref": "clipitem-2",
+                    "mediatype": "video",
+                    "trackindex": "2",
+                },
+                {
+                    "clipindex": "1",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-13",
+                    "mediatype": "audio",
+                    "trackindex": "1",
+                },
+                {
+                    "clipindex": "1",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-15",
+                    "mediatype": "audio",
+                    "trackindex": "2",
+                },
+            ],
             "logginginfo": {
                 "description": null,
                 "lognote": null,
@@ -719,7 +298,7 @@
         },
         "my_hook_function_was_here": true,
     },
-    "819eb4e81109dead": {
+    "5ed42a8114838b9e": {
         "fcp_xml": {
             "@frameBlend": "FALSE",
             "@id": "clipitem-14",
@@ -728,24 +307,28 @@
             "labels": {
                 "label2": "Iris",
             },
-            "link": [{
-                "clipindex": "1",
-                "linkclipref": "clipitem-1",
-                "mediatype": "video",
-                "trackindex": "1",
-            }, {
-                "clipindex": "2",
-                "groupindex": "1",
-                "linkclipref": "clipitem-14",
-                "mediatype": "audio",
-                "trackindex": "1",
-            }, {
-                "clipindex": "2",
-                "groupindex": "1",
-                "linkclipref": "clipitem-16",
-                "mediatype": "audio",
-                "trackindex": "2",
-            }],
+            "link": [
+                {
+                    "clipindex": "1",
+                    "linkclipref": "clipitem-1",
+                    "mediatype": "video",
+                    "trackindex": "1",
+                },
+                {
+                    "clipindex": "2",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-14",
+                    "mediatype": "audio",
+                    "trackindex": "1",
+                },
+                {
+                    "clipindex": "2",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-16",
+                    "mediatype": "audio",
+                    "trackindex": "2",
+                },
+            ],
             "logginginfo": {
                 "description": null,
                 "lognote": null,
@@ -762,7 +345,7 @@
         },
         "my_hook_function_was_here": true,
     },
-    "1541a35ffe7f083d": {
+    "908bf07e46741391": {
         "fcp_xml": {
             "@frameBlend": "FALSE",
             "@id": "clipitem-17",
@@ -771,19 +354,22 @@
             "labels": {
                 "label2": "Caribbean",
             },
-            "link": [{
-                "clipindex": "1",
-                "groupindex": "1",
-                "linkclipref": "clipitem-17",
-                "mediatype": "audio",
-                "trackindex": "3",
-            }, {
-                "clipindex": "1",
-                "groupindex": "1",
-                "linkclipref": "clipitem-19",
-                "mediatype": "audio",
-                "trackindex": "4",
-            }],
+            "link": [
+                {
+                    "clipindex": "1",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-17",
+                    "mediatype": "audio",
+                    "trackindex": "3",
+                },
+                {
+                    "clipindex": "1",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-19",
+                    "mediatype": "audio",
+                    "trackindex": "4",
+                },
+            ],
             "logginginfo": {
                 "description": null,
                 "lognote": null,
@@ -800,7 +386,7 @@
         },
         "my_hook_function_was_here": true,
     },
-    "60cd32df17802097": {
+    "82b56c4fc06bd4b7": {
         "fcp_xml": {
             "@frameBlend": "FALSE",
             "@id": "clipitem-21",
@@ -809,19 +395,22 @@
             "labels": {
                 "label2": "Caribbean",
             },
-            "link": [{
-                "clipindex": "1",
-                "groupindex": "1",
-                "linkclipref": "clipitem-21",
-                "mediatype": "audio",
-                "trackindex": "5",
-            }, {
-                "clipindex": "1",
-                "groupindex": "1",
-                "linkclipref": "clipitem-22",
-                "mediatype": "audio",
-                "trackindex": "6",
-            }],
+            "link": [
+                {
+                    "clipindex": "1",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-21",
+                    "mediatype": "audio",
+                    "trackindex": "5",
+                },
+                {
+                    "clipindex": "1",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-22",
+                    "mediatype": "audio",
+                    "trackindex": "6",
+                },
+            ],
             "logginginfo": {
                 "description": null,
                 "lognote": null,
@@ -838,7 +427,7 @@
         },
         "my_hook_function_was_here": true,
     },
-    "8fe06f51a61e54cc": {
+    "cdd32b3be4a81835": {
         "fcp_xml": {
             "@frameBlend": "FALSE",
             "@id": "clipitem-23",
@@ -847,24 +436,28 @@
             "labels": {
                 "label2": "Iris",
             },
-            "link": [{
-                "clipindex": "1",
-                "linkclipref": "clipitem-11",
-                "mediatype": "video",
-                "trackindex": "4",
-            }, {
-                "clipindex": "1",
-                "groupindex": "1",
-                "linkclipref": "clipitem-23",
-                "mediatype": "audio",
-                "trackindex": "7",
-            }, {
-                "clipindex": "1",
-                "groupindex": "1",
-                "linkclipref": "clipitem-25",
-                "mediatype": "audio",
-                "trackindex": "8",
-            }],
+            "link": [
+                {
+                    "clipindex": "1",
+                    "linkclipref": "clipitem-11",
+                    "mediatype": "video",
+                    "trackindex": "4",
+                },
+                {
+                    "clipindex": "1",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-23",
+                    "mediatype": "audio",
+                    "trackindex": "7",
+                },
+                {
+                    "clipindex": "1",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-25",
+                    "mediatype": "audio",
+                    "trackindex": "8",
+                },
+            ],
             "logginginfo": {
                 "description": null,
                 "lognote": null,
@@ -881,7 +474,7 @@
         },
         "my_hook_function_was_here": true,
     },
-    "c6bac7797491f8d0": {
+    "233c05c2c6d6d7fe": {
         "fcp_xml": {
             "@frameBlend": "FALSE",
             "@id": "clipitem-24",
@@ -890,24 +483,28 @@
             "labels": {
                 "label2": "Iris",
             },
-            "link": [{
-                "clipindex": "3",
-                "linkclipref": "clipitem-12",
-                "mediatype": "video",
-                "trackindex": "4",
-            }, {
-                "clipindex": "2",
-                "groupindex": "1",
-                "linkclipref": "clipitem-24",
-                "mediatype": "audio",
-                "trackindex": "7",
-            }, {
-                "clipindex": "2",
-                "groupindex": "1",
-                "linkclipref": "clipitem-26",
-                "mediatype": "audio",
-                "trackindex": "8",
-            }],
+            "link": [
+                {
+                    "clipindex": "3",
+                    "linkclipref": "clipitem-12",
+                    "mediatype": "video",
+                    "trackindex": "4",
+                },
+                {
+                    "clipindex": "2",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-24",
+                    "mediatype": "audio",
+                    "trackindex": "7",
+                },
+                {
+                    "clipindex": "2",
+                    "groupindex": "1",
+                    "linkclipref": "clipitem-26",
+                    "mediatype": "audio",
+                    "trackindex": "8",
+                },
+            ],
             "logginginfo": {
                 "description": null,
                 "lognote": null,
@@ -924,6 +521,291 @@
         },
         "my_hook_function_was_here": true,
     },
+    "bc1e8138e2779731": {
+        "fcp_xml": {
+            "comment": "so, this happened",
+        },
+    },
+    "8212d1343bd466f4": {
+        "fcp_xml": {
+            "comment": "fsfsfs",
+        },
+    },
 },
-.markers = [
-],
+.tracks = .{
+    .name = "sc01_sh010_layerA",
+    .children = [
+        .track(.{
+            .children = [
+                .gap(.{
+                    .bounds_s = [0, 17.866666666666667],
+                }),
+                .clip(.{
+                    .name = "sc01_sh010_anim.mov",
+                    .bounds_s = .discrete([0, 50]),
+                    .media = .{
+                        .data_reference = .null,
+                        .domain = .picture,
+                        .discrete_partition = .{
+                            .sample_rate_hz = .Integer(15),
+                        },
+                    },
+                    .metadata_hash = "970309b0cf767457",
+                }),
+            ],
+        }),
+        .track(.{
+            .children = [
+                .gap(.{
+                    .bounds_s = [0, 0.43333333333333335],
+                }),
+                .clip(.{
+                    .name = "sc01_sh010_anim.mov",
+                    .bounds_s = .discrete([0, 100]),
+                    .media = .{
+                        .data_reference = .null,
+                        .domain = .picture,
+                        .discrete_partition = .{
+                            .sample_rate_hz = .Integer(30),
+                        },
+                    },
+                    .metadata_hash = "0b5a689b2db2a98d",
+                }),
+                .gap(.{
+                    .bounds_s = [0, 1.7333333333333334],
+                }),
+                .clip(.{
+                    .name = "sc01_sh020_anim.mov",
+                    .bounds_s = .discrete([0, 157]),
+                    .media = .{
+                        .data_reference = .null,
+                        .domain = .picture,
+                        .discrete_partition = .{
+                            .sample_rate_hz = .Integer(30),
+                        },
+                    },
+                    .metadata_hash = "bfa9a0d27543446f",
+                }),
+                .clip(.{
+                    .name = "sc01_sh030_anim.mov",
+                    .bounds_s = .discrete([0, 235]),
+                    .media = .{
+                        .data_reference = .null,
+                        .domain = .picture,
+                        .discrete_partition = .{
+                            .sample_rate_hz = .Integer(30),
+                        },
+                    },
+                    .metadata_hash = "12c099a6c78d6a96",
+                    .markers = [
+                        .{
+                            .marked_range = [2.433333333333333, 2.433333333333333],
+                            .metadata_hash = "29558e0940d74e43",
+                        },
+                    ],
+                }),
+                .transition(.{
+                    .container = .{
+                        .children = [],
+                    },
+                    .name = "Cross Dissolve",
+                    .kind = "SMPTE_Dissolve",
+                }),
+                .gap(.{
+                    .bounds_s = [0, 2.6333333333333333],
+                }),
+                .stack(.{
+                    .name = "sc01_sh010_anim",
+                    .children = [],
+                }),
+            ],
+        }),
+        .track(.{
+            .children = [
+                .gap(.{
+                    .bounds_s = [0, 0.5],
+                }),
+                .clip(.{
+                    .name = "test_title",
+                    .bounds_s = .discrete([108000, 108941]),
+                    .media = .{
+                        .data_reference = .null,
+                        .domain = .picture,
+                        .discrete_partition = .{
+                            .sample_rate_hz = .Integer(30),
+                        },
+                    },
+                    .metadata_hash = "05a8805ea92dd45d",
+                }),
+            ],
+        }),
+        .track(.{
+            .children = [
+                .gap(.{
+                    .bounds_s = [0, 31.866666666666667],
+                }),
+                .clip(.{
+                    .name = "sc01_master_layerA_sh030_temp.mov",
+                    .bounds_s = .discrete([133, 341]),
+                    .media = .{
+                        .data_reference = .null,
+                        .domain = .picture,
+                        .discrete_partition = .{
+                            .sample_rate_hz = .Integer(30),
+                        },
+                    },
+                    .metadata_hash = "8b04e5d316a18f69",
+                }),
+                .transition(.{
+                    .container = .{
+                        .children = [],
+                    },
+                    .name = "Cross Dissolve",
+                    .kind = "SMPTE_Dissolve",
+                }),
+                .clip(.{
+                    .name = "sc01_sh010_anim.mov",
+                    .bounds_s = .discrete([18, 100]),
+                    .media = .{
+                        .data_reference = .null,
+                        .domain = .picture,
+                        .discrete_partition = .{
+                            .sample_rate_hz = .Integer(30),
+                        },
+                    },
+                    .metadata_hash = "2257017a3f7ad51a",
+                }),
+            ],
+        }),
+        .track(.{
+            .children = [
+                .gap(.{
+                    .bounds_s = [0, 0.43333333333333335],
+                }),
+                .clip(.{
+                    .name = "sc01_sh010_anim.mov",
+                    .bounds_s = .discrete([0, 100]),
+                    .media = .{
+                        .data_reference = .null,
+                        .domain = .picture,
+                        .discrete_partition = .{
+                            .sample_rate_hz = .Integer(30),
+                        },
+                    },
+                    .metadata_hash = "3c98b77454654951",
+                }),
+                .gap(.{
+                    .bounds_s = [0, 14.1],
+                }),
+                .clip(.{
+                    .name = "sc01_sh010_anim.mov",
+                    .bounds_s = .discrete([0, 100]),
+                    .media = .{
+                        .data_reference = .null,
+                        .domain = .picture,
+                        .discrete_partition = .{
+                            .sample_rate_hz = .Integer(30),
+                        },
+                    },
+                    .metadata_hash = "5ed42a8114838b9e",
+                }),
+            ],
+        }),
+        .track(.{
+            .children = [
+                .gap(.{
+                    .bounds_s = [0, 11.166666666666666],
+                }),
+                .clip(.{
+                    .name = "sc01_placeholder.wav",
+                    .bounds_s = .discrete([8497, 8667]),
+                    .media = .{
+                        .data_reference = .null,
+                        .domain = .picture,
+                        .discrete_partition = .{
+                            .sample_rate_hz = .Integer(30),
+                        },
+                    },
+                    .metadata_hash = "908bf07e46741391",
+                }),
+                .gap(.{
+                    .bounds_s = [0, 4.366666666666666],
+                }),
+                .stack(.{
+                    .name = "sc01_sh010_anim",
+                    .children = [],
+                }),
+            ],
+        }),
+        .track(.{
+            .children = [
+                .gap(.{
+                    .bounds_s = [0, 5.1],
+                }),
+                .clip(.{
+                    .name = "track_08.wav",
+                    .bounds_s = .discrete([6896, 7094]),
+                    .media = .{
+                        .data_reference = .null,
+                        .domain = .picture,
+                        .discrete_partition = .{
+                            .sample_rate_hz = .Integer(30),
+                        },
+                    },
+                    .metadata_hash = "82b56c4fc06bd4b7",
+                }),
+            ],
+        }),
+        .track(.{
+            .children = [
+                .gap(.{
+                    .bounds_s = [0, 31.866666666666667],
+                }),
+                .clip(.{
+                    .name = "sc01_master_layerA_sh030_temp.mov",
+                    .bounds_s = .discrete([133, 354]),
+                    .media = .{
+                        .data_reference = .null,
+                        .domain = .picture,
+                        .discrete_partition = .{
+                            .sample_rate_hz = .Integer(30),
+                        },
+                    },
+                    .metadata_hash = "cdd32b3be4a81835",
+                }),
+                .clip(.{
+                    .name = "sc01_sh010_anim.mov",
+                    .bounds_s = .discrete([6, 100]),
+                    .media = .{
+                        .data_reference = .null,
+                        .domain = .picture,
+                        .discrete_partition = .{
+                            .sample_rate_hz = .Integer(30),
+                        },
+                    },
+                    .metadata_hash = "233c05c2c6d6d7fe",
+                }),
+            ],
+        }),
+    ],
+    .markers = [
+        .{
+            .name = "My MArker 1",
+            .marked_range = [3.7666666666666666, 3.7666666666666666],
+            .metadata_hash = "bc1e8138e2779731",
+        },
+        .{
+            .name = "dsf",
+            .marked_range = [16.4, 16.4],
+            .metadata_hash = "8212d1343bd466f4",
+        },
+        .{
+            .marked_range = [9.933333333333334, 9.933333333333334],
+            .metadata_hash = "29558e0940d74e43",
+        },
+    ],
+},
+.discrete_space_partitions = .{
+    .presentation = .{
+    },
+},

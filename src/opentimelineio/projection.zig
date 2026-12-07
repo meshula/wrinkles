@@ -4,11 +4,16 @@
 //! space to another.  It can include continuous to discrete or discrete to
 //! continuous transformation for handling discrete spaces.
 //!
-//! Transformatinos are handled in continuous space by the `topology` library. 
+//! Transformations are handled in continuous space by the `topology` library.
+//! Discrete spaces are permitted on the "outside" of the transformation
+//! hierarchy, meaning discrete->continuous->discrete (or continuous->discrete
+//! etc) are permitted, but continuous->discrete->continuous are not presently
+//! supported.
 //!
 //! The `TemporalProjectionBuilder` is the user-facing object that can build
-//! `ProjectionOperator` objects they can use to perform transformations from a
-//! `references.CompositionItemHandle`.
+//! `ProjectionOperator` objects can be used to perform transformations from a
+//! `references.CompositionItemHandle` to various destination spaces in the
+//! tree.
 //!
 //! Projection functions end in a two letter code which refers to the type of
 //! the from and two spaces.  The first letter refers to the source space and
@@ -17,7 +22,7 @@
 //! * `c` means a **continuous** space
 //! * `d` means a **discrete** space
 //!
-//! Examples:
+//! Codes:
 //!
 //! * `cc`: source and destination are both continuous
 //! * `cd`: source is continuous and destination is discrete
@@ -74,9 +79,9 @@ const GRAPH_CONSTRUCTION_TRACE_MESSAGES = (
 ///
 /// ### **Note** 
 ///
-/// In order for discrete transformations to be supported, the
-/// respective spaces must define discrete space partitions.  Otherwise only
-/// continuous projections are permitted.
+/// In order for discrete transformations to be supported, the respective
+/// spaces must define discrete space partitions.  Otherwise only continuous
+/// projections are permitted.
 pub const ProjectionOperator = struct {
     /// The source space of the projection.
     source: references.TemporalSpaceNode,
@@ -238,7 +243,10 @@ pub const ProjectionOperator = struct {
 
         const increasing = bounds_to_walk.end.gt(bounds_to_walk.start);
 
-        const increment = (if (increasing) duration else duration.neg());
+        const increment = (
+            if (increasing) duration 
+            else duration.neg()
+        );
 
         // walk across the continuous space at the sampling rate
         var t = bounds_to_walk.start;
@@ -321,9 +329,9 @@ pub const ProjectionOperator = struct {
         domain: domain_mod.Domain,
     ) ![]sampling.sample_index_t
     {
-        // the range is bounding the source repo.  Therefore the topology is
-        // an
-        // identity that is bounded
+        // projecting a range from the source space to the destination space
+        // means bounding an identity topology by the range in the source
+        // space and projecting that bound topology through self.
         const in_to_source_topo = (
             topology_m.Topology{
                 .mappings = &.{
@@ -421,7 +429,7 @@ pub const ProjectionOperator = struct {
     }
 };
 
-test "ReferenceTopology: leak test"
+test "TemporalProjectionBuilder + projection: leak test (single clip)"
 {
     const allocator = std.testing.allocator;
 
@@ -452,7 +460,7 @@ test "ReferenceTopology: leak test"
     );
 }
 
-test "ProjectionBuilder: clip"
+test "ProjectionBuilder: single clip"
 {
     const allocator = std.testing.allocator;
 
@@ -1438,8 +1446,7 @@ test "otio projection: track with single clip"
         // discrete index space
         try std.testing.expectEqual(
             // ??? - can't be prescriptive about how data sources are indexed,
-            // ie
-            // paths to EXR frames or something
+            // ie paths to EXR frames or something
             (3 + 1) * 4,
             try tr_pres_to_cl_media.project_instantaneous_cd(
                 opentime.Ordinate.init(3),
@@ -1659,8 +1666,7 @@ test "otio projection: track with single clip with transform"
         // discrete index space
         try std.testing.expectEqual(
             // ??? - can't be prescriptive about how data sources are indexed,
-            // ie
-            // paths to EXR frames or something
+            // ie paths to EXR frames or something
             (3 * 2 + 1) * 4,
             try tr_pres_to_cl_media.project_instantaneous_cd(
                 opentime.Ordinate.init(3),
@@ -1828,11 +1834,8 @@ test "otio projection: track with single clip with transform"
 
 test "Single clip, schema.Warp bulk"
 {
-    //
     // This test runs through a number of configurations of a warp with a
-    // clip.
-    // In each test, the clip has the media range of 100->110.
-    //
+    // clip. In each test, the clip has the media range of 100->110.
 
     const allocator = std.testing.allocator;
 
@@ -2048,7 +2051,7 @@ pub const TemporalProjectionBuilder = projection_builder.ProjectionBuilder(
     temporal_tree.build_temporal_tree,
 );
 
-test "ReferenceTopology: init_from_reference"
+test "TemporalProjectionBuilder: track with clips and warp"
 {
     const allocator = std.testing.allocator;
 
@@ -2207,75 +2210,6 @@ test "ReferenceTopology: init_from_reference"
             .picture,
         ),
     );
-
-    // std.debug.print(
-    //     "Intervals mapping (showing intervals 0-10):\n",
-    //     .{},
-    // );
-    // for (0..@min(10, projection_topo.intervals.len))
-    //     |ind|
-    // {
-    //     const first_interval_mapping = (
-    //         projection_topo.intervals.get(ind)
-    //     );
-    //     std.debug.print(
-    //         "  Presentation Space Range: {f} (index: [{d}, {d}])\n",
-    //         .{
-    //             first_interval_mapping.input_bounds,
-    //             try tl_ref.continuous_ordinate_to_discrete_index(
-    //                 first_interval_mapping.input_bounds.start,
-    //                 .presentation,
-    //             ),
-    //             try tl_ref.continuous_ordinate_to_discrete_index(
-    //                 first_interval_mapping.input_bounds.end,
-    //                 .presentation
-    //             ) - 1,
-    //         }
-    //     );
-    //     for (first_interval_mapping.mapping_index)
-    //         |mapping_ind|
-    //     {
-    //         const mapping = projection_topo.mappings.get(
-    //             mapping_ind
-    //         );
-    //         const output_bounds = (
-    //             mapping.mapping.output_bounds()
-    //         );
-    //         const destination = (
-    //             projection_topo.temporal_map.space_nodes.get(
-    //                 mapping.destination
-    //             )
-    //         );
-    //
-    //         const start_ind = (
-    //             try destination.ref.continuous_ordinate_to_discrete_index(
-    //                 output_bounds.start,
-    //                 .media,
-    //             )
-    //         );
-    //         const end_ind_inc = (
-    //             try destination.ref.continuous_ordinate_to_discrete_index(
-    //                 output_bounds.end,
-    //                 .media
-    //             ) - 1
-    //         );
-    //
-    //         std.debug.print(
-    //             "    -> {f} | {f} ([{d}, {d}] / {d} samples)\n",
-    //             .{
-    //                 destination,
-    //                 output_bounds,
-    //                 start_ind,
-    //                 end_ind_inc,
-    //                 end_ind_inc-start_ind,
-    //             }
-    //         );
-    //     }
-    // }
-    // std.debug.print(
-    //     "~~**~~**~~** END:init_from_reference ~~**~~**~~**\n",
-    //     .{},
-    // );
 }
 
 test "projection builder over warp with negative scale"

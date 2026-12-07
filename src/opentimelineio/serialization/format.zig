@@ -34,7 +34,7 @@ pub const FormatError = error{
 /// Supported file formats for read/write operations. Format is auto-detected
 /// from file extension, or can be specified explicitly.
 pub const FileFormat = enum {
-    /// Timeline ASCII format (ziggy-based, human-readable)
+    /// Timeline ASCII format (human-readable text)
     tla,
     /// Timeline Binary format (FlatBuffers, high performance)
     tlb,
@@ -77,6 +77,14 @@ pub const FileFormat = enum {
     }
 };
 
+/// Where a text document (TLA/TLCA) failed to parse, 1-based: where the
+/// parser stopped, which is just after the token it rejected.  Both are 0
+/// until set.
+pub const ParseDiagnostics = struct {
+    line: usize = 0,
+    column: usize = 0,
+};
+
 /// Options for reading timeline/collection files.
 pub const ReadOptions = struct {
     /// Override format detection from file extension.
@@ -87,12 +95,36 @@ pub const ReadOptions = struct {
     content_filter: ContentFilter = .all,
 
     /// For bundles: also extract every entry (content, version, media/) to
-    /// this existing directory.
+    /// this existing directory, once the bundle has been read successfully.
+    ///
+    /// Warning: if extraction itself fails partway (for example, the disk is
+    /// full), the files already written are not cleaned up.
     ///
     /// Reads never rewrite media URIs: they are returned exactly as stored,
     /// relative to the document (for bundles, `media/...` relative to the
     /// bundle root).
     extract_to_directory: ?[]const u8 = null,
+
+    /// If set, a TLA/TLCA read that fails to parse stores the position of
+    /// the failure here, so the caller can tell the user where the document
+    /// is wrong; the library does not log it.  It is written only when a
+    /// parse fails: other failures (an unsupported schema version, I/O),
+    /// other formats and successful reads leave it untouched, so a caller
+    /// that reuses it should reset it first.  It must stay valid for the
+    /// call.
+    ///
+    /// This follows the pattern of the standard library: an optional
+    /// pointer to a diagnostics struct that the caller owns and the library
+    /// fills in on failure, because a Zig error cannot carry data.  See
+    /// `std.zip.ExtractOptions.diagnostics` (an optional pointer in the
+    /// options) and `std.json.Diagnostics` (line and column of a syntax
+    /// error).
+    ///
+    /// The position is in the text as it is parsed: for a document of an
+    /// older schema version, that is the text after it was upgraded to the
+    /// current version, not the file's.  For a bundle, it is the position in
+    /// the content entry.
+    maybe_diagnostics: ?*ParseDiagnostics = null,
 
     pub const ContentFilter = enum {
         /// Read everything including metadata
@@ -148,3 +180,15 @@ pub const WriteOptions = struct {
         dryrun: bool = false,
     };
 };
+
+/// What a codec reads and writes: the document's schema version and one
+/// kind of root content.
+pub fn Document(
+    comptime Content: type,
+) type
+{
+    return struct {
+        schema_version: u32,
+        content: Content,
+    };
+}

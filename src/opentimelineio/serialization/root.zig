@@ -11,13 +11,6 @@
 //! `options.format` to override.  Stream functions take the format
 //! explicitly.  Bundles (.tlz/.tlcz) require the file functions.
 //!
-//! ## Serializable API (intermediate representation)
-//!
-//! `serializable.{read_from_file, write_to_file, read_from_reader,
-//! write_to_writer}` have the same shape but take/return
-//! `serializable.Root`, preserving metadata hash maps and other
-//! serialization-only detail.
-//!
 //! ## Memory ownership
 //!
 //! Every read result owns all of its memory; free it with
@@ -49,9 +42,6 @@ pub const read_from_reader = adapter.read_from_reader;
 /// Write a timeline or collection schema handle to a writer.
 pub const write_to_writer = adapter.write_to_writer;
 
-/// Read/write the serializable intermediate representation directly.
-pub const serializable = adapter.serializable;
-
 // ============================================================================
 // Types
 // ============================================================================
@@ -67,6 +57,9 @@ pub const descriptor = adapter.descriptor;
 
 /// Options for reading
 pub const ReadOptions = adapter.ReadOptions;
+
+/// Where a text document failed to parse (`ReadOptions.maybe_diagnostics`)
+pub const ParseDiagnostics = adapter.ParseDiagnostics;
 
 /// Options for writing
 pub const WriteOptions = adapter.WriteOptions;
@@ -84,6 +77,8 @@ pub const CompositionItemHandle = adapter.CompositionItemHandle;
 pub const ascii = @import("ascii.zig");
 pub const binary = @import("binary.zig");
 pub const bundle = @import("bundle.zig");
+pub const bundle_lint = @import("bundle_lint.zig");
+pub const tlz_corpus = @import("tlz_corpus.zig");
 pub const bundle_utils = @import("bundle_utils.zig");
 pub const legacy_json = @import("legacy_json.zig");
 pub const versioning = @import("versioning.zig");
@@ -94,9 +89,15 @@ test
     _ = ascii;
     _ = binary;
     _ = bundle;
+    _ = bundle_lint;
+    _ = tlz_corpus;
     _ = bundle_utils;
+    _ = @import("zip_builder.zig");
     _ = legacy_json;
     _ = versioning;
     _ = @import("format.zig");
-    _ = @import("serializable.zig");
+    _ = @import("tla_text.zig");
+    _ = @import("bounds.zig");
+    _ = @import("reflect.zig");
+    _ = @import("metadata_map.zig");
 }

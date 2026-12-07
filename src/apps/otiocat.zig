@@ -27,8 +27,6 @@ const string = @import("string_stuff");
 const otio = @import("opentimelineio");
 const serialization = otio.serialization;
 
-const builtin = @import("builtin");
-
 /// Use the new unified WriteOptions.MetadataMode
 const MetadataMode = serialization.WriteOptions.MetadataMode;
 
@@ -242,7 +240,8 @@ pub fn usage(
         \\                        using hash references (TLA/TLCA output only)
         \\  -M, --no-metadata     Omit all metadata from output
         \\  --target-version=N    Write schema version N instead of the current
-        \\                        version (downgrades a copy of the data)
+        \\                        version (downgrades the written text; TLA/TLCA
+        \\                        only, TLB/TLCB always write the current one)
         \\  --list-target-versions  Print the schema versions that can be
         \\                        written, then exit
         \\
@@ -322,6 +321,11 @@ fn print_target_versions(
         }
         try w.writeByte('\n');
     }
+    try w.writeAll(
+        "Older versions are written as TLA/TLCA text only (including "
+        ++ "bundles with TLA\ncontent); TLB/TLCB always write the current "
+        ++ "version.\n",
+    );
     try w.flush();
 }
 
@@ -331,14 +335,9 @@ pub fn main(
 {
     const io = init.io;
 
-    // Use the debug allocator in debug builds, otherwise use smp
-    const parent_allocator = if (builtin.mode == .debug) alloc: {
-        var da = std.heap.DebugAllocator(.{}){};
-        break :alloc da.allocator();
-    }
-    else std.heap.smp_allocator;
-
-    var arena = std.heap.ArenaAllocator.init(parent_allocator);
+    // The process's general purpose allocator: a checking one (which
+    // reports leaks) in debug and safe builds, a fast one otherwise.
+    var arena = std.heap.ArenaAllocator.init(init.gpa);
     const allocator = arena.allocator();
     defer arena.deinit();
 
@@ -477,9 +476,9 @@ pub fn main(
         },
     };
 
-    // Every input format reads to the same serializable representation,
-    // which preserves metadata hash maps through the conversion.
-    var root = try serialization.serializable.read_from_file(
+    // Every input format reads to the same schema representation.
+    var diagnostics: serialization.ParseDiagnostics = .{};
+    const root = serialization.read_from_file(
         allocator,
         io,
         state.input_path,
@@ -488,9 +487,25 @@ pub fn main(
                 if (state.metadata_mode == .no_metadata) .all_except_metadata
                 else .all
             ),
+            .maybe_diagnostics = &diagnostics,
         },
-    );
-    defer root.deinit(allocator);
+    )
+    catch |err| {
+        if (diagnostics.line > 0)
+        {
+            std.log.err(
+                "{s}:{d}:{d}: {t}",
+                .{
+                    state.input_path,
+                    diagnostics.line,
+                    diagnostics.column,
+                    err,
+                },
+            );
+            std.process.exit(1);
+        }
+        return err;
+    };
 
     read_prog.end();
 
@@ -503,7 +518,7 @@ pub fn main(
     if (state.output_path)
         |path|
     {
-        try serialization.serializable.write_to_file(
+        try serialization.write_to_file(
             allocator,
             io,
             root,
@@ -518,7 +533,7 @@ pub fn main(
         var file_writer = out_file.writer(io, &file_writer_buffer);
         const writer = &file_writer.interface;
 
-        try serialization.serializable.write_to_writer(
+        try serialization.write_to_writer(
             allocator,
             root,
             writer,
@@ -573,7 +588,7 @@ fn expect_roundtrip_through(
     const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    var original = try serialization.serializable.read_from_file(
+    var original = try serialization.read_from_file(
         allocator,
         io,
         path,
@@ -583,7 +598,7 @@ fn expect_roundtrip_through(
 
     var buffer: std.Io.Writer.Allocating = .init(allocator);
     defer buffer.deinit();
-    try serialization.serializable.write_to_writer(
+    try serialization.write_to_writer(
         allocator,
         original,
         &buffer.writer,
@@ -593,7 +608,7 @@ fn expect_roundtrip_through(
     try std.testing.expect(buffer.written().len > 0);
 
     var reader: std.Io.Reader = .fixed(buffer.written());
-    var roundtrip = try serialization.serializable.read_from_reader(
+    var roundtrip = try serialization.read_from_reader(
         allocator,
         &reader,
         format,
@@ -602,12 +617,12 @@ fn expect_roundtrip_through(
     defer roundtrip.deinit(allocator);
 
     try std.testing.expectEqualStrings(
-        original.content.timeline.name,
-        roundtrip.content.timeline.name,
+        original.timeline.name,
+        roundtrip.timeline.name,
     );
     try std.testing.expectEqual(
-        original.content.timeline.children.len,
-        roundtrip.content.timeline.children.len,
+        original.timeline.tracks.children.len,
+        roundtrip.timeline.tracks.children.len,
     );
 }
 

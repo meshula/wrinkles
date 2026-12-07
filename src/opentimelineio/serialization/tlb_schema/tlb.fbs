@@ -1,5 +1,8 @@
 // TLB (OTIO TimelineBinary file format) FlatBuffers Schema
-// Converted from tla_schema/tla.ziggy-schema
+//
+// Mirrors the schema types (schema.zig), like the TLA text format: clip and
+// media bounds are continuous or discrete (bounds.zig), and clip and marker
+// metadata is stored once per content hash in the document's metadata map.
 //
 // Note: FlatBuffers/zig-flatbuffers doesn't support vectors of unions,
 // so we use a wrapper table with a type discriminator instead.
@@ -99,12 +102,27 @@ table Bounds {
 // Markers
 // =============================================================================
 
+enum MarkerColor : byte {
+    Pink = 0,
+    Red = 1,
+    Orange = 2,
+    Yellow = 3,
+    Green = 4,
+    Cyan = 5,
+    Blue = 6,
+    Purple = 7,
+    Magenta = 8,
+    Black = 9,
+    White = 10,
+}
+
 table Marker {
     name: string;
-    marked_range_start: double;
-    marked_range_end: double;
-    color: string (required);
+    marked_range: ContinuousBounds;
+    color: MarkerColor = Red;
     comment: string;
+    // Key of the marker's metadata in the document's metadata map (0: none)
+    metadata_hash: ulong;
 }
 
 // =============================================================================
@@ -115,28 +133,30 @@ table URIReference {
     target_uri: string (required);
 }
 
+enum MissingFramePolicy : byte {
+    Error = 0,
+    Hold = 1,
+    Black = 2,
+}
+
 table ImageSequenceReference {
     target_url_base: string (required);
     name_prefix: string;
     name_suffix: string;
-    start_frame: int32 = 1;
-    frame_step: int32 = 1;
     frame_zero_padding: ubyte = 0;
-    rate: double = 24.0;
-    missing_frame_policy: string;
+    missing_frame_policy: MissingFramePolicy = Error;
 }
 
-table SineSignal {
-    frequency_hz: double;
+enum Signal : byte {
+    Sine = 0,
+    Ramp = 1,
 }
 
-table LinearRampSignal {
-    // Empty - just a marker
-}
-
-union SignalGenerator {
-    SineSignal,
-    LinearRampSignal,
+table SignalGenerator {
+    frequency_hz: uint32;
+    amplitude: float = 1.0;
+    duration_s: double;
+    signal: Signal = Sine;
 }
 
 table SignalReference {
@@ -166,7 +186,7 @@ table MediaReference {
     bounds: Bounds;
     domain: Domain;
     discrete_partition: SampleIndexGenerator;
-    interpolating: MediaInterpolationType;
+    interpolating: MediaInterpolationType = DefaultFromDomain;
 }
 
 // =============================================================================
@@ -192,12 +212,16 @@ table MappingLinear {
     knots: [ControlPoint];
 }
 
+table MappingEmpty {
+    defined_range: ContinuousBounds;
+}
+
 // Wrapper table for Mapping (since vectors of unions aren't supported)
 table MappingWrapper {
     mapping_type: MappingType = Affine;
     affine: MappingAffine;
     linear: MappingLinear;
-    // Empty has no data, just use the enum
+    empty: MappingEmpty;
 }
 
 table Topology {
@@ -216,34 +240,35 @@ enum ComposableType : byte {
     Stack = 3,
     Warp = 4,
     Transition = 5,
+    // only in collections
+    Timeline = 6,
 }
 
 table Clip {
     name: string;
     bounds: Bounds;
     media: MediaReference;
+    // Key of the clip's metadata in the document's metadata map (0: none)
     metadata_hash: ulong;
     markers: [Marker];
 }
 
 table Gap {
     name: string;
-    bounds_start: double;
-    bounds_end: double;
+    bounds: ContinuousBounds;
     markers: [Marker];
 }
 
-// Forward declare these as they reference Composable
 table Track {
     name: string;
-    bounds: Bounds;
+    bounds: ContinuousBounds;
     children: [ComposableWrapper];
     markers: [Marker];
 }
 
 table Stack {
     name: string;
-    bounds: Bounds;
+    bounds: ContinuousBounds;
     children: [ComposableWrapper];
     markers: [Marker];
 }
@@ -258,9 +283,7 @@ table Transition {
     name: string;
     container: Stack;
     kind: string (required);
-    bounds_start: double;
-    bounds_end: double;
-    has_bounds: bool = false;
+    bounds: ContinuousBounds;
 }
 
 // Wrapper table for Composable (since vectors of unions aren't supported)
@@ -272,6 +295,7 @@ table ComposableWrapper {
     stack: Stack;
     warp: Warp;
     transition: Transition;
+    timeline: Timeline;
 }
 
 // =============================================================================
@@ -376,18 +400,29 @@ table MetadataMap {
     nested_blocks: [MetadataBlock];
     nested_key_indices: [uint32];  // Which flat key index has nested data
     nested_block_indices: [uint32]; // Index into nested_blocks
+
+    // Hash indices whose value is not an object (e.g. a timeline's own
+    // scalar entry): stored as a block with one entry under the key "",
+    // which readers unwrap
+    wrapped_indices: [uint32];
 }
 
 // =============================================================================
 // Timeline (Root Type for .tlb)
 // =============================================================================
+// In a .tlb, the root timeline's metadata map is written in the separate
+// metadata segment (see binary.zig), holding the metadata of every clip and
+// marker by hash plus the timeline's own entries.  A timeline nested in a
+// collection keeps only its own entries in its metadata_map.
 
 table Timeline {
-    schema_version: uint32 = 1;
+    // Document schema version (versioning.CURRENT_SCHEMA_VERSION); set on
+    // the root only.  Keep changes FlatBuffers-compatible, or see
+    // binary.OLDEST_READABLE_SCHEMA_VERSION.
+    schema_version: uint32 = 2;
     name: string;
-    children: [ComposableWrapper];
-    presentation_space_discrete_partitions: DiscretePartitionDomainMap;
-    // Single-table columnar metadata format (minimal vtable overhead)
+    tracks: Stack;
+    presentation_discrete_partitions: DiscretePartitionDomainMap;
     metadata_map: MetadataMap;
     markers: [Marker];
 }
@@ -396,38 +431,15 @@ table Timeline {
 // Collection (Root Type for .tlcb)
 // =============================================================================
 // A Collection groups related items (timelines, clips, etc.) without implying
-// any temporal relationship between them. Unlike a Timeline which arranges
-// children with defined timing, a Collection is purely organizational.
-
-// Type discriminator for CollectionItem
-enum CollectionItemType : byte {
-    TimelineItem = 0,
-    TrackItem = 1,
-    StackItem = 2,
-    ClipItem = 3,
-    GapItem = 4,
-    WarpItem = 5,
-    TransitionItem = 6,
-}
-
-// Wrapper table for CollectionItem (since vectors of unions aren't supported)
-// Collections can contain timelines and other composables as direct children.
-table CollectionItemWrapper {
-    item_type: CollectionItemType = TimelineItem;
-    timeline: Timeline;
-    track: Track;
-    stack: Stack;
-    clip: Clip;
-    gap: Gap;
-    warp: Warp;
-    transition: Transition;
-}
+// any temporal relationship between them.  Its metadata map holds the
+// metadata of every clip and marker under it by hash, plus the collection's
+// own entries.
 
 table Collection {
-    schema_version: uint32 = 1;
+    schema_version: uint32 = 2;
     name: string;
     description: string;
-    children: [CollectionItemWrapper];
+    children: [ComposableWrapper];
     metadata_map: MetadataMap;
 }
 

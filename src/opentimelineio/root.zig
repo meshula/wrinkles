@@ -51,4 +51,5 @@ test
     _ = domain;
     _ = serialization;
     _ = @import("json_metadata.zig");
+    _ = hierarchy_text_render;
 }

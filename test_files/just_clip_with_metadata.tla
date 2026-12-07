@@ -1,41 +1,7 @@
-.schema_version = 1,
+.schema_version = 2,
 .name = "Clip-001-With-Metadata",
-.children = [
-    .track(.{
-        .name = "Track-001",
-        .children = [
-            .clip(.{
-                .name = "Clip-001-With-Metadata",
-                .bounds_s = .discrete([
-                    0,
-                    3,
-                ]),
-                .media = .{
-                    .data_reference = .uri(.{
-                        .target_uri = "file:///folder/titles.mov",
-                    }),
-                    .bounds_s = .discrete([
-                        0,
-                        8,
-                    ]),
-                    .domain = .picture,
-                    .discrete_partition = .{
-                        .sample_rate_hz = .Integer(24),
-                        .start_index = 0,
-                    },
-                },
-                .metadata_hash = "4eda2567c141183c",
-                .markers = [
-                ],
-            }),
-        ],
-        .markers = [
-        ],
-    }),
-],
-.presentation_space_discrete_partitions = .{},
 .metadata_map = {
-    "4eda2567c141183c": {
+    "8bf74ef94a9d51ef": {
         "production": {
             "studio": "Test Studio",
             "project_code": "TST001",
@@ -48,5 +14,31 @@
         "tags": ["hero", "opening", "intro"],
     },
 },
-.markers = [
-],
+.tracks = .{
+    .children = [
+        .track(.{
+            .name = "Track-001",
+            .children = [
+                .clip(.{
+                    .name = "Clip-001-With-Metadata",
+                    .bounds_s = .discrete([0, 3]),
+                    .media = .{
+                        .data_reference = .uri(.{
+                            .target_uri = "file:///folder/titles.mov",
+                        }),
+                        .bounds_s = .discrete([0, 8]),
+                        .domain = .picture,
+                        .discrete_partition = .{
+                            .sample_rate_hz = .Integer(24),
+                        },
+                    },
+                    .metadata_hash = "8bf74ef94a9d51ef",
+                }),
+            ],
+        }),
+    ],
+},
+.discrete_space_partitions = .{
+    .presentation = .{
+    },
+},
