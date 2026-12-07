@@ -258,12 +258,14 @@ didn't impact the deisgn or problems we were specifically solving.
 
 Todo list is available here: [TODO.md](TODO.md)
 
-## References
+## Technical References
 
 [^1]: [Ordinate Precision Research](https://github.com/ssteinbach/ordinate_precision_research)
 
 ## ZIG REFERENCES
 
+* [zig-fmt-wrinkles](https://codeberg.org/stephan_gfx/zig-fmt-wrinkles): The
+  formatter we use for our style of zig.
 * [Zig Lang](https://github.com/ziglang/zig): The language homepage
 * [Zig Learn](https://ziglearn.org/chapter-0/): Good starting place for a language overview
 * [Language Reference](https://ziglang.org/documentation/master/): Full Language Reference
