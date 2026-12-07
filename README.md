@@ -277,6 +277,10 @@ didn't impact the deisgn or problems we were specifically solving.
     * No plugins
     * Compiled language first (IE zig first, not python first)
 
+## TODO List
+
+Todo list is available here: [TODO.md](TODO.md)
+
 ## References
 
 [^1]: [Ordinate Precision Research](https://github.com/ssteinbach/ordinate_precision_research)
