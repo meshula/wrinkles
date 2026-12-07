@@ -9,6 +9,9 @@ all:
 clean:
 	rm -rf .zig-cache zig-out
 
+fmt-diff:
+	zig-fmt-wrinkles --diff --recursive src
+
 # notes for lldb:
 # to print all the variables in a frame:
 # frame variable
