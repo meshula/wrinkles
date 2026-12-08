@@ -397,7 +397,7 @@ pub fn main(
     }
 }
 
-test "otio_lint_tlz: only .tlz and .tlcz are bundles"
+test "otio-lint-tlz: only .tlz and .tlcz are bundles"
 {
     try std.testing.expectEqual(
         serialization.FileFormat.tlz,
@@ -412,7 +412,7 @@ test "otio_lint_tlz: only .tlz and .tlcz are bundles"
     try std.testing.expectEqual(null, bundle_format_of("b.otio"));
 }
 
-test "otio_lint_tlz: printable escapes what could confuse a reader"
+test "otio-lint-tlz: printable escapes what could confuse a reader"
 {
     const allocator = std.testing.allocator;
 
@@ -440,7 +440,7 @@ test "otio_lint_tlz: printable escapes what could confuse a reader"
     }
 }
 
-test "otio_lint_tlz: the JSON does not point into the report"
+test "otio-lint-tlz: the JSON does not point into the report"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;

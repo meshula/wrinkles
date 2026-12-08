@@ -85,7 +85,7 @@ pub fn usage(
         \\ files (.tlca, .tlcb).
         \\
         \\usage:
-        \\  otio_hierarchy_view [options] path/to/somefile.otio
+        \\  otio-hierarchy-view [options] path/to/somefile.otio
         \\
         \\Options:
         \\  -h, --help           Print this message and exit

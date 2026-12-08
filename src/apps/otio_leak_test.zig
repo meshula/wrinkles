@@ -89,7 +89,7 @@ pub fn usage(
         \\Load and deinit an otio file and see if there were any leaks.
         \\
         \\usage:
-        \\  otio_leak_test path1/to/otio path2/to/otio
+        \\  otio-leak-test path1/to/otio path2/to/otio
         \\
         \\arguments:
         \\  -h --help: print this message and exit

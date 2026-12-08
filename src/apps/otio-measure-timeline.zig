@@ -84,7 +84,7 @@ pub fn usage(
         \\From the output timeline, measure the temporal footprint of all of the elements in the timeline.  Optionally add a discretization.
         \\
         \\usage:
-        \\  otio_measure_graph path/to/somefile.otio path/to/output.png [arguments]
+        \\  otio-measure-timeline path/to/wrinkles_compatible_file [arguments]
         \\
         \\arguments:
         \\  -d --discrete-fps add an output space discretization to an fps
