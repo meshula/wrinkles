@@ -79,9 +79,23 @@ pub fn usage(
     msg: []const u8,
 ) void
 {
+    const suffixes = std.meta.fieldNames(otio.serialization.FileFormat);
+
+    var buf: [64]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&buf);
+    const allocator = fba.allocator();
+
+    var joined = (
+        std.mem.join(allocator, ", ", suffixes) 
+        catch "ERROR - couldn't join suffxes"
+    );
+    defer joined.deinit(allocator);
+
     std.debug.print(
         \\
         \\From the output timeline, measure the temporal footprint of all of the elements in the timeline.  Optionally add a discretization.
+        \\
+        \\Supported file suffixes: {s}
         \\
         \\usage:
         \\  otio-measure-timeline path/to/wrinkles_compatible_file [arguments]
@@ -92,7 +106,7 @@ pub fn usage(
         \\
         \\{s}
         ,
-        .{msg},
+        .{joined, msg},
     );
     std.process.exit(1);
 }
