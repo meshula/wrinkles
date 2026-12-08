@@ -86,7 +86,7 @@ pub fn usage(
     const allocator = fba.allocator();
 
     var joined = (
-        std.mem.join(allocator, ", ", suffixes) 
+        std.mem.join(allocator, ", ", suffixes)
         catch "ERROR - couldn't join suffxes"
     );
     defer joined.deinit(allocator);
@@ -106,7 +106,7 @@ pub fn usage(
         \\
         \\{s}
         ,
-        .{joined, msg},
+        .{ joined, msg },
     );
     std.process.exit(1);
 }
@@ -247,8 +247,9 @@ pub fn main(
             .picture,
             .audio,
         };
-        
-        for (&domains) |dmn|
+
+        for (&domains)
+            |dmn|
         {
             if (
                 tl_ref.discrete_partition_for_space(
