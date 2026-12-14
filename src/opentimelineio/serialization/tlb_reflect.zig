@@ -520,7 +520,7 @@ pub fn root_field_varint(
 }
 
 /// Position of field `name` in the declaration of struct `T`.
-pub fn field_index(
+fn field_index(
     comptime T: type,
     comptime name: []const u8,
 ) usize
@@ -1165,22 +1165,29 @@ const TestInner = struct {
     weight: f64 = 1.0,
 };
 
-const TestDoc = struct {
-    version: u32,
-    name: []const u8 = "",
-    flag: bool = false,
-    count: i64 = 0,
-    ratio: f64 = 0.5,
-    color: TestColor = .green,
-    maybe_text: ?[]const u8 = null,
-    maybe_inner: ?TestInner = null,
-    shapes: []const TestShape = &.{},
-    inners: []const TestInner = &.{},
-    span: ?[2]f64 = null,
-    tags: []const []const u8 = &.{},
-    levels: []const ?u8 = &.{},
-    meta: ?std.json.ObjectMap = null,
-};
+fn TestDocWith(
+    comptime Meta: type,
+) type
+{
+    return struct {
+        version: u32,
+        name: []const u8 = "",
+        flag: bool = false,
+        count: i64 = 0,
+        ratio: f64 = 0.5,
+        color: TestColor = .green,
+        maybe_text: ?[]const u8 = null,
+        maybe_inner: ?TestInner = null,
+        shapes: []const TestShape = &.{},
+        inners: []const TestInner = &.{},
+        span: ?[2]f64 = null,
+        tags: []const []const u8 = &.{},
+        levels: []const ?u8 = &.{},
+        meta: ?Meta = null,
+    };
+}
+
+const TestDoc = TestDocWith(std.json.ObjectMap);
 
 fn encode(
     allocator: std.mem.Allocator,
@@ -1552,22 +1559,7 @@ test "tlb_reflect: SkippedValue consumes metadata without building it"
 
     // `meta` is field 13 of TestDoc: a view that keeps the fields before
     // it and skips the metadata
-    const Full = struct {
-        version: u32,
-        name: []const u8 = "",
-        flag: bool = false,
-        count: i64 = 0,
-        ratio: f64 = 0.5,
-        color: TestColor = .green,
-        maybe_text: ?[]const u8 = null,
-        maybe_inner: ?TestInner = null,
-        shapes: []const TestShape = &.{},
-        inners: []const TestInner = &.{},
-        span: ?[2]f64 = null,
-        tags: []const []const u8 = &.{},
-        levels: []const ?u8 = &.{},
-        meta: ?SkippedValue = null,
-    };
+    const Full = TestDocWith(SkippedValue);
     const parsed = try parse_with(
         Full,
         arena.allocator(),

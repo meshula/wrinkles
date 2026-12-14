@@ -92,7 +92,7 @@ fn check_readable_version(
 // Header
 // ----------------------------------------------------------------------------
 
-pub const HeaderInfo = struct {
+const HeaderInfo = struct {
     version: u32,
     metadata_offset: u64,
 };
@@ -546,27 +546,7 @@ test "header: FlatBuffers files (format version 1) are rejected clearly"
     );
 }
 
-/// Test helper: encode `content` (a `*Timeline` / `*Collection`) with a
-/// codec namespace into a buffer allocated with `allocator`.
-fn test_encode(
-    comptime Codec: type,
-    allocator: Allocator,
-    content: anytype,
-    metadata_mode: format_m.WriteOptions.MetadataMode,
-) ![]u8
-{
-    var out: std.Io.Writer.Allocating = .init(allocator);
-    try Codec.write(
-        allocator,
-        .{
-            .schema_version = versioning.CURRENT_SCHEMA_VERSION,
-            .content = content,
-        },
-        &out.writer,
-        .{ .metadata_mode = metadata_mode },
-    );
-    return out.written();
-}
+const test_encode = fixtures.encode;
 
 /// Test helper: decode `bytes` with a codec namespace.
 fn test_decode(
@@ -574,20 +554,14 @@ fn test_decode(
     allocator: Allocator,
     bytes: []const u8,
     content_filter: format_m.ReadOptions.ContentFilter,
-) !@FieldType(
-    @typeInfo(@typeInfo(@TypeOf(Codec.read)).@"fn".return_type.?)
-        .error_union.payload,
-    "content",
-)
+) !fixtures.CodecContent(Codec)
 {
-    var reader: std.Io.Reader = .fixed(bytes);
-    return (
-        try Codec.read(
-            allocator,
-            &reader,
-            .{ .content_filter = content_filter },
-        )
-    ).content;
+    return try fixtures.decode_with(
+        Codec,
+        allocator,
+        bytes,
+        .{ .content_filter = content_filter },
+    );
 }
 
 test "tlb: every type, field and variant round-trips losslessly"

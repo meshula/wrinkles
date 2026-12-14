@@ -57,11 +57,41 @@ pub const SkippedValue = tla_text.SkippedValue;
 const views = @import("file_views.zig");
 const file_field_name = views.file_field_name;
 const FileType = views.FileType;
-const TimelineDocument = views.TimelineDocument;
-const CollectionDocument = views.CollectionDocument;
 const RootMap = views.RootMap;
 const WriteRules = views.WriteRules;
 const ReadRules = views.ReadRules;
+
+/// A TLA document: the root timeline, with the document's schema version
+/// and metadata map (written first, so readers have it before the clips).
+fn TimelineDocument(
+    comptime Map: type,
+) type
+{
+    return struct {
+        schema_version: u32,
+        name: []const u8 = "",
+        metadata_map: ?Map = null,
+        tracks: Stack = .empty,
+        discrete_space_partitions: Partitions = .no_discretizations,
+        markers: []Marker = &.{},
+    };
+}
+
+/// A TLCA document: the root collection, with the document's schema
+/// version and metadata map.
+fn CollectionDocument(
+    comptime Map: type,
+) type
+{
+    return struct {
+        schema_version: u32,
+        name: []const u8 = "",
+        description: []const u8 = "",
+        metadata_map: ?Map = null,
+        children: []Handle = &.{},
+    };
+}
+
 const MarkerFile = views.MarkerFile;
 const ClipFile = views.ClipFile;
 const MediaReferenceFile = views.MediaReferenceFile;
@@ -555,37 +585,9 @@ pub const CollectionCodec = struct {
 const topology = @import("topology");
 const fixtures = @import("test_fixtures.zig");
 
-/// Test helper: encode `content` with a codec namespace into an owned
-/// buffer.
-fn test_encode(
-    comptime Codec: type,
-    allocator: std.mem.Allocator,
-    content: anytype,
-    metadata_mode: MetadataMode,
-) ![]u8
-{
-    var out: std.Io.Writer.Allocating = .init(allocator);
-    errdefer out.deinit();
-    try Codec.write(
-        allocator,
-        .{
-            .schema_version = versioning.CURRENT_SCHEMA_VERSION,
-            .content = content,
-        },
-        &out.writer,
-        .{ .metadata_mode = metadata_mode },
-    );
-    return try out.toOwnedSlice();
-}
-
-/// The content type (`*Timeline` or `*Collection`) a codec namespace reads.
-fn CodecData(
-    comptime Codec: type,
-) type
-{
-    const ret = @typeInfo(@TypeOf(Codec.read)).@"fn".return_type.?;
-    return @FieldType(@typeInfo(ret).error_union.payload, "content");
-}
+const test_encode = fixtures.encode;
+const CodecData = fixtures.CodecContent;
+const test_decode_with = fixtures.decode_with;
 
 /// Test helper: decode `bytes` with a codec namespace.
 fn test_decode(
@@ -595,17 +597,6 @@ fn test_decode(
 ) !CodecData(Codec)
 {
     return try test_decode_with(Codec, allocator, bytes, .{});
-}
-
-fn test_decode_with(
-    comptime Codec: type,
-    allocator: std.mem.Allocator,
-    bytes: []const u8,
-    options: format_m.ReadOptions,
-) !CodecData(Codec)
-{
-    var reader: std.Io.Reader = .fixed(bytes);
-    return (try Codec.read(allocator, &reader, options)).content;
 }
 
 /// Test helper: free a decoded `*Timeline` / `*Collection`.
