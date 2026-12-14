@@ -183,11 +183,9 @@ didn't impact the deisgn or problems we were specifically solving.
     * Converter from latest .otio (read, not write)
     * Z file: .TLZ (has variants where the playlist is in TLA or TLB,
       analogous to .otioz
-* Tooling
+* CLI Tooling
     * otiocat
-    * otio_space_visualizer (in wrinkles-gui-apps)
-    * otio_hierarchy_view
-    * Raven hacked up port that runs against the c++ binding (~/workspace/raven_wrinkles)
+    * otio-hierarchy-view
 * Language Bindings
     * C
     * C++ (real shaky)

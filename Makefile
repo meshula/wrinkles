@@ -23,7 +23,7 @@ fmt-diff:
 
 run_c:
 	zig build
-	zig-out/bin/test_opentimelineio_c sample_otio_files/multiple_track.otio -v -m
+	zig-out/bin/test-opentimelineio-c sample_otio_files/multiple_track.otio -v -m
 
 docs:
 	@zig build docs

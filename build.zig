@@ -582,7 +582,7 @@ fn cpp_bindings_and_examples(
 
     b.installArtifact(opentimelineio_cpp);
 
-    // C++ example: otio_hierarchy_view_cpp
+    // C++ example: cpp-otio-hierarchy-view
     {
         _ = cpp_binary(
             b,
@@ -594,7 +594,7 @@ fn cpp_bindings_and_examples(
         );
     }
 
-    // C++ example: otio_measure_timeline_cpp
+    // C++ example: cpp-otio-measure-timeline
     {
         _ = cpp_binary(
             b,
@@ -606,7 +606,7 @@ fn cpp_bindings_and_examples(
         );
     }
 
-    // C++ example: otiocat_cpp
+    // C++ example: cpp-otiocat
     {
         _ = cpp_binary(
             b,
@@ -1283,7 +1283,7 @@ pub fn build(
             b,
             "otio-measure-timeline",
             "Measure and display OTIO timeline durations",
-            "src/apps/otio-measure-timeline.zig",
+            "src/apps/otio_measure_timeline.zig",
             options,
             &.{
                 .{ .name = "string_stuff", .module = string_stuff },

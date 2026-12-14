@@ -10,7 +10,7 @@
 
 void print_usage() {
     std::cerr << R"(
-otiocat_cpp - Universal timeline format viewer/converter
+cpp-otiocat - Universal timeline format viewer/converter
 
 Reads timeline files in various formats and displays information about them.
 
@@ -20,7 +20,7 @@ Supported input formats:
   .tlb    Binary FlatBuffers based format
 
 Usage:
-  otiocat_cpp [options] <input>
+  cpp-otiocat [options] <input>
 
 Arguments:
   <input>   Path to the source timeline file
@@ -30,8 +30,8 @@ Options:
   -v, --verbose      Show detailed timeline information
 
 Examples:
-  otiocat_cpp timeline.otio           # Display timeline info
-  otiocat_cpp -v timeline.otio        # Verbose output
+  cpp-otiocat timeline.otio           # Display timeline info
+  cpp-otiocat -v timeline.otio        # Verbose output
 )";
 }
 

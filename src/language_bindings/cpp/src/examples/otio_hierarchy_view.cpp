@@ -158,7 +158,7 @@ void print_usage() {
 Display an ASCII diagram of the hierarchy of an OpenTimelineIO file.
 
 usage:
-  otio_hierarchy_view_cpp [options] path/to/somefile.otio
+  cpp-otio-hierarchy-view [options] path/to/somefile.otio
 
 options:
   -h --help           print this message and exit

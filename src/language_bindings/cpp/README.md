@@ -53,12 +53,12 @@ The project includes Zig build rules for C++ examples and tests:
 
 ```bash
 # Run C++ unit tests
-zig build test_cpp
+zig build test-cpp
 
 # Build and run C++ examples
-zig build run-otio_hierarchy_view_cpp -- timeline.otio
-zig build run-otio_measure_timeline_cpp -- timeline.otio
-zig build run-otiocat_cpp -- timeline.otio
+zig build run-cpp-otio-hierarchy-view -- timeline.otio
+zig build run-cpp-otio-measure-timeline -- timeline.otio
+zig build run-cpp-otiocat -- timeline.otio
 ```
 
 ### Manual Compilation
@@ -211,22 +211,22 @@ You can use the sample files included with wrinkles or your own `.otio` files:
 
 ```bash
 # Using wrinkles sample files
-zig build run-otio_hierarchy_view_cpp -- ../../sample_otio_files/multiple_track.otio
+zig build run-cpp-otio-hierarchy-view -- ../../sample_otio_files/multiple_track.otio
 
 # Using OpenTimelineIO sample files (if you have OTIO cloned alongside wrinkles)
-zig build run-otio_hierarchy_view_cpp -- ../../../OpenTimelineIO/tests/sample_data/screening_example.otio
+zig build run-cpp-otio-hierarchy-view -- ../../../OpenTimelineIO/tests/sample_data/screening_example.otio
 
 # Measure timeline durations
-zig build run-otio_measure_timeline_cpp -- ../../sample_otio_files/multiple_track.otio
+zig build run-cpp-otio-measure-timeline -- ../../sample_otio_files/multiple_track.otio
 
 # Convert between formats
-zig build run-otiocat_cpp -- input.otio output.tla
+zig build run-cpp-otiocat -- input.otio output.tla
 ```
 
 ## Running Tests
 
 ```bash
-zig build test_cpp
+zig build test-cpp
 ```
 
 The test suite is in `test/test_opentimelineio.cpp`.

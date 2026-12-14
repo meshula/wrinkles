@@ -13,7 +13,7 @@ void print_usage() {
 Measure and analyze the temporal structure of an OpenTimelineIO file.
 
 usage:
-  otio_measure_timeline_cpp [options] path/to/somefile.otio
+  cpp-otio-measure-timeline [options] path/to/somefile.otio
 
 options:
   -h --help    print this message and exit
