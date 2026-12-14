@@ -18,11 +18,11 @@ union references.CompositionItemHandle
   5 warp
   6 transition
   7 collection
-struct serialization.file_views.ClipFile(json.dynamic.Value)
+struct serialization.file_views.ClipFile(json.dynamic.Value,u64)
   0 name bytes
   1 bounds_s bytes
   2 media bytes
-  3 metadata_hash bytes
+  3 metadata_hash varint
   4 metadata bytes
   5 markers bytes
 union serialization.bounds.FileBounds
@@ -80,12 +80,12 @@ enum schema.ResamplingBehavior
   0 interpolate
   1 snap
   2 default_from_domain
-struct serialization.file_views.MarkerFile(json.dynamic.Value)
+struct serialization.file_views.MarkerFile(json.dynamic.Value,u64)
   0 name bytes
   1 marked_range bytes
   2 color varint
   3 comment bytes
-  4 metadata_hash bytes
+  4 metadata_hash varint
   5 metadata bytes
 enum marker.MarkerColor
   0 pink
@@ -165,11 +165,11 @@ union references.CompositionItemHandle
   5 warp
   6 transition
   7 collection
-struct serialization.file_views.ClipFile(json.dynamic.Value)
+struct serialization.file_views.ClipFile(json.dynamic.Value,u64)
   0 name bytes
   1 bounds_s bytes
   2 media bytes
-  3 metadata_hash bytes
+  3 metadata_hash varint
   4 metadata bytes
   5 markers bytes
 union serialization.bounds.FileBounds
@@ -227,12 +227,12 @@ enum schema.ResamplingBehavior
   0 interpolate
   1 snap
   2 default_from_domain
-struct serialization.file_views.MarkerFile(json.dynamic.Value)
+struct serialization.file_views.MarkerFile(json.dynamic.Value,u64)
   0 name bytes
   1 marked_range bytes
   2 color varint
   3 comment bytes
-  4 metadata_hash bytes
+  4 metadata_hash varint
   5 metadata bytes
 enum marker.MarkerColor
   0 pink

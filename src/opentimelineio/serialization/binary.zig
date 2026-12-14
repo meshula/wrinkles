@@ -183,7 +183,7 @@ fn magic_of(
 /// Write `doc` (a `*Timeline` or `*Collection` document): the header, the
 /// document, then the metadata map if there is any.  The document is
 /// written first, collecting the metadata map as clips and markers are
-/// written (see `views.WriteRules`).
+/// written (see `views.WriteRulesFor(u64)`).
 fn write_document(
     comptime Content: type,
     allocator: Allocator,
@@ -199,7 +199,7 @@ fn write_document(
     const is_collection = Content == *Collection;
     const content = doc.content;
 
-    var rules: views.WriteRules = .{
+    var rules: views.WriteRulesFor(u64) = .{
         .scratch = scratch,
         .metadata_mode = metadata_mode,
         .collector = .{ .scratch = scratch },
@@ -274,7 +274,7 @@ fn parse_content(
     const is_collection = Content == *Collection;
     const Doc = DocType(Content);
 
-    var rules: views.ReadRules(skip) = .{
+    var rules: views.ReadRulesFor(skip, u64) = .{
         .resolver = .{ .allocator = allocator, .scratch = scratch },
     };
     errdefer rules.resolver.deinit();
@@ -686,7 +686,7 @@ test "tlb: metadata is a separate segment after the timeline"
     // the document segment alone is a complete document (clips refer to
     // metadata by hash, which is only resolved against the map)
     const document = data[TLB_HEADER_SIZE..@intCast(header.metadata_offset)];
-    var rules: views.ReadRules(true) = .{
+    var rules: views.ReadRulesFor(true, u64) = .{
         .resolver = .{ .allocator = allocator, .scratch = allocator },
     };
     const parsed = try tlb_reflect.parse_with(
@@ -973,11 +973,11 @@ test "tlb: the binary layout of every type is frozen (append-only)"
     // below); anything else needs a format version bump.
     //
     // To update: replace tlb_layout.golden.txt with
-    // `tlb_reflect.layout(TimelineDoc, views.WriteRules)` followed by
-    // `tlb_reflect.layout(CollectionDoc, views.WriteRules)`.
+    // `tlb_reflect.layout(TimelineDoc, views.WriteRulesFor(u64))` followed by
+    // `tlb_reflect.layout(CollectionDoc, views.WriteRulesFor(u64))`.
     const text = comptime (
-        tlb_reflect.layout(TimelineDoc, views.WriteRules)
-        ++ tlb_reflect.layout(CollectionDoc, views.WriteRules)
+        tlb_reflect.layout(TimelineDoc, views.WriteRulesFor(u64))
+        ++ tlb_reflect.layout(CollectionDoc, views.WriteRulesFor(u64))
     );
     try std.testing.expectEqualStrings(
         @embedFile("tlb_layout.golden.txt"),

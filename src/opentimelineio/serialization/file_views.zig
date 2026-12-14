@@ -61,19 +61,22 @@ pub fn file_field_name(
 
 /// The type `T` is written as.  `Meta` is the type of inline metadata and
 /// `Map` of a nested timeline's own metadata entries (`SkippedValue` to
-/// discard them while parsing).
+/// discard them while parsing).  `Hash` is the type of a clip's or
+/// marker's reference to its metadata (`[]const u8` key in text, `u64` in
+/// binary).
 pub fn FileType(
     comptime T: type,
     comptime Meta: type,
     comptime Map: type,
+    comptime Hash: type,
 ) type
 {
     return switch (T) {
         opentime.Ordinate => f64,
         opentime.ContinuousInterval, curve.ControlPoint => [2]f64,
         MediaReference => MediaReferenceFile,
-        Clip => ClipFile(Meta),
-        Marker => MarkerFile(Meta),
+        Clip => ClipFile(Meta, Hash),
+        Marker => MarkerFile(Meta, Hash),
         Timeline => TimelineFile(Map),
         else => T,
     };
@@ -82,6 +85,7 @@ pub fn FileType(
 /// A clip as written: bounds in file form, metadata by hash (or inline).
 pub fn ClipFile(
     comptime Meta: type,
+    comptime Hash: type,
 ) type
 {
     return struct {
@@ -89,7 +93,7 @@ pub fn ClipFile(
         bounds_s: ?bounds_m.FileBounds = null,
         media: MediaReference,
         /// Key of the clip's metadata in the document's `metadata_map`.
-        metadata_hash: ?[]const u8 = null,
+        metadata_hash: ?Hash = null,
         /// The clip's metadata stored inline instead.
         metadata: ?Meta = null,
         markers: []Marker = &.{},
@@ -108,6 +112,7 @@ pub const MediaReferenceFile = struct {
 /// A marker as written: metadata by hash (or inline).
 pub fn MarkerFile(
     comptime Meta: type,
+    comptime Hash: type,
 ) type
 {
     return struct {
@@ -115,7 +120,7 @@ pub fn MarkerFile(
         marked_range: opentime.ContinuousInterval,
         color: schema.MarkerColor = .red,
         comment: []const u8 = "",
-        metadata_hash: ?[]const u8 = null,
+        metadata_hash: ?Hash = null,
         metadata: ?Meta = null,
     };
 }
@@ -144,118 +149,146 @@ pub const RootMap = struct {};
 // Writing rules
 // ----------------------------------------------------------------------------
 
+/// The rules for writing text (references to metadata are hex keys).
+pub const WriteRules = WriteRulesFor([]const u8);
+
 /// `tla_text` rules for writing (see `FileType`).  Clip and marker
-/// metadata is added to `collector`'s map as it is written.
-pub const WriteRules = struct {
-    scratch: std.mem.Allocator,
-    metadata_mode: MetadataMode,
-    collector: metadata_map.Collector,
+/// metadata is added to `collector`'s map as it is written, and referred
+/// to by a `Hash`: `[]const u8` (the key) or `u64` (see
+/// `metadata_map.key_to_hash`).
+pub fn WriteRulesFor(
+    comptime Hash: type,
+) type
+{
+    return struct {
+        const Self = @This();
 
-    pub fn field_name(
-        comptime name: []const u8,
-    ) []const u8
-    {
-        return file_field_name(name);
-    }
+        scratch: std.mem.Allocator,
+        metadata_mode: MetadataMode,
+        collector: metadata_map.Collector,
 
-    pub const omit_defaults = true;
+        pub fn field_name(
+            comptime name: []const u8,
+        ) []const u8
+        {
+            return file_field_name(name);
+        }
 
-    pub fn File(
-        comptime T: type,
-    ) type
-    {
-        return FileType(T, std.json.Value, std.json.ObjectMap);
-    }
+        pub const omit_defaults = true;
 
-    pub fn to_file(
-        self: *WriteRules,
-        comptime T: type,
-        value: T,
-    ) tla_text.ConversionError!File(T)
-    {
-        return switch (T) {
-            opentime.Ordinate => value.as(f64),
-            opentime.ContinuousInterval => .{
-                value.start.as(f64),
-                value.end.as(f64),
-            },
-            curve.ControlPoint => .{ value.in.as(f64), value.out.as(f64) },
-            MediaReference => .{
-                .data_reference = value.data_reference,
-                .bounds_s = try bounds_m.to_file(
-                    value.maybe_bounds_s,
-                    value.maybe_discrete_partition,
-                    value.bounds_write_policy,
-                ),
-                .domain = value.domain,
-                .discrete_partition = value.maybe_discrete_partition,
-                .interpolating = value.interpolating,
-            },
-            Clip => clip_blk: {
-                var file: File(Clip) = .{
-                    .name = value.name,
+        pub fn File(
+            comptime T: type,
+        ) type
+        {
+            return FileType(T, std.json.Value, std.json.ObjectMap, Hash);
+        }
+
+        pub fn to_file(
+            self: *Self,
+            comptime T: type,
+            value: T,
+        ) tla_text.ConversionError!File(T)
+        {
+            return switch (T) {
+                opentime.Ordinate => value.as(f64),
+                opentime.ContinuousInterval => .{
+                    value.start.as(f64),
+                    value.end.as(f64),
+                },
+                curve.ControlPoint => .{ value.in.as(f64), value.out.as(f64) },
+                MediaReference => .{
+                    .data_reference = value.data_reference,
                     .bounds_s = try bounds_m.to_file(
                         value.maybe_bounds_s,
-                        value.media.maybe_discrete_partition,
+                        value.maybe_discrete_partition,
                         value.bounds_write_policy,
                     ),
-                    .media = value.media,
-                    .markers = value.markers,
-                };
-                try self.set_metadata(&file, value.maybe_metadata_json);
-                break :clip_blk file;
-            },
-            Marker => marker_blk: {
-                var file: File(Marker) = .{
+                    .domain = value.domain,
+                    .discrete_partition = value.maybe_discrete_partition,
+                    .interpolating = value.interpolating,
+                },
+                Clip => clip_blk: {
+                    var file: File(Clip) = .{
+                        .name = value.name,
+                        .bounds_s = try bounds_m.to_file(
+                            value.maybe_bounds_s,
+                            value.media.maybe_discrete_partition,
+                            value.bounds_write_policy,
+                        ),
+                        .media = value.media,
+                        .markers = value.markers,
+                    };
+                    try self.set_metadata(&file, value.maybe_metadata_json);
+                    break :clip_blk file;
+                },
+                Marker => marker_blk: {
+                    var file: File(Marker) = .{
+                        .name = value.name,
+                        .marked_range = value.marked_range,
+                        .color = value.color,
+                        .comment = value.comment,
+                    };
+                    try self.set_metadata(&file, value.maybe_metadata_json);
+                    break :marker_blk file;
+                },
+                Timeline => .{
                     .name = value.name,
-                    .marked_range = value.marked_range,
-                    .color = value.color,
-                    .comment = value.comment,
-                };
-                try self.set_metadata(&file, value.maybe_metadata_json);
-                break :marker_blk file;
-            },
-            Timeline => .{
-                .name = value.name,
-                .metadata_map = (
-                    if (self.metadata_mode == .no_metadata) null
-                    else metadata_map.own_entries(value.metadata_map)
-                ),
-                .tracks = value.tracks,
-                .discrete_space_partitions = value.discrete_space_partitions,
-                .markers = value.markers,
-            },
-            else => unreachable,
-        };
-    }
-
-    /// Store `maybe_json` on a clip or marker view as the metadata mode
-    /// says.
-    fn set_metadata(
-        self: *WriteRules,
-        file: anytype,
-        maybe_json: ?std.json.Value,
-    ) error{OutOfMemory}!void
-    {
-        const json = maybe_json orelse return;
-        switch (self.metadata_mode) {
-            .hash_reference => {
-                file.metadata_hash = try self.collector.add(json);
-            },
-            .inline_metadata => file.metadata = json,
-            .no_metadata => {},
+                    .metadata_map = (
+                        if (self.metadata_mode == .no_metadata) null
+                        else metadata_map.own_entries(value.metadata_map)
+                    ),
+                    .tracks = value.tracks,
+                    .discrete_space_partitions = (
+                        value.discrete_space_partitions
+                    ),
+                    .markers = value.markers,
+                },
+                else => unreachable,
+            };
         }
-    }
-};
+
+        /// Store `maybe_json` on a clip or marker view as the metadata mode
+        /// says.
+        fn set_metadata(
+            self: *Self,
+            file: anytype,
+            maybe_json: ?std.json.Value,
+        ) error{OutOfMemory}!void
+        {
+            const json = maybe_json orelse return;
+            switch (self.metadata_mode) {
+                .hash_reference => {
+                    const key = try self.collector.add(json);
+                    file.metadata_hash = switch (Hash) {
+                        u64 => metadata_map.key_to_hash(key).?,
+                        else => key,
+                    };
+                },
+                .inline_metadata => file.metadata = json,
+                .no_metadata => {},
+            }
+        }
+    };
+}
 
 // ----------------------------------------------------------------------------
 // Reading rules
 // ----------------------------------------------------------------------------
 
-/// `tla_text` rules for reading (see `FileType`).  With `skip`, metadata
-/// is consumed without being built.
+/// The rules for reading text (references to metadata are hex keys).
 pub fn ReadRules(
     comptime skip: bool,
+) type
+{
+    return ReadRulesFor(skip, []const u8);
+}
+
+/// `tla_text` rules for reading (see `FileType`).  With `skip`, metadata
+/// is consumed without being built.  `Hash` is the type of the references
+/// to metadata (see `WriteRulesFor`).
+pub fn ReadRulesFor(
+    comptime skip: bool,
+    comptime Hash: type,
 ) type
 {
     const Meta = if (skip) SkippedValue else std.json.Value;
@@ -293,7 +326,7 @@ pub fn ReadRules(
             {
                 return Map;
             }
-            return FileType(T, Meta, Map);
+            return FileType(T, Meta, Map, Hash);
         }
 
         pub fn from_file(
@@ -389,7 +422,7 @@ pub fn ReadRules(
         /// the document's map (see `metadata_map.Resolver`).
         fn metadata(
             self: *Self,
-            maybe_hash: ?[]const u8,
+            maybe_hash: ?Hash,
             maybe_inline: ?Meta,
         ) tla_text.ConversionError!?std.json.Value
         {
@@ -403,7 +436,15 @@ pub fn ReadRules(
             }
             else
             {
-                return try self.resolver.resolve(maybe_hash, maybe_inline);
+                const hash = maybe_hash orelse {
+                    return try self.resolver.resolve(null, maybe_inline);
+                };
+                if (Hash == u64)
+                {
+                    const key = metadata_map.hash_to_key(hash);
+                    return try self.resolver.resolve(&key, maybe_inline);
+                }
+                return try self.resolver.resolve(hash, maybe_inline);
             }
         }
     };
