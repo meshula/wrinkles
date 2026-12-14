@@ -34,7 +34,6 @@ const Clip = schema.Clip;
 const MediaReference = schema.MediaReference;
 const Marker = schema.Marker;
 const Stack = schema.Stack;
-const Handle = schema.references.CompositionItemHandle;
 const Partitions = @FieldType(Timeline, "discrete_space_partitions");
 const Domain = @FieldType(MediaReference, "domain");
 const MetadataMode = format_m.WriteOptions.MetadataMode;
@@ -133,37 +132,6 @@ pub fn TimelineFile(
         tracks: Stack = .empty,
         discrete_space_partitions: Partitions = .no_discretizations,
         markers: []Marker = &.{},
-    };
-}
-
-/// A TLA document: the root timeline, with the document's schema version
-/// and metadata map (written first, so readers have it before the clips).
-pub fn TimelineDocument(
-    comptime Map: type,
-) type
-{
-    return struct {
-        schema_version: u32,
-        name: []const u8 = "",
-        metadata_map: ?Map = null,
-        tracks: Stack = .empty,
-        discrete_space_partitions: Partitions = .no_discretizations,
-        markers: []Marker = &.{},
-    };
-}
-
-/// A TLCA document: the root collection, with the document's schema
-/// version and metadata map.
-pub fn CollectionDocument(
-    comptime Map: type,
-) type
-{
-    return struct {
-        schema_version: u32,
-        name: []const u8 = "",
-        description: []const u8 = "",
-        metadata_map: ?Map = null,
-        children: []Handle = &.{},
     };
 }
 
