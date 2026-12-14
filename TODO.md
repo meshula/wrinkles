@@ -30,8 +30,8 @@
 ## Questions
 
 * [ ] QUESTION: should projections return an optional instead of an error?
-  Referring to project_*_cd for example, when no projection is possible?  IE
-  references.zig:626
+  Referring to project_*_cd for example, when no projection is possible?  
+    * src/opentimelineio/references.zig:626
 * [ ] Are there good NTSC examples?  projecting to/from NTSC spaces,
   demonstrating the skew, etc.  I think the highlevel test suite has one, but
   a simple stack of tests could be helpful - a single clip up to a warp and so
