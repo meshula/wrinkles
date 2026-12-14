@@ -17,7 +17,7 @@ Reads timeline files in various formats and displays information about them.
 Supported input formats:
   .otio   OpenTimelineIO JSON format
   .ziggy  Ziggy text format
-  .tlb    Binary FlatBuffers based format
+  .tlb    Binary format
 
 Usage:
   cpp-otiocat [options] <input>

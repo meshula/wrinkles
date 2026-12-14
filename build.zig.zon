@@ -20,10 +20,6 @@
             .url = "git+https://github.com/ssteinbach/zig-wav-io.git#af18074e913f34ad41454e3b3769e1754e8bd94f",
             .hash = "zig_wav_io-0.1.0-PYygzHUTAQBFR_oWMxj8MCP3Rc3KKefwAjnu0eGkWfep",
         },
-        .flatbuffers = .{
-            .url = "git+https://github.com/ssteinbach/zig-flatbuffers#167ffdff2155c52a8a8317d0e29814a7f4ce80f0",
-            .hash = "flatbuffers-0.4.0-Ntd6DmYkAgAP18GEwzxKcEw0okoHfdodAefxkajab6c-",
-        },
     },
     .paths = .{
         "build.zig",

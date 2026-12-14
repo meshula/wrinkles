@@ -36,7 +36,7 @@ pub const FormatError = error{
 pub const FileFormat = enum {
     /// Timeline ASCII format (human-readable text)
     tla,
-    /// Timeline Binary format (FlatBuffers, high performance)
+    /// Timeline Binary format (compact, fast to read)
     tlb,
     /// Timeline Bundle (ZIP archive with embedded media)
     tlz,

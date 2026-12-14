@@ -32,7 +32,7 @@ pub const serialization = @import("serialization/root.zig");
 pub const hierarchy_text_render = @import("hierarchy_text_render.zig");
 
 /// Read timeline from file to CompositionItemHandle (runtime schema).
-/// Supports: .otio (JSON), .tla, .tlb (FlatBuffers), .tlz (bundle)
+/// Supports: .otio (JSON), .tla, .tlb (binary), .tlz (bundle)
 pub const read_from_file = serialization.read_from_file;
 
 /// File format types for serialization operations
