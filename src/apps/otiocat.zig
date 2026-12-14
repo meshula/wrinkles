@@ -12,15 +12,15 @@
 //!   # Timeline conversions
 //!   otiocat timeline.otio                   # JSON to TLA (stdout)
 //!   otiocat timeline.otio timeline.tla      # JSON to TLA (file)
-//!   otiocat timeline.otio timeline.tlb      # JSON to Binary (FlatBuffers)
+//!   otiocat timeline.otio timeline.tlb      # JSON to Binary
 //!   otiocat timeline.tla timeline.tlz       # TLA to TLZ bundle
 //!   otiocat timeline.tlz timeline.tla       # TLZ bundle to TLA
 //!   otiocat timeline.tla timeline.tlb       # TLA to Binary
 //!   otiocat timeline.tlb timeline.tla       # Binary to TLA
 //!
 //!   # Collection conversions
-//!   otiocat collection.tlca collection.tlcb # ASCII to FlatBuffers
-//!   otiocat collection.tlcb collection.tlca # FlatBuffers to ASCII
+//!   otiocat collection.tlca collection.tlcb # ASCII to Binary
+//!   otiocat collection.tlcb collection.tlca # Binary to ASCII
 
 const std = @import("std");
 const string = @import("string_stuff");
@@ -219,12 +219,12 @@ pub fn usage(
         \\Supported timeline formats:
         \\  .otio   OpenTimelineIO JSON format (input only)
         \\  .tla    TLA (Timeline ASCII) text format
-        \\  .tlb    Binary FlatBuffers format
+        \\  .tlb    Binary format
         \\  .tlz    TLZ bundle (ZIP archive with timeline + media)
         \\
         \\Supported collection formats:
         \\  .tlca   TLCA (Timeline Collection ASCII) text format
-        \\  .tlcb   TLCB (Timeline Collection Binary) FlatBuffers format
+        \\  .tlcb   TLCB (Timeline Collection Binary) format
         \\
         \\Usage:
         \\  otiocat [options] <input> [output]
@@ -247,7 +247,7 @@ pub fn usage(
         \\
         \\TLZ Bundle Options (for .tlz output):
         \\  --bundle-format=tla     Use TLA text format inside bundle (default)
-        \\  --bundle-format=tlb     Use FlatBuffers binary format inside bundle
+        \\  --bundle-format=tlb     Use the binary format inside bundle
         \\  --media-policy=error    Error if any media file not found
         \\  --media-policy=missing  Skip missing media files (default)
         \\  --media-policy=all-missing  Don't bundle any media files
@@ -255,13 +255,13 @@ pub fn usage(
         \\Timeline Examples:
         \\  otiocat timeline.otio                   # JSON to TLA (stdout)
         \\  otiocat timeline.otio timeline.tla      # JSON to TLA (file)
-        \\  otiocat timeline.otio timeline.tlb      # JSON to FlatBuffers
+        \\  otiocat timeline.otio timeline.tlb      # JSON to Binary
         \\  otiocat timeline.tla timeline.tlb       # TLA to Binary
         \\  otiocat timeline.tlb timeline.tla       # Binary to TLA
         \\
         \\Collection Examples:
-        \\  otiocat collection.tlca collection.tlcb # ASCII to FlatBuffers
-        \\  otiocat collection.tlcb collection.tlca # FlatBuffers to ASCII
+        \\  otiocat collection.tlca collection.tlcb # ASCII to Binary
+        \\  otiocat collection.tlcb collection.tlca # Binary to ASCII
         \\
         \\TLZ Bundle Examples:
         \\  otiocat timeline.tla timeline.tlz       # Create TLZ bundle

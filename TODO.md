@@ -5,7 +5,7 @@
 * [ ] animated parameters: we need a way to specify a thing on a node is within a
       temporal space, so that temporal parameters can be warped by the correct set
       of temporal transformations
-* [ ] flatbuffers-less implementation of tlb (or prune tlb from the library)
+* [x] flatbuffers-less implementation of tlb (or prune tlb from the library)
 * [ ] Curves
     * [ ] wrapping up and making separate the curve library might be nice
     * [ ] including other basis functions than bezier, IE catmull-rom or hermite

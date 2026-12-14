@@ -97,6 +97,8 @@ test
     _ = versioning;
     _ = @import("format.zig");
     _ = @import("tla_text.zig");
+    _ = @import("tlb_wire.zig");
+    _ = @import("tlb_reflect.zig");
     _ = @import("bounds.zig");
     _ = @import("reflect.zig");
     _ = @import("metadata_map.zig");

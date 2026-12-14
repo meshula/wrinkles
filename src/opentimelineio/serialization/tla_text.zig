@@ -221,7 +221,7 @@ fn write_fields(
 
 /// True if `value` equals `default` (for scalars, enums and slices; other
 /// types are never considered at their default).
-fn is_default(
+pub fn is_default(
     value: anytype,
     default: @TypeOf(value),
 ) bool

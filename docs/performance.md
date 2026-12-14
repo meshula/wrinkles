@@ -1,6 +1,6 @@
 # Performance Measurements
 
-- **Generated:** 2026-12-05 20:30:03
+- **Generated:** 2026-12-14 11:10:12
 - **Platform:** darwin
 - **Build:** ReleaseFast
 - **OTIO v1 baseline:** python otiocat
@@ -13,16 +13,16 @@
 |------|--------|-------|---------------|----------|
 | production_1 | .otio | 18.20MB | - | - |
 | production_1 | .tla | 6.49MB | - | - |
-| production_1 | .tlb | 4.19MB | 2.92MB | 1.27MB |
+| production_1 | .tlb | 924.9KB | 671.5KB | 253.4KB |
 | production_2 | .otio | 178.44MB | - | - |
 | production_2 | .tla | 77.27MB | - | - |
-| production_2 | .tlb | 96.95MB | 8.18MB | 88.77MB |
+| production_2 | .tlb | 40.44MB | 3.21MB | 37.22MB |
 | premiere_example | .otio | 112.0KB | - | - |
 | premiere_example | .tla | 25.7KB | - | - |
-| premiere_example | .tlb | 35.8KB | 5.4KB | 30.4KB |
+| premiere_example | .tlb | 7.9KB | 1.4KB | 6.4KB |
 | screening_example | .otio | 19.5KB | - | - |
 | screening_example | .tla | 7.1KB | - | - |
-| screening_example | .tlb | 7.3KB | 2.6KB | 4.8KB |
+| screening_example | .tlb | 1.7KB | 762B | 947B |
 
 ## Baseline Read Performance (OTIO v1, python)
 
@@ -30,10 +30,10 @@ Time for `otiocat <file>.otio > /dev/null` (median of 5 runs).
 
 | File | Format | Size | Read Time |
 |------|--------|------|-----------|
-| production_1 | .otio | 18.20MB | 335.8ms |
-| production_2 | .otio | 178.44MB | 2.32s |
-| premiere_example | .otio | 112.0KB | 130.2ms |
-| screening_example | .otio | 19.5KB | 130.6ms |
+| production_1 | .otio | 18.20MB | 325.6ms |
+| production_2 | .otio | 178.44MB | 2.31s |
+| premiere_example | .otio | 112.0KB | 128.0ms |
+| screening_example | .otio | 19.5KB | 127.8ms |
 
 ## Read Performance
 
@@ -43,14 +43,14 @@ the python otiocat baseline above (higher is faster).
 
 | File | Format | Size | With Metadata | Without Metadata | Speedup | vs OTIO v1 |
 |------|--------|------|---------------|------------------|---------|------------|
-| production_1 | .tla | 6.49MB | 30.5ms | 21.2ms | 1.44x | 11.02x |
-| production_1 | .tlb | 4.19MB | 27.9ms | 19.0ms | 1.47x | 12.02x |
-| production_2 | .tla | 77.27MB | 398.4ms | 110.5ms | 3.60x | 5.83x |
-| production_2 | .tlb | 96.95MB | 312.3ms | 53.6ms | 5.82x | 7.43x |
-| premiere_example | .tla | 25.7KB | 5.2ms | 4.9ms | 1.07x | 24.89x |
-| premiere_example | .tlb | 35.8KB | 4.9ms | 4.9ms | 1.01x | 26.51x |
-| screening_example | .tla | 7.1KB | 4.7ms | 4.7ms | 0.99x | 27.92x |
-| screening_example | .tlb | 7.3KB | 4.8ms | 4.7ms | 1.01x | 27.33x |
+| production_1 | .tla | 6.49MB | 30.5ms | 21.1ms | 1.44x | 10.68x |
+| production_1 | .tlb | 924.9KB | 22.6ms | 15.0ms | 1.51x | 14.39x |
+| production_2 | .tla | 77.27MB | 379.7ms | 111.9ms | 3.39x | 6.10x |
+| production_2 | .tlb | 40.44MB | 262.1ms | 37.8ms | 6.94x | 8.83x |
+| premiere_example | .tla | 25.7KB | 5.2ms | 5.6ms | 0.94x | 24.39x |
+| premiere_example | .tlb | 7.9KB | 5.9ms | 4.9ms | 1.21x | 21.86x |
+| screening_example | .tla | 7.1KB | 5.0ms | 5.4ms | 0.93x | 25.40x |
+| screening_example | .tlb | 1.7KB | 5.5ms | 4.8ms | 1.14x | 23.37x |
 
 ## Write Performance
 
@@ -60,8 +60,8 @@ file next to the source, if there is one.
 
 | File | Target | Source Size | Target Size | With Metadata | Without Metadata | Speedup |
 |------|--------|-------------|-------------|---------------|------------------|---------|
-| production_1 | .tlb | 6.49MB | 4.19MB | 29.6ms | 21.5ms | 1.38x |
-| production_2 | .tlb | 77.27MB | 96.95MB | 476.1ms | 121.1ms | 3.93x |
-| premiere_example | .tlb | 25.7KB | 35.8KB | 5.3ms | 4.8ms | 1.10x |
-| screening_example | .tlb | 7.1KB | 7.3KB | 5.0ms | 4.9ms | 1.03x |
+| production_1 | .tlb | 6.49MB | 924.9KB | 23.3ms | 17.1ms | 1.36x |
+| production_2 | .tlb | 77.27MB | 40.44MB | 272.6ms | 100.5ms | 2.71x |
+| premiere_example | .tlb | 25.7KB | 7.9KB | 5.8ms | 5.9ms | 0.99x |
+| screening_example | .tlb | 7.1KB | 1.7KB | 4.9ms | 4.8ms | 1.03x |
 
