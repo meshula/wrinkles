@@ -1,0 +1,305 @@
+struct serialization.binary.TimelineDoc
+  0 schema_version varint
+  1 name bytes
+  2 tracks bytes
+  3 discrete_space_partitions bytes
+  4 markers bytes
+struct schema.Stack
+  0 name bytes
+  1 maybe_bounds_s bytes
+  2 children bytes
+  3 markers bytes
+union references.CompositionItemHandle
+  0 clip
+  1 gap
+  2 track
+  3 timeline
+  4 stack
+  5 warp
+  6 transition
+  7 collection
+struct serialization.file_views.ClipFile(json.dynamic.Value,u64)
+  0 name bytes
+  1 bounds_s bytes
+  2 media bytes
+  3 metadata_hash varint
+  4 metadata bytes
+  5 markers bytes
+union serialization.bounds.FileBounds
+  0 continuous
+  1 discrete
+struct serialization.file_views.MediaReferenceFile
+  0 data_reference bytes
+  1 bounds_s bytes
+  2 domain bytes
+  3 discrete_partition bytes
+  4 interpolating varint
+union schema.MediaDataReference
+  0 uri
+  1 signal
+  2 image_sequence
+  3 null
+struct schema.URIReference
+  0 target_uri bytes
+struct schema.SignalReference
+  0 signal_generator bytes
+struct sampling.SignalGenerator
+  0 frequency_hz varint
+  1 amplitude fixed64
+  2 duration_s fixed64
+  3 signal varint
+enum sampling.SignalGenerator.Signal
+  0 sine
+  1 ramp
+struct schema.ImageSequenceReference
+  0 target_url_base bytes
+  1 name_prefix bytes
+  2 name_suffix bytes
+  3 frame_zero_padding varint
+  4 missing_frame_policy varint
+enum schema.ImageSequenceReference.MissingFramePolicy
+  0 error
+  1 hold
+  2 black
+union domain.Domain
+  0 time
+  1 picture
+  2 audio
+  3 metadata
+  4 other
+struct sampling.SampleIndexGenerator
+  0 sample_rate_hz bytes
+  1 start_index varint
+union sampling.RateSpecifier
+  0 Integer
+  1 Rational
+struct sampling.URational
+  0 num varint
+  1 den varint
+enum schema.ResamplingBehavior
+  0 interpolate
+  1 snap
+  2 default_from_domain
+struct serialization.file_views.MarkerFile(json.dynamic.Value,u64)
+  0 name bytes
+  1 marked_range bytes
+  2 color varint
+  3 comment bytes
+  4 metadata_hash varint
+  5 metadata bytes
+enum marker.MarkerColor
+  0 pink
+  1 red
+  2 orange
+  3 yellow
+  4 green
+  5 cyan
+  6 blue
+  7 purple
+  8 magenta
+  9 black
+  10 white
+struct schema.Gap
+  0 name bytes
+  1 bounds_s bytes
+  2 markers bytes
+struct schema.Track
+  0 name bytes
+  1 maybe_bounds_s bytes
+  2 children bytes
+  3 markers bytes
+struct serialization.file_views.TimelineFile(array_hash_map.Custom([]const u8,json.dynamic.Value,array_hash_map.StringContext,true))
+  0 name bytes
+  1 metadata_map bytes
+  2 tracks bytes
+  3 discrete_space_partitions bytes
+  4 markers bytes
+struct schema.Timeline__struct_
+  0 presentation bytes
+struct schema.DiscretePartitionDomainMap
+  0 picture bytes
+  1 audio bytes
+struct schema.Warp
+  0 name bytes
+  1 child bytes
+  2 transform bytes
+struct topology.Topology
+  0 mappings bytes
+union mapping.Mapping
+  0 empty
+  1 affine
+  2 linear
+struct mapping_empty.MappingEmpty
+  0 defined_range bytes
+struct mapping_affine.MappingAffine
+  0 input_bounds_val bytes
+  1 input_to_output_xform bytes
+struct transform.AffineTransform1D
+  0 offset fixed64
+  1 scale fixed64
+struct mapping_curve_linear.MappingCurveLinearMonotonic
+  0 input_to_output_curve bytes
+struct linear_curve.LinearOf(control_point.ControlPointOf(ordinate.OrdinateOf(f64))).Monotonic
+  0 knots bytes
+struct schema.Transition
+  0 container bytes
+  1 name bytes
+  2 kind bytes
+  3 maybe_bounds_s bytes
+struct schema.Collection
+  0 name bytes
+  1 description bytes
+  2 children bytes
+  3 maybe_metadata_json bytes
+struct serialization.binary.CollectionDoc
+  0 schema_version varint
+  1 name bytes
+  2 description bytes
+  3 children bytes
+union references.CompositionItemHandle
+  0 clip
+  1 gap
+  2 track
+  3 timeline
+  4 stack
+  5 warp
+  6 transition
+  7 collection
+struct serialization.file_views.ClipFile(json.dynamic.Value,u64)
+  0 name bytes
+  1 bounds_s bytes
+  2 media bytes
+  3 metadata_hash varint
+  4 metadata bytes
+  5 markers bytes
+union serialization.bounds.FileBounds
+  0 continuous
+  1 discrete
+struct serialization.file_views.MediaReferenceFile
+  0 data_reference bytes
+  1 bounds_s bytes
+  2 domain bytes
+  3 discrete_partition bytes
+  4 interpolating varint
+union schema.MediaDataReference
+  0 uri
+  1 signal
+  2 image_sequence
+  3 null
+struct schema.URIReference
+  0 target_uri bytes
+struct schema.SignalReference
+  0 signal_generator bytes
+struct sampling.SignalGenerator
+  0 frequency_hz varint
+  1 amplitude fixed64
+  2 duration_s fixed64
+  3 signal varint
+enum sampling.SignalGenerator.Signal
+  0 sine
+  1 ramp
+struct schema.ImageSequenceReference
+  0 target_url_base bytes
+  1 name_prefix bytes
+  2 name_suffix bytes
+  3 frame_zero_padding varint
+  4 missing_frame_policy varint
+enum schema.ImageSequenceReference.MissingFramePolicy
+  0 error
+  1 hold
+  2 black
+union domain.Domain
+  0 time
+  1 picture
+  2 audio
+  3 metadata
+  4 other
+struct sampling.SampleIndexGenerator
+  0 sample_rate_hz bytes
+  1 start_index varint
+union sampling.RateSpecifier
+  0 Integer
+  1 Rational
+struct sampling.URational
+  0 num varint
+  1 den varint
+enum schema.ResamplingBehavior
+  0 interpolate
+  1 snap
+  2 default_from_domain
+struct serialization.file_views.MarkerFile(json.dynamic.Value,u64)
+  0 name bytes
+  1 marked_range bytes
+  2 color varint
+  3 comment bytes
+  4 metadata_hash varint
+  5 metadata bytes
+enum marker.MarkerColor
+  0 pink
+  1 red
+  2 orange
+  3 yellow
+  4 green
+  5 cyan
+  6 blue
+  7 purple
+  8 magenta
+  9 black
+  10 white
+struct schema.Gap
+  0 name bytes
+  1 bounds_s bytes
+  2 markers bytes
+struct schema.Track
+  0 name bytes
+  1 maybe_bounds_s bytes
+  2 children bytes
+  3 markers bytes
+struct serialization.file_views.TimelineFile(array_hash_map.Custom([]const u8,json.dynamic.Value,array_hash_map.StringContext,true))
+  0 name bytes
+  1 metadata_map bytes
+  2 tracks bytes
+  3 discrete_space_partitions bytes
+  4 markers bytes
+struct schema.Stack
+  0 name bytes
+  1 maybe_bounds_s bytes
+  2 children bytes
+  3 markers bytes
+struct schema.Timeline__struct_
+  0 presentation bytes
+struct schema.DiscretePartitionDomainMap
+  0 picture bytes
+  1 audio bytes
+struct schema.Warp
+  0 name bytes
+  1 child bytes
+  2 transform bytes
+struct topology.Topology
+  0 mappings bytes
+union mapping.Mapping
+  0 empty
+  1 affine
+  2 linear
+struct mapping_empty.MappingEmpty
+  0 defined_range bytes
+struct mapping_affine.MappingAffine
+  0 input_bounds_val bytes
+  1 input_to_output_xform bytes
+struct transform.AffineTransform1D
+  0 offset fixed64
+  1 scale fixed64
+struct mapping_curve_linear.MappingCurveLinearMonotonic
+  0 input_to_output_curve bytes
+struct linear_curve.LinearOf(control_point.ControlPointOf(ordinate.OrdinateOf(f64))).Monotonic
+  0 knots bytes
+struct schema.Transition
+  0 container bytes
+  1 name bytes
+  2 kind bytes
+  3 maybe_bounds_s bytes
+struct schema.Collection
+  0 name bytes
+  1 description bytes
+  2 children bytes
+  3 maybe_metadata_json bytes

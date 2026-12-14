@@ -304,185 +304,6 @@ pub fn module_with_tests_and_artifact(
     return mod;
 }
 
-/// Schema update step: regenerate tlb.zig from tlb.fbs (Schema)
-/// Requires: flatc (FlatBuffers compiler) to be installed and on PATH
-/// Note that both the tlb.fbs and the resulting tlb.zig are checked into the
-/// tree.
-///
-/// Other intermediates are NOT copied to the source tree and versioned,
-/// although they could be.
-///
-/// Note that this means that unless the .fbs file is changed, flatc does not
-/// need to be installed on a development system.
-fn update_tlb_schema(
-    b: *std.Build,
-    dep_flatbuffers: *std.Build.Dependency,
-    options: Options,
-) *std.Build.Module
-{
-    const update_schema_step = b.step(
-        "update-tlb-schema",
-        (
-            "Regenerate FlatBuffers schema (tlb.fbs -> tlb.bfbs "
-            ++ "-> tlb.zon -> tlb.zig).  Only needs to be run when the "
-            ++ ".fbs file (schema) has been changed."
-        ),
-    );
-
-    // Step 1: Run flatc to generate .bfbs from .fbs
-    ///////////////////////////////////////////////////////////////////////////
-    const flatc_cmd = b.addSystemCommand(&.{"flatc"});
-    flatc_cmd.addArgs(
-        &.{
-            "-b",
-            "--schema",
-            "--bfbs-comments",
-            "--bfbs-builtins",
-            "-o",
-        }
-    );
-    flatc_cmd.setName("Run flatc (tlb.fbs -> tlb.bfbs)");
-
-    const bfbs_dir = flatc_cmd.addOutputDirectoryArg("flatbuf_files");
-
-    // input file (the source tlb.fbs schema file to convert)
-    flatc_cmd.addFileArg(
-        b.path("src/opentimelineio/serialization/tlb_schema/tlb.fbs")
-    );
-
-    // output (bfbs)
-    const tlb_bfbs_path = bfbs_dir.path( b, "tlb.bfbs");
-
-    // Step 2: Run zfbs-parse to generate .zon from .bfbs
-    ///////////////////////////////////////////////////////////////////////////
-
-    // Step 2.1: first compilte zfbs-parse
-    const zfbs_parse = b.addExecutable(
-        .{
-            .name = "zfbs-parse-runner",
-            .root_module = b.createModule(
-                .{
-                    .root_source_file = dep_flatbuffers.path(
-                        "src/parse.zig"
-                    ),
-                    .target = options.target,
-                    .optimize = options.optimize,
-                    .imports = &.{
-                        .{
-                            .name = "flatbuffers",
-                            .module = dep_flatbuffers.module(
-                                "flatbuffers"
-                            ),
-                        },
-                    },
-                }
-            ),
-        }
-    );
-    zfbs_parse.step.name = (
-        "compile exe zfbs-parse-runner (program that will convert .bfbs -> zon)"
-    );
-
-    // Step 2.2: ...then use it to convert the bfbs to zon
-    const parse_cmd = b.addRunArtifact(zfbs_parse);
-    parse_cmd.step.name = "run exe zfbs-parse-runner (tlb.bfbs -> tlb.zon)";
-    parse_cmd.addFileArg(tlb_bfbs_path);
-    parse_cmd.step.dependOn(&flatc_cmd.step);
-    const zon_output = parse_cmd.captureStdOut(.{ .basename = "stdout.zon" });
-
-    // Step 2.3: copy to the source tree
-    const install_zon = b.addUpdateSourceFiles();
-    install_zon.step.name = (
-        "UpdateSourceFiles (copy tlb.zon -> "
-        ++ "src/opentimelineio/serialization/tlb_schema/tlb.zon)"
-    );
-    install_zon.step.dependOn(&parse_cmd.step);
-    install_zon.addCopyFileToSource(
-        zon_output,
-        "src/opentimelineio/serialization/tlb_schema/tlb.zon",
-    );
-    update_schema_step.dependOn(&install_zon.step);
-
-    // Step 3: Run zfbs-generate to generate .zig from .zon
-    ///////////////////////////////////////////////////////////////////////////
-
-    // Step 3.1: compile the zfbs-generate program
-    const zfbs_generate = b.addExecutable(
-        .{
-            .name = "zfbs-generate-runner",
-            .root_module = b.createModule(
-                .{
-                    .root_source_file = dep_flatbuffers.path(
-                        "src/generate.zig"
-                    ),
-                    .target = options.target,
-                    .optimize = options.optimize,
-                    .imports = &.{
-                        .{
-                            .name = "flatbuffers",
-                            .module = dep_flatbuffers.module(
-                                "flatbuffers"
-                            ),
-                        },
-                    },
-                },
-            ),
-        },
-    );
-    zfbs_generate.step.name = "zfbs-generate-runner (tlb.zon -> tlb.zig)";
-
-    // Step 3.2: run the generator and produce the .zig file
-    const generate_cmd = b.addRunArtifact(zfbs_generate);
-    generate_cmd.addFileArg(
-        b.path("src/opentimelineio/serialization/tlb_schema/tlb.zon")
-    );
-    generate_cmd.step.dependOn(&install_zon.step);
-    const zig_output = generate_cmd.captureStdOut(.{});
-
-    // Step 3.3: copy the result to the source tree with the correct name
-    const tlb_zig_source_path = (
-        "src/opentimelineio/serialization/tlb_schema/tlb.zig"
-    );
-    const install_zig = b.addUpdateSourceFiles();
-    install_zig.step.name = (
-        "UpdateSourceFiles (copy tlb.zig -> "
-        ++ "src/opentimelineio/serialization/tlb_schema/tlb.zig)"
-    );
-    install_zig.step.dependOn(&generate_cmd.step);
-    install_zig.addCopyFileToSource(
-        zig_output,
-        tlb_zig_source_path,
-    );
-
-    update_schema_step.dependOn(&install_zig.step);
-
-    // Step 4: build a module using the source tree tlb.zig file
-    ///////////////////////////////////////////////////////////////////////////
-
-    // Note that the return module depends on the source file, which is
-    // installed to the source tree.  This means that most users who aren't
-    // updating the TLB Schema won't need flatc installed to compile the
-    // project.
-    //
-    // In other words, when the tlb schema is updated, update tlb walks through
-    // the steps of generating a fresh zig file that gets checked into the repo
-    // and distributed.
-    return b.addModule(
-        "tlb_parser", 
-        .{
-            .root_source_file = b.path(tlb_zig_source_path),
-            .target = options.target,
-            .optimize = options.optimize,
-            .imports = &.{
-                .{
-                    .name = "flatbuffers",
-                    .module = dep_flatbuffers.module("flatbuffers") 
-                },
-            },
-        },
-    );
-}
-
 /// Compiles an executable from C++
 fn cpp_binary(
     b: *std.Build,
@@ -749,18 +570,6 @@ pub fn build(
             debug_print_messages,
         );
 
-        const enable_tlb_timing = b.option(
-            bool,
-            "enable-tlb-timing",
-            "Enable TLB serialization timing output (default: false)",
-        ) orelse false;
-
-        build_options.addOption(
-            bool,
-            "enable_tlb_timing",
-            enable_tlb_timing,
-        );
-
         const write_test_wavs = b.option(
             bool,
             "write-sampling-test-wave_files",
@@ -849,20 +658,6 @@ pub fn build(
             .optimize = options.optimize,
         },
     ).module("wav_io");
-
-    const dep_flatbuffers = b.dependency(
-        "flatbuffers",
-        .{
-            .target = options.target,
-            .optimize = options.optimize,
-        }
-    );
-
-    const tlb_schema = update_tlb_schema(
-        b,
-        dep_flatbuffers,
-        options,
-    );
 
     const string_stuff = module_with_tests_and_artifact(
         "string_stuff",
@@ -1094,8 +889,6 @@ pub fn build(
                     .{ .name = "treecode", .module = treecode },
                     .{ .name = "sampling", .module = sampling },
                     .{ .name = "build_options", .module = build_options_mod},
-                    .{ .name = "flatbuffers", .module = dep_flatbuffers.module("flatbuffers") },
-                    .{ .name = "tlb_schema", .module = tlb_schema },
                 },
             },
         );

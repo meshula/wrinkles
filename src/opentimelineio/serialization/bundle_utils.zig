@@ -18,7 +18,7 @@ pub const BUNDLE_DIR_NAME = "media";
 /// Name of the TLA (Timeline ASCII) content file in the bundle
 pub const BUNDLE_CONTENT_TLA = "content.tla";
 
-/// Name of the FlatBuffers binary content file in the bundle
+/// Name of the binary content file in the bundle
 pub const BUNDLE_CONTENT_TLB = "content.tlb";
 
 /// Name of the Collection ASCII content file in the bundle
@@ -48,7 +48,7 @@ pub const BundleFormat = enum {
     /// Human-readable TLA (Timeline ASCII) text format
     tla,
 
-    /// Binary FlatBuffers format
+    /// Binary format
     tlb,
 };
 

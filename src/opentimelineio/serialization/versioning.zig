@@ -7,8 +7,8 @@
 //! Only the current version has a parser.  Older TLA/TLCA text is upgraded
 //! by single-version text steps (bytes in, bytes out) before it is parsed,
 //! and writing an older version runs the downgrade steps over the current
-//! text (see `ascii.zig`).  TLB/TLCB relies on FlatBuffers schema evolution
-//! instead (see `binary.OLDEST_READABLE_SCHEMA_VERSION`).
+//! text (see `ascii.zig`).  TLB/TLCB relies on its tagged fields (appending
+//! a field keeps old files readable) instead (see `binary.OLDEST_READABLE_SCHEMA_VERSION`).
 //!
 //! This module provides:
 //! - `CURRENT_SCHEMA_VERSION`, the version this library reads and writes
@@ -49,8 +49,8 @@ pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 //    root `.schema_version` alone (the driver updates it).
 // 3. Add a golden pair under `test_files/versioning/`
 //    (`vN-1_<name>.tla` <-> `vN_<name>.tla`).
-// 4. If the TLB change is not FlatBuffers-compatible, freeze the old TLB
-//    reader (see `binary.OLDEST_READABLE_SCHEMA_VERSION`).
+// 4. If the TLB change is not append-only (see tlb_layout.golden.txt), keep
+//    the old document types and convert with them (see `binary.OLDEST_READABLE_SCHEMA_VERSION`).
 
 /// Errors produced when moving data between schema versions.
 pub const VersionError = error{

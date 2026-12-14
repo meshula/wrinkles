@@ -14,7 +14,7 @@
 //! | Extension | Description | Read | Write |
 //! |-----------|-------------|------|-------|
 //! | .tla      | Timeline ASCII (text) | ✓ | ✓ |
-//! | .tlb      | Timeline Binary (FlatBuffers) | ✓ | ✓ |
+//! | .tlb      | Timeline Binary | ✓ | ✓ |
 //! | .tlz      | Timeline Bundle (ZIP + media) | ✓ | ✓ |
 //! | .tlca     | Collection ASCII | ✓ | ✓ |
 //! | .tlcb     | Collection Binary | ✓ | ✓ |
@@ -31,7 +31,7 @@
 //!
 //! Every read applies `ReadOptions.content_filter`, and returns a root at
 //! `versioning.CURRENT_SCHEMA_VERSION`: codecs upgrade older documents
-//! (TLA/TLCA with text steps; TLB/TLCB through FlatBuffers evolution).
+//! (TLA/TLCA with text steps; TLB/TLCB through tagged fields).
 //! Writing an older `WriteOptions.target_version` is supported by codecs
 //! that declare a `Downgrades` table (TLA/TLCA).
 //!
@@ -100,7 +100,7 @@ pub const WriteOptions = format_m.WriteOptions;
 
 /// Errors raised by the serialization library itself.  Functions may also
 /// return allocation, I/O and format-specific decoding errors (from TLA,
-/// FlatBuffers, std.json and ZIP parsing).
+/// TLB, std.json and ZIP parsing).
 pub const Error = (
     format_m.FormatError
     || versioning.VersionError
@@ -145,8 +145,8 @@ const descriptors = struct {
 
     pub const tlb: FormatDescriptor = .{
         .description = (
-            "Timeline Binary format (FlatBuffers, high "
-            ++ "performance)"
+            "Timeline Binary format (compact, fast "
+            ++ "to read)"
         ),
         .is_collection = false,
         .is_bundle = false,
