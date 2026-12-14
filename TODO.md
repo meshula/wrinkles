@@ -19,7 +19,7 @@
 * [ ] early version of the formatter left behind some weirdly formatted
   comments, with a single word on a line
 * [ ] 0.5 offset todo in sampling
-* [ ] fix CLI program docstrings with `-` instead of `_` between words
+* [x] fix CLI program docstrings with `-` instead of `_` between words
 * [ ] ImageSequenceReference: currently only a frame step of 1 is supported
 * [ ] specification
 * [ ] Look at the example programs and potentially clean them up
