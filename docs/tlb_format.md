@@ -127,9 +127,11 @@ anything else (`tlb_reflect.root_field_varint`) and report a newer document
 as such.
 
 Clips and markers carry their metadata by content hash (`metadata_hash`)
-or inline, exactly as in TLA (see `file_views.zig`).  The metadata segment,
-when there is one, is a metadata object (tag 7) mapping each hash to its
-value; entries that no clip or marker references are the root timeline's or
+or inline (see `file_views.zig`).  Unlike TLA, where the hash is a string of
+16 hex digits, TLB stores it as a `u64` varint (at most 10 bytes instead of
+17).  The metadata segment, when there is one, is a metadata object (tag 7)
+mapping each hash, as its 16 lowercase hex digit string, to its value;
+entries that no clip or marker references are the root timeline's or
 collection's own metadata (`metadata_map.zig`).
 
 ## Evolution and the layout freeze
