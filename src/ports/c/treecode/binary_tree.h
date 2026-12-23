@@ -187,11 +187,11 @@ static inline bool binary_tree_map_put(
     if (tree->map_count >= tree->map_capacity * 7 / 10) {
         size_t new_capacity = tree->map_capacity == 0 ? 16 : tree->map_capacity * 2;
 
-        TreecodeHash* new_keys = tree->allocator->alloc(
+        TreecodeHash* new_keys = (TreecodeHash*)tree->allocator->alloc(
             tree->allocator->ctx,
             new_capacity * sizeof(TreecodeHash)
         );
-        BinaryTreeNodeIndex* new_values = tree->allocator->alloc(
+        BinaryTreeNodeIndex* new_values = (BinaryTreeNodeIndex*)tree->allocator->alloc(
             tree->allocator->ctx,
             new_capacity * sizeof(BinaryTreeNodeIndex)
         );
@@ -265,7 +265,7 @@ static inline bool binary_tree_ensure_capacity(
         size_t new_capacity = tree->node_capacity == 0 ? 16 : tree->node_capacity;
         while (new_capacity < needed) new_capacity *= 2;
 
-        BinaryTreeNode* new_nodes = tree->allocator->realloc(
+        BinaryTreeNode* new_nodes = (BinaryTreeNode*)tree->allocator->realloc(
             tree->allocator->ctx,
             tree->nodes,
             tree->node_capacity * sizeof(BinaryTreeNode),
@@ -280,7 +280,7 @@ static inline bool binary_tree_ensure_capacity(
         size_t new_capacity = tree->tree_data_capacity == 0 ? 16 : tree->tree_data_capacity;
         while (new_capacity < needed) new_capacity *= 2;
 
-        BinaryTreeData* new_data = tree->allocator->realloc(
+        BinaryTreeData* new_data = (BinaryTreeData*)tree->allocator->realloc(
             tree->allocator->ctx,
             tree->tree_data,
             tree->tree_data_capacity * sizeof(BinaryTreeData),
@@ -416,7 +416,7 @@ static inline BinaryTreeNodeIndex* binary_tree_path(
 
     size_t length = dest_code->code_length - source_code->code_length + 1;
 
-    BinaryTreeNodeIndex* path = tree->allocator->alloc(
+    BinaryTreeNodeIndex* path = (BinaryTreeNodeIndex*)tree->allocator->alloc(
         tree->allocator->ctx,
         length * sizeof(BinaryTreeNodeIndex)
     );

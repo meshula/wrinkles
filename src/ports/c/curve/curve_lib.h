@@ -9,9 +9,6 @@
 #include "linear_curve.h"
 #include "bezier_curve.h"
 
-// Note: Advanced bezier_curve features not yet ported:
-// - Projection algorithms (project_segment, project_linear_curve)
-// - Linearization (adaptive subdivision)
-// - Critical point splitting (requires hodographs C library)
-// - Three-point approximation
-// - JSON I/O
+// Note: JSON I/O and the full Zig test_segment_projection parity suite are not
+// part of this C port. Use topology/mapping.h for bounds-checked temporal
+// projections rather than raw curve evaluation helpers.

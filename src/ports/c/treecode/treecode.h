@@ -196,7 +196,7 @@ static inline bool treecode_init(
 ) {
     out->code_length = 0;
     out->word_capacity = 1;
-    out->words = allocator->alloc(allocator->ctx, sizeof(TreecodeWord));
+    out->words = (TreecodeWord*)allocator->alloc(allocator->ctx, sizeof(TreecodeWord));
     if (!out->words) return false;
     out->words[0] = TREECODE_MARKER;
     return true;
@@ -209,7 +209,7 @@ static inline bool treecode_init_word(
     TreecodeWord input
 ) {
     out->word_capacity = 1;
-    out->words = allocator->alloc(allocator->ctx, sizeof(TreecodeWord));
+    out->words = (TreecodeWord*)allocator->alloc(allocator->ctx, sizeof(TreecodeWord));
     if (!out->words) return false;
     out->words[0] = input;
     out->code_length = treecode_code_length_measured(out->words, 1);
@@ -239,7 +239,7 @@ static inline bool treecode_clone(
 ) {
     out->code_length = self->code_length;
     out->word_capacity = self->word_capacity;
-    out->words = allocator->alloc(
+    out->words = (TreecodeWord*)allocator->alloc(
         allocator->ctx,
         self->word_capacity * sizeof(TreecodeWord)
     );
@@ -257,7 +257,7 @@ static inline bool treecode_realloc(
     size_t old_size = self->word_capacity * sizeof(TreecodeWord);
     size_t new_size = new_word_capacity * sizeof(TreecodeWord);
 
-    TreecodeWord* new_words = allocator->realloc(
+    TreecodeWord* new_words = (TreecodeWord*)allocator->realloc(
         allocator->ctx,
         self->words,
         old_size,

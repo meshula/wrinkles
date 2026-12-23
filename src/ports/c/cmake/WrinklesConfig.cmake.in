@@ -1,0 +1,13 @@
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/WrinklesTargets.cmake")
+
+# Convenience umbrella imported target. The exported concrete target is
+# Wrinkles::wrinkles_c; expose Wrinkles::c as the documented foundation target.
+if(NOT TARGET Wrinkles::c)
+  add_library(Wrinkles::c INTERFACE IMPORTED)
+  set_target_properties(Wrinkles::c PROPERTIES
+    INTERFACE_LINK_LIBRARIES "Wrinkles::wrinkles_c")
+endif()
+
+check_required_components(Wrinkles)

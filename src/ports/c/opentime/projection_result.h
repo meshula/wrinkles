@@ -11,7 +11,9 @@
 typedef enum {
     PROJECTION_RESULT_SUCCESS_ORDINATE,
     PROJECTION_RESULT_SUCCESS_INTERVAL,
-    PROJECTION_RESULT_OUT_OF_BOUNDS
+    PROJECTION_RESULT_OUT_OF_BOUNDS,
+    PROJECTION_RESULT_GAP,
+    PROJECTION_RESULT_INVALID
 } ProjectionResultType;
 
 // Union containing the result of a projection
@@ -50,6 +52,20 @@ static inline ProjectionResult projection_result_out_of_bounds(void) {
     return result;
 }
 
+// Create gap/discontinuity result (input in a defined gap, no mapping)
+static inline ProjectionResult projection_result_gap(void) {
+    ProjectionResult result;
+    result.type = PROJECTION_RESULT_GAP;
+    return result;
+}
+
+// Create invalid projection result (malformed mapping/state)
+static inline ProjectionResult projection_result_invalid(void) {
+    ProjectionResult result;
+    result.type = PROJECTION_RESULT_INVALID;
+    return result;
+}
+
 //-----------------------------------------------------------------------------
 // Access methods
 //-----------------------------------------------------------------------------
@@ -75,4 +91,14 @@ static inline bool projection_result_interval(ProjectionResult self, ContinuousI
 // Check if result is out of bounds
 static inline bool projection_result_is_out_of_bounds(ProjectionResult self) {
     return self.type == PROJECTION_RESULT_OUT_OF_BOUNDS;
+}
+
+// Check if result is a gap/discontinuity
+static inline bool projection_result_is_gap(ProjectionResult self) {
+    return self.type == PROJECTION_RESULT_GAP;
+}
+
+// Check if result is invalid
+static inline bool projection_result_is_invalid(ProjectionResult self) {
+    return self.type == PROJECTION_RESULT_INVALID;
 }
