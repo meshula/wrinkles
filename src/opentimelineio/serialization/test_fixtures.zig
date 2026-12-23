@@ -11,6 +11,9 @@ const topology = @import("topology");
 
 const schema = @import("../schema.zig");
 
+const versioning = @import("versioning.zig");
+const format_m = @import("format.zig");
+
 const Timeline = schema.Timeline;
 const Collection = schema.Collection;
 const Clip = schema.Clip;
@@ -305,4 +308,48 @@ pub fn coverage_collection(
         ),
     };
     return result;
+}
+
+/// Test helper: encode `content` (a `*Timeline` / `*Collection`) with a codec
+/// namespace (`ascii.TimelineCodec`, ...) into an owned buffer.
+pub fn encode(
+    comptime Codec: type,
+    allocator: std.mem.Allocator,
+    content: anytype,
+    metadata_mode: format_m.WriteOptions.MetadataMode,
+) ![]u8
+{
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    errdefer out.deinit();
+    try Codec.write(
+        allocator,
+        .{
+            .schema_version = versioning.CURRENT_SCHEMA_VERSION,
+            .content = content,
+        },
+        &out.writer,
+        .{ .metadata_mode = metadata_mode },
+    );
+    return try out.toOwnedSlice();
+}
+
+/// The content type (`*Timeline` or `*Collection`) a codec namespace reads.
+pub fn CodecContent(
+    comptime Codec: type,
+) type
+{
+    const ret = @typeInfo(@TypeOf(Codec.read)).@"fn".return_type.?;
+    return @FieldType(@typeInfo(ret).error_union.payload, "content");
+}
+
+/// Test helper: decode `bytes` with a codec namespace.
+pub fn decode_with(
+    comptime Codec: type,
+    allocator: std.mem.Allocator,
+    bytes: []const u8,
+    options: format_m.ReadOptions,
+) !CodecContent(Codec)
+{
+    var reader: std.Io.Reader = .fixed(bytes);
+    return (try Codec.read(allocator, &reader, options)).content;
 }

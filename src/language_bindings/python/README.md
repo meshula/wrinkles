@@ -167,7 +167,7 @@ python examples/find_clips.py --help
 |-----------|-------------|
 | `.otio` | OpenTimelineIO v1 JSON (read-only) |
 | `.tla` | Human-readable text format |
-| `.tlb` | Binary FlatBuffers based format |
+| `.tlb` | Binary format |
 | `.tlz` | ZIP bundle with media references |
 
 ## Troubleshooting
