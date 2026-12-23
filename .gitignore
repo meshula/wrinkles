@@ -13,3 +13,6 @@ measure_performance.local.txt
 .todo.db9
 .todo.db9-lock
 .todo.db9.todo9-lock
+# symlink to otvis executable
+otvis
+.cache
