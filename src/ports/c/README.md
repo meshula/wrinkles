@@ -32,6 +32,33 @@ The build registers 13 CTest executables: C/C++ umbrella consumer smoke tests,
 opentime/curve/treecode tests, and mapping/topology conformance tests. The
 component tests compile with strict warnings-as-errors where configured.
 
+## Zig build and Zig↔C conformance
+
+The C library is also built and installed by the canonical Zig build:
+
+```sh
+zig build install              # builds zig-out/lib/libwrinkles_c.a + zig-out/include/*
+zig build test-c-conformance   # run Zig/C conformance fixture
+zig build test                 # full Wrinkles suite, including conformance
+```
+
+- `libwrinkles_c.a` is compiled from the C port's non-header sources
+  (`topology/mapping.c`, `topology/topology.c`, and `hodographs/hodographs.c`)
+  in C17 mode and installed with the public headers under `zig-out/include/`.
+- `src/ports/c/tests/zig_conformance_test.zig` is a canonical Zig `test`
+  fixture that imports the authoritative Zig `opentime`, `curve`, and
+  `topology` modules and links a conformance build of the C mapping/topology
+  core through `@cImport`/translate-c. It compares forward projection, inverse
+  candidate lists, topology join, and opentime arithmetic/transforms between
+  the two implementations using `std.testing`.
+- The Zig conformance test uses a separate C core library target without
+  `hodographs.c` because the Zig `curve` module already links the Zig
+  hodographs C source; linking both copies would duplicate symbols.
+- Recorded divergences are asserted explicitly in the fixture: the C affine
+  inverse is mathematically corrected (vs the Zig reference defect), and the C
+  flat-plateau inverse returns an interval where Zig's single-ordinate helper
+  has no interval form.
+
 ## Consuming the CMake package
 
 ```cmake

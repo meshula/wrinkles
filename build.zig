@@ -216,6 +216,50 @@ pub const CreateModuleOptions = struct {
     deps: []const std.Build.Module.Import = &.{},
 };
 
+/// Build a C17 static library from the C port sources for the Zig build.
+fn c_port_library(
+    b: *std.Build,
+    options: Options,
+    comptime name: []const u8,
+    comptime files: []const []const u8,
+) *std.Build.Step.Compile {
+    const mod = b.createModule(
+        .{
+            .target = options.target,
+            .optimize = options.optimize,
+            .link_libc = true,
+        },
+    );
+    mod.addIncludePath(b.path("src/ports/c"));
+    mod.addCSourceFiles(
+        .{
+            .files = files,
+            .flags = &.{
+                "-std=c17",
+                "-fno-sanitize=undefined",
+                "-Wall",
+                "-Wextra",
+                "-Wpedantic",
+                "-Werror",
+                "-Wconversion",
+                "-Wsign-conversion",
+                "-Wdouble-promotion",
+                "-Wcast-qual",
+                "-Wcast-align",
+                "-Wundef",
+                "-Wshadow",
+            },
+        },
+    );
+    return b.addLibrary(
+        .{
+            .name = name,
+            .root_module = mod,
+            .linkage = .static,
+        },
+    );
+}
+
 /// build a submodule w/ unit tests, docs, and the check step (for zls)
 pub fn module_with_tests_and_artifact(
     comptime name: []const u8,
@@ -505,6 +549,50 @@ pub fn build(
             "Check if everything compiles",
         ),
     };
+
+    // C17 temporal foundations: build and install the C port through Zig.
+    // The conformance test links the topology/mapping C core only; the Zig
+    // curve module already links src/hodograph/hodographs.c, so including the
+    // C port's hodographs.c in the same test would duplicate symbols.
+    const wrinkles_c_lib = c_port_library(b, options, "wrinkles_c", &.{
+        "src/ports/c/topology/mapping.c",
+        "src/ports/c/topology/topology.c",
+        "src/ports/c/hodographs/hodographs.c",
+    });
+    b.installArtifact(wrinkles_c_lib);
+
+    const c_port_headers = [_][]const u8{
+        "wrinkles_c.h",
+        "opentime/dbg_print.h",
+        "opentime/dual.h",
+        "opentime/interval.h",
+        "opentime/lerp.h",
+        "opentime/opentime.h",
+        "opentime/ordinate.h",
+        "opentime/projection_result.h",
+        "opentime/transform.h",
+        "opentime/util.h",
+        "curve/bezier_curve.h",
+        "curve/bezier_math.h",
+        "curve/control_point.h",
+        "curve/curve_lib.h",
+        "curve/epsilon.h",
+        "curve/linear_curve.h",
+        "topology/mapping.h",
+        "topology/topology.h",
+        "topology/topology_lib.h",
+        "treecode/binary_tree.h",
+        "treecode/treecode.h",
+        "treecode/treecode_lib.h",
+        "hodographs/hodographs.h",
+    };
+    for (c_port_headers) |header_rel| {
+        const install_header = b.addInstallHeaderFile(
+            b.path(b.fmt("src/ports/c/{s}", .{header_rel})),
+            header_rel,
+        );
+        b.getInstallStep().dependOn(&install_header.step);
+    }
 
     const build_options = b.addOptions();
     {
@@ -848,6 +936,70 @@ pub fn build(
                 },
                 },
             );
+
+        // C port conformance against the authoritative Zig implementation.
+        // Canonical Zig test runner via `zig build test` and the dedicated
+        // `test-c-conformance` step.
+        if (options.target.result.cpu.arch.isWasm() == false) {
+            const c_conformance_core = c_port_library(
+                b,
+                options,
+                "wrinkles_c_conformance",
+                &.{
+                    "src/ports/c/topology/mapping.c",
+                    "src/ports/c/topology/topology.c",
+                },
+            );
+
+            const c_translate = b.addTranslateC(
+                .{
+                    .optimize = options.optimize,
+                    .target = options.target,
+                    .root_source_file = b.path("src/ports/c/wrinkles_c.h"),
+                },
+            );
+            c_translate.addIncludePath(b.path("src/ports/c"));
+
+            const c_conformance_mod = b.createModule(
+                .{
+                    .root_source_file = b.path(
+                        "src/ports/c/tests/zig_conformance_test.zig",
+                    ),
+                    .target = options.target,
+                    .optimize = options.optimize,
+                    .link_libc = true,
+                    .imports = &.{
+                        .{ .name = "opentime", .module = opentime },
+                        .{ .name = "curve", .module = curve },
+                        .{ .name = "topology", .module = topology },
+                        .{ .name = "c_wrinkles", .module = c_translate.createModule() },
+                    },
+                },
+            );
+            c_conformance_mod.addIncludePath(b.path("src/ports/c"));
+            c_conformance_mod.linkLibrary(c_conformance_core);
+
+            const c_conformance_tests = b.addTest(
+                .{
+                    .name = "test-c-conformance",
+                    .root_module = c_conformance_mod,
+                    .filters = &.{
+                        options.test_filter orelse &.{},
+                    },
+                },
+            );
+            const run_c_conformance_tests = b.addRunArtifact(c_conformance_tests);
+            const c_conformance_step = b.step(
+                "test-c-conformance",
+                "Run Zig/C temporal foundation conformance tests",
+            );
+            c_conformance_step.dependOn(&run_c_conformance_tests.step);
+            options.test_step.dependOn(c_conformance_step);
+            options.all_check_step.dependOn(&c_conformance_tests.step);
+
+            const install_c_tests = b.addInstallArtifact(c_conformance_tests, .{});
+            options.test_step.dependOn(&install_c_tests.step);
+        }
 
         const sampling = module_with_tests_and_artifact(
             "sampling",
