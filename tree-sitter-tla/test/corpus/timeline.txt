@@ -1,0 +1,102 @@
+==================
+Timeline
+==================
+.schema_version = 2,
+// track
+.tracks = .{ .children = [.track(.{ .name = "V1", .children = [.gap(.{}),], }),], },
+.bounds = [-inf, inf, nan, +1.5e-3, 0],
+.domain = .picture
+---
+
+(document
+  (field
+    (tag)
+    (number))
+  (comment)
+  (field
+    (tag)
+    (struct
+      (field
+        (tag)
+        (array
+          (union
+            (tag)
+            (struct
+              (field
+                (tag)
+                (string))
+              (field
+                (tag)
+                (array
+                  (union
+                    (tag)
+                    (struct))))))))))
+  (field
+    (tag)
+    (array
+      (number)
+      (number)
+      (number)
+      (number)
+      (number)))
+  (field
+    (tag)
+    (tag)))
+
+==================
+Braced and metadata
+==================
+.{
+    .@"odd key" = {"a": [true, false, null, "a\"b\x00\u{ab}"],},
+    .name = \\one
+            \\two
+    ,
+}
+---
+
+(document
+  (struct
+    (field
+      (tag
+        (string))
+      (object
+        (pair
+          (string)
+          (array
+            (boolean)
+            (boolean)
+            (null)
+            (string
+              (escape_sequence)
+              (escape_sequence)
+              (escape_sequence))))))
+    (field
+      (tag)
+      (multiline_string))))
+
+==================
+Legacy production
+==================
+.children = [clip { .media = { .ref = null {}, .rate = Integer 24 }, }]
+---
+
+(document
+  (field
+    (tag)
+    (array
+      (legacy_union
+        (identifier)
+        (object
+          (field
+            (tag)
+            (object
+              (field
+                (tag)
+                (legacy_union
+                  (null)
+                  (object)))
+              (field
+                (tag)
+                (legacy_union
+                  (identifier)
+                  (number))))))))))

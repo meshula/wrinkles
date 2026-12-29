@@ -178,7 +178,7 @@ didn't impact the deisgn or problems we were specifically solving.
     * Metadata
     * Etc.
 * Serialization
-    * Ascii: .tla, .tlca
+    * Ascii: .tla, .tlca ([Neovim highlighting and outline](tree-sitter-tla/README.md))
     * Binary: .tlb, tlcb
     * Converter from latest .otio (read, not write)
     * Z file: .TLZ (has variants where the playlist is in TLA or TLB,

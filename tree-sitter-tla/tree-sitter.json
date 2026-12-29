@@ -1,0 +1,10 @@
+{
+  "grammars": [{
+    "name": "wrinkles_tla",
+    "scope": "source.wrinkles_tla",
+    "path": ".",
+    "file-types": ["tla"],
+    "highlights": "queries/wrinkles_tla/highlights.scm"
+  }],
+  "metadata": { "version": "0.1.0" }
+}
