@@ -339,18 +339,26 @@ fn read_document(
     const scratch = arena.allocator();
 
     const header = try read_header(data, magic_of(Content));
-    const has_metadata = (
-        header.metadata_offset > TLB_HEADER_SIZE
-        and header.metadata_offset < data.len
-    );
+    // A non-zero offset must point past the header and inside the file;
+    // otherwise a file truncated in its metadata segment would silently
+    // drop root-level metadata.
+    if (
+        header.metadata_offset != 0
+        and (
+            header.metadata_offset <= TLB_HEADER_SIZE
+            or header.metadata_offset >= data.len
+        )
+    )
+    {
+        return error.InvalidData;
+    }
+    const has_metadata = header.metadata_offset != 0;
     const document_end: usize = (
-        if (has_metadata) @intCast(header.metadata_offset)
-        else data.len
+        if (has_metadata) @intCast(header.metadata_offset) else data.len
     );
     const document = data[TLB_HEADER_SIZE..document_end];
     const maybe_metadata: ?[]const u8 = (
-        if (has_metadata) data[document_end..]
-        else null
+        if (has_metadata) data[document_end..] else null
     );
 
     // the version is read before the rest, so a document from the future
@@ -826,33 +834,112 @@ test "tlb: a newer schema version is reported before the rest is parsed"
 
 test "tlb: hostile and damaged files fail cleanly"
 {
-    const allocator = std.testing.allocator;
+    const local = struct {
+        fn TestInfo(
+            comptime Codec: type,
+        ) type
+        {
+            return struct {
+                const codec = Codec;
+                fixture: fn (
+                    Allocator,
+                ) anyerror!fixtures.CodecContent(Codec),
+                metadata_mode: format_m.WriteOptions.MetadataMode = (
+                    .hash_reference
+                ),
+                content_filter: format_m.ReadOptions.ContentFilter = .all,
+            };
+        }
+    };
+
+    // This exhaustive sweep repeats the same allocation paths thousands of
+    // times. Keep the safety and leak checks without capturing each stack.
+    var checked = std.heap.SafeAllocator.init(
+        std.heap.smp_allocator,
+        .{
+            .stack_trace_frames = 0,
+        },
+    );
+    defer if (checked.deinit() != 0)
+    {
+        @panic("decode leaked");
+    };
+    const allocator = checked.allocator();
     var arena: std.heap.ArenaAllocator = .init(allocator);
     defer arena.deinit();
 
-    inline for (.{ .timeline, .collection })
-        |kind|
+    const cases = .{
+        local.TestInfo(TimelineCodec){ .fixture = fixtures.coverage_timeline },
+        // Avoid repeating coverage_timeline's entire track inside the
+        // collection (which inflates the sweep 3x); keep every collection,
+        // nested timeline, handle kind (including nested collection), and
+        // JSON value kind populated.
+        local.TestInfo(CollectionCodec){
+            .fixture = fixtures.damage_collection,
+        },
+        local.TestInfo(CollectionCodec){
+            .fixture = fixtures.damage_collection,
+            .metadata_mode = .inline_metadata,
+        },
+        local.TestInfo(CollectionCodec){
+            .fixture = fixtures.damage_collection,
+            .metadata_mode = .inline_metadata,
+            .content_filter = .all_except_metadata,
+        },
+        local.TestInfo(CollectionCodec){
+            .fixture = fixtures.damage_collection,
+            .content_filter = .all_except_metadata,
+        },
+    };
+
+    inline for (cases)
+        |info|
     {
-        const Codec = if (kind == .timeline) TimelineCodec else CollectionCodec;
+        const Codec = @TypeOf(info).codec;
         const data = try test_encode(
             Codec,
             arena.allocator(),
-            if (kind == .timeline)
-                try fixtures.coverage_timeline(arena.allocator())
-            else
-                try fixtures.coverage_collection(arena.allocator()),
-            .hash_reference,
+            try info.fixture(arena.allocator()),
+            info.metadata_mode,
         );
 
-        // every truncation is an error (no crash, no leak)
+        const header = try read_header(
+            data,
+            magic_of(fixtures.CodecContent(Codec)),
+        );
+        // every truncation before the skipped metadata segment is an error;
+        // with `.all_except_metadata`, truncating inside the skipped segment
+        // leaves the header and document intact and may succeed cleanly.
+        // Use `if/else` rather than `try` because decode errors are expected;
+        // only propagate `OutOfMemory`.
         for (0..data.len)
             |len|
         {
-            try std.testing.expect(
-                std.meta.isError(
-                    test_decode(Codec, allocator, data[0..len], .all),
-                ),
+            const must_fail = (
+                info.content_filter == .all
+                or header.metadata_offset == 0
+                or len <= header.metadata_offset
             );
+            if (
+                test_decode(
+                    Codec,
+                    allocator,
+                    data[0..len],
+                    info.content_filter,
+                )
+            ) |content|
+            {
+                content.deinit(allocator);
+                allocator.destroy(content);
+                try std.testing.expect(!must_fail);
+            }
+            else |err|
+            {
+                if (err == error.OutOfMemory)
+                {
+                    return err;
+                }
+            }
         }
 
         // single byte damage: a clean error or a (different) document,
@@ -865,14 +952,27 @@ test "tlb: hostile and damaged files fail cleanly"
                 |mask|
             {
                 copy[index] = data[index] ^ mask;
-                if (test_decode(Codec, allocator, copy, .all))
-                    |content|
+                // Decode errors are expected on mutated bytes; free any valid
+                // document and propagate only `OutOfMemory`.
+                if (
+                    test_decode(
+                        Codec,
+                        allocator,
+                        copy,
+                        info.content_filter,
+                    )
+                ) |content|
                 {
                     content.deinit(allocator);
                     allocator.destroy(content);
                 }
-                else
-                    |_| {}
+                else |err|
+                {
+                    if (err == error.OutOfMemory)
+                    {
+                        return err;
+                    }
+                }
             }
             copy[index] = data[index];
         }

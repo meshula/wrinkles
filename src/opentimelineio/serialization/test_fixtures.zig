@@ -181,27 +181,33 @@ pub fn coverage_timeline(
     );
 
     const mappings = [_]topology.Mapping{
-        (topology.MappingAffine{
-            .input_bounds_val = test_interval(0, 1),
-            .input_to_output_xform = .{
-                .offset = .init(0.5),
-                .scale = .init(2),
-            },
-        }).mapping(),
-        (topology.MappingCurveLinearMonotonic{
-            .input_to_output_curve = .{
-                .knots = try allocator.dupe(
-                    curve.ControlPoint,
-                    &.{
-                        .init(.{ .in = 1, .out = 3 }),
-                        .init(.{ .in = 2, .out = 4 }),
-                    },
-                ),
-            },
-        }).mapping(),
-        (topology.MappingEmpty{
-            .defined_range = test_interval(2, 3),
-        }).mapping(),
+        (
+            topology.MappingAffine{
+                .input_bounds_val = test_interval(0, 1),
+                .input_to_output_xform = .{
+                    .offset = .init(0.5),
+                    .scale = .init(2),
+                },
+            }
+        ).mapping(),
+        (
+            topology.MappingCurveLinearMonotonic{
+                .input_to_output_curve = .{
+                    .knots = try allocator.dupe(
+                        curve.ControlPoint,
+                        &.{
+                            .init(.{ .in = 1, .out = 3 }),
+                            .init(.{ .in = 2, .out = 4 }),
+                        },
+                    ),
+                },
+            }
+        ).mapping(),
+        (
+            topology.MappingEmpty{
+                .defined_range = test_interval(2, 3),
+            }
+        ).mapping(),
     };
     try children.append(
         allocator,
@@ -302,6 +308,172 @@ pub fn coverage_collection(
         .name = "coverage",
         .description = "every collection item kind",
         .children = items.items,
+        .maybe_metadata_json = try test_json(
+            allocator,
+            "{\"collection\": true}",
+        ),
+    };
+    return result;
+}
+
+/// A compact collection for exhaustive byte-damage testing: holds one item
+/// of every handle kind (including a nested collection) with non-default
+/// fields, nested timeline metadata, shared clip metadata, and every JSON
+/// metadata value kind, without duplicating `coverage_timeline`'s full
+/// track across multiple children.  Allocate with an arena.
+pub fn damage_collection(
+    allocator: std.mem.Allocator,
+) !*Collection
+{
+    const rich_json = "{\"arr\":[1.5,false,null]}";
+    const clip_meta = try test_json(
+        allocator,
+        "{\"scene\":\"001\",\"v\":[1.5,false,null]}",
+    );
+    const marker_meta = try test_json(allocator, "{\"marker\": 1}");
+    const markers = try allocator.dupe(
+        Marker,
+        &.{
+            .{
+                .name = "m",
+                .marked_range = test_interval(0, 1),
+                .color = .blue,
+                .comment = "note",
+                .maybe_metadata_json = marker_meta,
+            },
+        },
+    );
+    const rate_24: sampling.SampleIndexGenerator = .{
+        .sample_rate_hz = .{ .Integer = 24 },
+        .start_index = 1,
+    };
+    const rate_ntsc: sampling.SampleIndexGenerator = .{
+        .sample_rate_hz = .{ .Rational = .{ .num = 24000, .den = 1001 } },
+    };
+    const clip_a = try test_handle(
+        allocator,
+        Clip{
+            .name = "a",
+            .maybe_bounds_s = test_interval(0, 1),
+            .media = .null_picture,
+            .maybe_metadata_json = clip_meta,
+            .markers = markers,
+        },
+    );
+    const clip_shared = try test_handle(
+        allocator,
+        Clip{
+            .name = "b",
+            .media = .null_picture,
+            .maybe_metadata_json = clip_meta,
+        },
+    );
+    const gap = try test_handle(
+        allocator,
+        schema.Gap{
+            .name = "g",
+            .bounds_s = test_interval(0, std.math.inf(f64)),
+            .markers = markers,
+        },
+    );
+    const warp = try test_handle(
+        allocator,
+        schema.Warp{
+            .name = "w",
+            .child = clip_shared,
+            .transform = .{
+                .mappings = try allocator.dupe(
+                    topology.Mapping,
+                    &.{
+                        (
+                            topology.MappingAffine{
+                                .input_bounds_val = test_interval(0, 1),
+                                .input_to_output_xform = .{
+                                    .offset = .init(0.5),
+                                    .scale = .init(2),
+                                },
+                            }
+                        ).mapping(),
+                    },
+                ),
+            },
+        },
+    );
+    const transition = try test_handle(
+        allocator,
+        schema.Transition{
+            .name = "tr",
+            .container = .{
+                .name = "tc",
+                .maybe_bounds_s = test_interval(0, 1),
+                .children = try allocator.dupe(Handle, &.{clip_shared}),
+                .markers = markers,
+            },
+            .kind = "dissolve",
+            .maybe_bounds_s = test_interval(0, 1),
+        },
+    );
+    const track = try test_handle(
+        allocator,
+        schema.Track{
+            .name = "t",
+            .maybe_bounds_s = test_interval(0, 100),
+            .children = try allocator.dupe(Handle, &.{clip_shared}),
+            .markers = markers,
+        },
+    );
+    const stack = try test_handle(
+        allocator,
+        Stack{
+            .name = "s",
+            .maybe_bounds_s = test_interval(0, 50),
+            .children = try allocator.dupe(Handle, &.{}),
+            .markers = markers,
+        },
+    );
+    const tl = try allocator.create(Timeline);
+    tl.* = .{
+        .name = "tl",
+        .tracks = .{
+            .name = "top",
+            .maybe_bounds_s = test_interval(0, 25),
+            .children = try allocator.dupe(Handle, &.{}),
+            .markers = markers,
+        },
+        .discrete_space_partitions = .{
+            .presentation = .{ .picture = rate_ntsc, .audio = rate_24 },
+        },
+        .markers = markers,
+        .metadata_map = try test_json(allocator, "{\"own\": {\"k\": 1}}"),
+    };
+    const nested_collection = try test_handle(
+        allocator,
+        Collection{
+            .name = "sub",
+            .description = "nested",
+            .children = try allocator.dupe(Handle, &.{}),
+            .maybe_metadata_json = try test_json(allocator, rich_json),
+        },
+    );
+    const items = try allocator.dupe(
+        Handle,
+        &.{
+            .init(tl),
+            stack,
+            track,
+            clip_a,
+            gap,
+            warp,
+            transition,
+            nested_collection,
+        },
+    );
+
+    const result = try allocator.create(Collection);
+    result.* = .{
+        .name = "damage",
+        .description = "one per kind",
+        .children = items,
         .maybe_metadata_json = try test_json(
             allocator,
             "{\"collection\": true}",
