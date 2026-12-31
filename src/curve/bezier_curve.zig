@@ -272,7 +272,7 @@ test "segment: linearize basic test"
     }
 }
 
-test "segment from point array"
+test "Bezier.Segment: preserve control points in from_pt_array"
 {
     const allocator = std.testing.allocator;
 
@@ -459,7 +459,7 @@ test "segment: dual_eval_at over linear curve"
     }
 }
 
-test "Bezier.Segment.init_identity check cubic spline"
+test "Bezier.Segment: init_identity produces a linear cubic"
 {
     // ensure that points are along line even for linear case
     const seg = Bezier.Segment.ident_zero_one;
@@ -2108,7 +2108,7 @@ test "Bezier: positive length 1 linear segment test"
     );
 }
 
-test "positive slope 2 linear segment test"
+test "Bezier: evaluate a linear segment with slope two"
 {
     var test_segment_arr = [_]Bezier.Segment{
         Bezier.Segment.init_from_start_end(
@@ -2146,7 +2146,7 @@ test "positive slope 2 linear segment test"
     }
 }
 
-test "negative length 1 linear segment test"
+test "Bezier: enforce half-open bounds on a negative input range"
 {
     // declaring the segment here means that the memory management is handled
     // by stack unwinding
@@ -2257,7 +2257,7 @@ pub fn write_json_file_curve(
     );
 }
 
-test "json writer: curve"
+test "Bezier: write an identity curve to JSON"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -3044,7 +3044,7 @@ pub fn join_bez_aff_unbounded(
     };
 }
 
-test "join_bez_aff_unbounded"
+test "Bezier: join_bez_aff_unbounded"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;

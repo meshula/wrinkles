@@ -532,7 +532,7 @@ fn treecode_word_is_prefix_of(
     return lhs_masked == rhs_masked;
 }
 
-test "fmt all ones"
+test "Treecode: format a code with all bits set"
 {
     const allocator = std.testing.allocator;
 
@@ -1502,7 +1502,7 @@ inline fn set_bit_in_word(
     return @bitCast(result);
 }
 
-test "set_bit_in_word"
+test "Treecode: set_bit_in_word"
 {
     const TEST_TYPE = u8;
 

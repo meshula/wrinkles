@@ -447,7 +447,7 @@ test "otio: high level procedural test [clip][   gap    ][clip]"
     }
 }
 
-test "libsamplerate w/ high level test -- resample only"
+test "libsamplerate: resample audio without retiming"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -603,7 +603,7 @@ test "libsamplerate w/ high level test -- resample only"
     try std.testing.expect(cl_media_samples_for_tr_pres.buffer.len > 0);
 }
 
-test "libsamplerate w/ high level test.retime.interpolating"
+test "libsamplerate: retime audio with interpolation"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -770,7 +770,7 @@ test "libsamplerate w/ high level test.retime.interpolating"
 //
 // also: same stuff but with non-interpolating media
 
-test "libsamplerate w/ high level test.retime.non_interpolating"
+test "libsamplerate: retime audio without interpolation"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -944,7 +944,7 @@ test "libsamplerate w/ high level test.retime.non_interpolating"
 }
 
 // track -> warp (Reverse) -> clip
-test "libsamplerate w/ high level test.retime.non_interpolating_reverse"
+test "libsamplerate: reverse audio without interpolation"
 {
     const allocator = std.testing.allocator;
 
@@ -1070,7 +1070,7 @@ test "libsamplerate w/ high level test.retime.non_interpolating_reverse"
     }
 }
 
-test "timeline w/ warp that holds the tenth frame"
+test "Timeline: hold the tenth frame with a warp"
 {
     const allocator = std.testing.allocator;
 
@@ -1214,7 +1214,7 @@ test "timeline w/ warp that holds the tenth frame"
     }
 }
 
-test "timeline running at 24*1000/1001 with media at 24 showing skew"
+test "Timeline: measure skew between 24000/1001 and 24 fps"
 {
     const allocator = std.testing.allocator;
 
@@ -1365,7 +1365,7 @@ test "timeline running at 24*1000/1001 with media at 24 showing skew"
     }
 }
 
-test "otio-measure-timeline executable on just_clip.tla"
+test "otio_measure_timeline: run the executable on just_clip.tla"
 {
     if (true)
     {

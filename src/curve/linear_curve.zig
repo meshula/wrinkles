@@ -1655,7 +1655,7 @@ test "Linear: Monotonic Trimmed Output"
     }
 }
 
-test "Linear.Monotonic.SplitAtCriticalPoints"
+test "Linear: split_at_critical_points on a linearized Bezier curve"
 {
     const allocator = std.testing.allocator;
 
@@ -1688,7 +1688,7 @@ test "Linear.Monotonic.SplitAtCriticalPoints"
     }
 }
 
-test "Linear.Monotonic.split_at_each_input_ord"
+test "Linear.Monotonic: split_at_each_input_ord"
 {
     const allocator = std.testing.allocator;
 

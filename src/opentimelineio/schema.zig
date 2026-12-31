@@ -1108,7 +1108,7 @@ pub const Collection = struct {
     }
 };
 
-test "clip topology construction"
+test "Clip: construct the clip topology"
 {
     const allocator = std.testing.allocator;
 
@@ -1173,7 +1173,7 @@ test "clip topology construction"
     }
 }
 
-test "track topology construction"
+test "Track: construct the track topology"
 {
     const allocator = std.testing.allocator;
 
@@ -1208,7 +1208,7 @@ test "track topology construction"
     );
 }
 
-test "warp topology"
+test "Warp: construct the warp topology"
 {
     const allocator = std.testing.allocator;
 

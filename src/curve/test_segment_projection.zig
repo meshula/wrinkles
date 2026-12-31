@@ -22,7 +22,7 @@ fn expect_not_equal(
     };
 }
 
-test "segment projection:  identity projection"
+test "Bezier.Segment: identity projection preserves control points"
 {
     // note that intervals are identical
     var identity_s = curve.Bezier.Segment.init_from_start_end(
@@ -43,7 +43,7 @@ test "segment projection:  identity projection"
     try opentime.expect_ordinate_equal(double_s.p3.out, result.p3.out);
 }
 
-test "segment projection: linear projection"
+test "Bezier.Segment: compose two linear projections"
 {
     const m: opentime.Ordinate.InnerType = 4;
 
@@ -94,7 +94,7 @@ test "segment projection: linear projection"
     );
 }
 
-test "segment projection: bezier projected through linear"
+test "Bezier.Segment: linear projection doubles Bezier outputs"
 {
     const m: opentime.Ordinate.InnerType = 2;
 
@@ -134,7 +134,7 @@ test "segment projection: bezier projected through linear"
     );
 }
 
-test "segment projection: bezier projected through linear 2"
+test "Bezier.Segment: S-curve projection preserves the starting output"
 {
     // This test demonstrates that _just_ projecting the bezier control points
     // isn't enough to projet the curve itself through another curve.

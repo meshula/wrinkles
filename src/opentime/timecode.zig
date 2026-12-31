@@ -607,7 +607,7 @@ test "ordinate_to_timecode: negative value error"
     );
 }
 
-test "is_valid_smpte_rate"
+test "TimecodeRate: is_valid_smpte_rate"
 {
     try std.testing.expect(is_valid_smpte_rate(24.0));
     try std.testing.expect(is_valid_smpte_rate(29.97));
@@ -616,7 +616,7 @@ test "is_valid_smpte_rate"
     try std.testing.expect(!is_valid_smpte_rate(100.0));
 }
 
-test "nearest_smpte_rate"
+test "TimecodeRate: nearest_smpte_rate"
 {
     try std.testing.expectEqual(
         TimecodeRate.rate_24,
@@ -633,7 +633,7 @@ test "nearest_smpte_rate"
     try std.testing.expectEqual(null, nearest_smpte_rate(15.0));
 }
 
-test "round-trip: string -> timecode -> ordinate -> timecode -> string"
+test "Timecode: round-trip a string through an ordinate"
 {
     const allocator = std.testing.allocator;
     const original = "01:23:45:12";

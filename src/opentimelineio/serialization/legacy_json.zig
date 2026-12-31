@@ -1512,7 +1512,7 @@ fn restore_non_finite(
     }
 }
 
-test "read_from_file test (simple)"
+test "legacy_json: read a simple OTIO file"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -1582,7 +1582,7 @@ test "read_from_file test (simple)"
     );
 }
 
-test "read_from_file test (multiple, smoke)"
+test "legacy_json: read multiple OTIO fixtures"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -1599,7 +1599,7 @@ test "read_from_file test (multiple, smoke)"
     defer tl.deinit(allocator);
 }
 
-test "read_from_file with all_except_metadata on OTIO JSON file"
+test "legacy_json: read OTIO with all_except_metadata"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;

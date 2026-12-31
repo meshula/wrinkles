@@ -46,7 +46,7 @@ pub inline fn eval(
     );
 }
 
-test "comath test"
+test "comath: evaluate expressions with custom scalar operators"
 {
     const TestType = struct {
         val: f32,

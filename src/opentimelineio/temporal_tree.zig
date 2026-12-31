@@ -327,7 +327,7 @@ test "build_temporal_tree: leak sentinel test track w/ clip"
     defer tree.deinit(allocator);
 }
 
-test "build_temporal_tree check root node"
+test "TemporalTree: check the root created by build_temporal_tree"
 {
     const allocator = std.testing.allocator;
 
@@ -626,7 +626,7 @@ fn sequential_child_code_leaky(
     return result;
 }
 
-test "sequential_child_code_leaky lifetime"
+test "TemporalTree: sequential_child_code_leaky lifetime"
 {
     const allocator = std.testing.allocator;
 
@@ -646,7 +646,7 @@ test "sequential_child_code_leaky lifetime"
     try std.testing.expectEqual(next_code_hash, next_code.hash());
 }
 
-test "depth_child_code_leaky lifetime"
+test "TemporalTree: depth_child_code_leaky lifetime"
 {
     const allocator = std.testing.allocator;
 
@@ -701,7 +701,7 @@ test "sequential_child_hash: math"
     }
 }
 
-test "label_for_node_leaky"
+test "TemporalTree: label_for_node_leaky"
 {
     const allocator = std.testing.allocator;
 
@@ -829,7 +829,7 @@ test "path_code: tree test"
     }
 }
 
-test "schema.Track with clip with identity transform projection"
+test "TemporalTree: project a track through a clip with an identity transform"
 {
     const allocator = std.testing.allocator;
 
@@ -936,7 +936,7 @@ test "Temporaltree: schema.Track with clip with identity transform"
 //
 // timeline.child: [0, 12)
 //
-test "test debug_print_time_hierarchy"
+test "TemporalTree: debug_print_time_hierarchy"
 {
     const allocator = std.testing.allocator;
 
@@ -1013,7 +1013,7 @@ test "test debug_print_time_hierarchy"
     defer tp.deinit(allocator);
 }
 
-test "track child after gap - use presentation space to compute offset"
+test "TemporalTree: compute the offset after a gap in presentation space"
 {
     const allocator = std.testing.allocator;
 

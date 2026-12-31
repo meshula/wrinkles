@@ -1034,7 +1034,7 @@ pub const Topology = struct {
     }
 };
 
-test "Topology.split_at_input_points"
+test "Topology: split_at_input_points"
 {
     const m_split = try MIDDLE.AFF_TOPO.split_at_input_points(
         std.testing.allocator,
@@ -1050,7 +1050,7 @@ test "Topology.split_at_input_points"
     try std.testing.expectEqual(3, m_split.mappings.len);
 }
 
-test "Topology trim_in_input_space"
+test "Topology: trim_in_input_space"
 {
     const allocator = std.testing.allocator;
 
@@ -2174,7 +2174,7 @@ test "Topology: join affine with ident"
     );
 }
 
-test "Topology output_bounds are sorted after negative scale"
+test "Topology: output_bounds stay sorted after negative scaling"
 {
     const allocator = std.testing.allocator;
 

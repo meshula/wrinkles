@@ -759,7 +759,7 @@ pub const CompositionItemHandle = union(enum) {
     }
 };
 
-test "CompositionItemHandle init test"
+test "CompositionItemHandle: initialize from an item"
 {
     var cl: schema.Clip = .null_picture;
     cl.name = "pasta";
@@ -773,7 +773,7 @@ test "CompositionItemHandle init test"
     try std.testing.expectEqual(&cl, cl_h.clip);
 }
 
-test "is_in_tag_list"
+test "CompositionItemHandle: is_in_tag_list"
 {
     const haystack: []const TemporalSpace = &.{
         .presentation,

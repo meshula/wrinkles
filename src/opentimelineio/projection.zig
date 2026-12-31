@@ -433,7 +433,7 @@ pub const ProjectionOperator = struct {
     }
 };
 
-test "TemporalProjectionBuilder + projection: leak test (single clip)"
+test "TemporalProjectionBuilder: check a single clip projection for leaks"
 {
     const allocator = std.testing.allocator;
 
@@ -1138,7 +1138,7 @@ test "Projection: schema.Track 3 bounded clips identity xform"
     );
 }
 
-test "Single schema.Clip bezier transform"
+test "Projection: apply a Bezier transform to a single clip"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -1382,7 +1382,7 @@ test "Single schema.Clip bezier transform"
     }
 }
 
-test "otio projection: track with single clip"
+test "Projection: project a track with one clip"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -1574,7 +1574,7 @@ test "otio projection: track with single clip"
     }
 }
 
-test "otio projection: track with single clip with transform"
+test "Projection: project a track with one transformed clip"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -1850,7 +1850,7 @@ test "otio projection: track with single clip with transform"
     }
 }
 
-test "Single clip, schema.Warp bulk"
+test "Projection: project a single clip through multiple warp configurations"
 {
     // This test runs through a number of configurations of a warp with a
     // clip. In each test, the clip has the media range of 100->110.
@@ -2237,7 +2237,7 @@ test "TemporalProjectionBuilder: track with clips and warp"
     );
 }
 
-test "projection builder over warp with negative scale"
+test "TemporalProjectionBuilder: project through a negative-scale warp"
 {
     const allocator = std.testing.allocator;
 

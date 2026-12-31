@@ -126,7 +126,7 @@ fn compare_inverse_points(
     }
 }
 
-test "C and Zig agree on ordinate/interval/transform primitives"
+test "CConformance: compare ordinate, interval and transform primitives"
 {
     const a = 2.0;
     const b = 10.0;
@@ -161,7 +161,7 @@ test "C and Zig agree on ordinate/interval/transform primitives"
     try expect_close(z_back.v, c_back.v);
 }
 
-test "C and Zig agree on affine forward projection; C inverse is corrected"
+test "CConformance: compare affine projection and check the corrected C inverse"
 {
     const alloc = c.wr_allocator_default();
 
@@ -214,7 +214,7 @@ test "C and Zig agree on affine forward projection; C inverse is corrected"
     try expect_close(3.0, list.entries[0].ordinate.v);
 }
 
-test "C and Zig agree on linear fold topology forward and inverse"
+test "CConformance: compare forward and inverse projections across a fold"
 {
     const alloc = c.wr_allocator_default();
     const z_knots = [_]curve.ControlPoint{
@@ -252,7 +252,7 @@ test "C and Zig agree on linear fold topology forward and inverse"
     }
 }
 
-test "C and Zig agree on linear plateau forward and non-flat inverse"
+test "CConformance: compare plateau projection and the non-flat inverse"
 {
     const alloc = c.wr_allocator_default();
     const z_knots = [_]curve.ControlPoint{
@@ -310,7 +310,7 @@ test "C and Zig agree on linear plateau forward and non-flat inverse"
     try expect_close(4.0, list.entries[0].interval.end.v);
 }
 
-test "C and Zig agree on topology join forward and inverse"
+test "CConformance: compare forward and inverse projections of joined topologies"
 {
     const alloc = c.wr_allocator_default();
 

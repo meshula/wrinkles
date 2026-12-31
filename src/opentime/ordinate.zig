@@ -643,7 +643,7 @@ const basic_math = struct {
     }
 };
 
-test "Base Ordinate: Unary Operator Tests"
+test "Ordinate: compare unary operators with scalar arithmetic"
 {
     const TestCase = struct {
         in: Ordinate.InnerType,
@@ -694,7 +694,7 @@ test "Base Ordinate: Unary Operator Tests"
     }
 }
 
-test "Base Ordinate: Binary Operator Tests"
+test "Ordinate: compare binary operators with scalar arithmetic"
 {
     const values = [_]Ordinate.InnerType{
         0,
@@ -948,7 +948,7 @@ pub inline fn gteq(
     };
 }
 
-test "Base Ordinate: Binary Function Tests"
+test "Ordinate: compare binary functions with scalar operations"
 {
     const TestCase = struct {
         lhs: Ordinate.InnerType,
@@ -1021,7 +1021,7 @@ test "Base Ordinate: Binary Function Tests"
     }
 }
 
-test "Base Ordinate: as"
+test "Ordinate: convert to scalar types with as"
 {
     const tests = &[_]Ordinate.InnerType{
         1.0,
@@ -1165,7 +1165,7 @@ test "Ordinate: as float roundtrip test"
     }
 }
 
-test "Base Ordinate: sort"
+test "Ordinate: sort in ascending order"
 {
     const allocator = std.testing.allocator;
 
@@ -1202,7 +1202,7 @@ test "Base Ordinate: sort"
     );
 }
 
-test "ordinate / eval test"
+test "Ordinate: evaluate arithmetic expressions"
 {
     const o3 = Ordinate.init(3);
     const o4 = Ordinate.init(4);

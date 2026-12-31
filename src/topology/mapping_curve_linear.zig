@@ -259,7 +259,7 @@ test "MappingCurveLinearMonotonic: init_knots"
     );
 }
 
-test "Mapping"
+test "Mapping: project rising, flat and falling linear segments"
 {
     const mcl = (
         MappingCurveLinearMonotonic.init_knots(
