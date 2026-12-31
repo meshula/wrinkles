@@ -808,9 +808,9 @@ fn write_archive(
     for (entries)
         |*entry|
     {
-        entry.crc32 = calculateCrc32(entry.data);
+        entry.crc32 = calculate_crc32(entry.data);
         entry.local_header_offset = offset;
-        try writeLocalFileHeader(writer, entry.*);
+        try write_local_file_header(writer, entry.*);
         try writer.writeAll(entry.data);
         offset += (
             @sizeOf(zip.LocalFileHeader)
@@ -823,14 +823,14 @@ fn write_archive(
     for (entries)
         |entry|
     {
-        try writeCentralDirectoryHeader(writer, entry);
+        try write_central_directory_header(writer, entry);
         cd_size += (
             @sizeOf(zip.CentralDirectoryFileHeader)
             + @as(u32, @intCast(entry.name.len))
         );
     }
 
-    try writeEndRecord(writer, @intCast(entries.len), cd_size, offset);
+    try write_end_record(writer, @intCast(entries.len), cd_size, offset);
 }
 
 /// The format of a bundle content entry, or null if `filename` is not one.
@@ -1036,7 +1036,7 @@ const MediaCollector = struct {
 // ----------------------------------------------------------------------------
 
 /// Calculate CRC32 checksum for data (ZIP uses CRC-32/ISO-HDLC)
-fn calculateCrc32(
+fn calculate_crc32(
     data: []const u8,
 ) u32
 {
@@ -1044,7 +1044,7 @@ fn calculateCrc32(
 }
 
 /// Write a local file header to the output
-fn writeLocalFileHeader(
+fn write_local_file_header(
     writer: anytype,
     entry: ZipEntry,
 ) !void
@@ -1087,7 +1087,7 @@ fn writeLocalFileHeader(
 }
 
 /// Write a central directory file header
-fn writeCentralDirectoryHeader(
+fn write_central_directory_header(
     writer: anytype,
     entry: ZipEntry,
 ) !void
@@ -1148,7 +1148,7 @@ fn writeCentralDirectoryHeader(
 }
 
 /// Write the end of central directory record
-fn writeEndRecord(
+fn write_end_record(
     writer: anytype,
     entry_count: u16,
     cd_size: u32,
@@ -1198,7 +1198,7 @@ test "tlz_bundle: CRC32 calculation"
 {
     // Test CRC32 with known value
     const data = "hello world";
-    const crc = calculateCrc32(data);
+    const crc = calculate_crc32(data);
 
     // CRC32 of "hello world" should be 0x0D4A1185
     try std.testing.expectEqual(@as(u32, 0x0D4A1185), crc);

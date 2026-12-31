@@ -1070,29 +1070,29 @@ test "track child after gap - use presentation space to compute offset"
         },
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         gp.bounds_s.duration(),
         tr_pres_to_cl_media.source_bounds().?.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         gp.bounds_s.duration().add(cl.maybe_bounds_s.?.duration()),
         tr_pres_to_cl_media.source_bounds().?.end,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         1,
         tr_pres_to_cl_media.destination_bounds().?.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         9,
         tr_pres_to_cl_media.destination_bounds().?.end,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0,
         proj_topo.input_bounds().?.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         15,
         proj_topo.input_bounds().?.end,
     );

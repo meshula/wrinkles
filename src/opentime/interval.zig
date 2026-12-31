@@ -426,11 +426,11 @@ test "intersection test - contained"
     const int2 = ContinuousInterval.init(.{ .start = 1, .end = 3 });
     const res = intersect(int1, int2) orelse return error.ShouldIntersect;
 
-    try ordinate.expectOrdinateEqual(
+    try ordinate.expect_ordinate_equal(
         res.start,
         int2.start,
     );
-    try ordinate.expectOrdinateEqual(
+    try ordinate.expect_ordinate_equal(
         res.end,
         int2.end,
     );
@@ -442,11 +442,11 @@ test "intersection test - infinite"
     const int2 = ContinuousInterval.init(.{ .start = 1, .end = 3 });
     const res = intersect(int1, int2) orelse return error.ShouldIntersect;
 
-    try ordinate.expectOrdinateEqual(
+    try ordinate.expect_ordinate_equal(
         res.start,
         int2.start,
     );
-    try ordinate.expectOrdinateEqual(
+    try ordinate.expect_ordinate_equal(
         res.end,
         int2.end,
     );

@@ -260,6 +260,8 @@ pub fn ProjectionBuilder(
                 struct {
                     ordinates: []opentime.Ordinate,
 
+                    // std.MultiArrayList.sortUnstable requires this name.
+                    // zfw: allow snake-case
                     pub fn lessThan(
                         ctx: @This(),
                         a_index: NodeIndex,

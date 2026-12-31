@@ -9,7 +9,7 @@
 
 const std = @import("std");
 const test_output = @import("test_output");
-const expectEqual = std.testing.expectEqual;
+const expect_equal = std.testing.expectEqual;
 
 const otio = @import("../root.zig");
 const opentime = @import("opentime");
@@ -1537,12 +1537,12 @@ test "read_from_file test (simple)"
 
     if (std.mem.eql(u8, root, "simple_cut"))
     {
-        try expectEqual(
+        try expect_equal(
             @as(usize, 1),
             tl_ref.timeline.tracks.children.len,
         );
 
-        try expectEqual(@as(usize, 4), track0.children.len);
+        try expect_equal(@as(usize, 4), track0.children.len);
         try std.testing.expectEqualStrings(
             "Clip-001",
             track0.children[0].clip.name,
@@ -1574,7 +1574,7 @@ test "read_from_file test (simple)"
         .{},
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.175,
         try tl_output_to_clip_media.project_instantaneous_cc(
             opentime.Ordinate.init(0.05),
@@ -1625,7 +1625,7 @@ test "read_from_file with all_except_metadata on OTIO JSON file"
     defer tl_no_meta.deinit(allocator);
 
     // Both should have the same structure
-    try expectEqual(
+    try expect_equal(
         tl_all.timeline.tracks.children.len,
         tl_no_meta.timeline.tracks.children.len,
     );
@@ -1634,7 +1634,7 @@ test "read_from_file with all_except_metadata on OTIO JSON file"
     const track_all = tl_all.timeline.tracks.children[0].track;
     const track_no_meta = tl_no_meta.timeline.tracks.children[0].track;
 
-    try expectEqual(track_all.children.len, track_no_meta.children.len);
+    try expect_equal(track_all.children.len, track_no_meta.children.len);
 
     // First clip should have the same name in both
     if (track_all.children[0].clip.name.len > 0)

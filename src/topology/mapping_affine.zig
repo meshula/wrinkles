@@ -267,7 +267,7 @@ test "MappingAffine: instantiate (identity)"
 {
     const ma = MappingAffine.identity_infinite.mapping();
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         12,
         ma.project_instantaneous_cc(opentime.Ordinate.init(12)).ordinate(),
     );
@@ -290,7 +290,7 @@ test "MappingAffine: non-identity"
         }
     ).mapping();
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         14,
         ma.project_instantaneous_cc(opentime.Ordinate.init(3)).ordinate(),
     );
@@ -315,7 +315,7 @@ test "MappingAffine: clone"
         }
     ).mapping();
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         14,
         ma.project_instantaneous_cc(opentime.Ordinate.init(3)).ordinate(),
     );

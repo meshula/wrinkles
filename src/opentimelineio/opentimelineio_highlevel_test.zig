@@ -543,11 +543,11 @@ test "libsamplerate w/ high level test -- resample only"
 
     const pres_bounds = (tr_pres_to_cl_media_po.source_bounds().?);
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0,
         pres_bounds.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         T_ORD_SIGNAL_DURATION,
         pres_bounds.end,
     );
@@ -1299,7 +1299,7 @@ test "timeline running at 24*1000/1001 with media at 24 showing skew"
         while (i.lt(tl_pres_bounds.end))
             : (i = i.add(0.01))
         {
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 i,
                 // can assume in bounds because the bounds are being
                 // explicitly

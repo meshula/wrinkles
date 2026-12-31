@@ -58,6 +58,8 @@ fn OrdinateOf(
         }
 
         /// Number formatter function for `std.Io.Writer` {d}.
+        // std.Io.Writer calls this method by name.
+        // zfw: allow snake-case
         pub fn formatNumber(
             self: @This(),
             writer: *std.Io.Writer,
@@ -425,7 +427,7 @@ pub const Ordinate = OrdinateOf(f64);
 /// Unit test comparison for two ordinates, including type conversion if
 /// either
 /// expected or measured is not already an `Ordinate`. NaN == NaN is true.
-pub fn expectOrdinateEqual(
+pub fn expect_ordinate_equal(
     expected_in: anytype,
     measured_in: anyerror!Ordinate,
 ) !void
@@ -671,7 +673,7 @@ test "Base Ordinate: Unary Operator Tests"
                 .{ t, t.in, expected_in, expected, in, measured },
             );
 
-            try expectOrdinateEqual(expected, measured);
+            try expect_ordinate_equal(expected, measured);
         }
     }
 }
@@ -777,7 +779,7 @@ test "Base Ordinate: Binary Operator Tests"
                             );
                         }
 
-                        try expectOrdinateEqual(expected, measured);
+                        try expect_ordinate_equal(expected, measured);
                     }
                 }
             }
@@ -993,7 +995,7 @@ test "Base Ordinate: Binary Function Tests"
 
             if (is_ord)
             {
-                try expectOrdinateEqual(expected, measured);
+                try expect_ordinate_equal(expected, measured);
             }
             else
             {

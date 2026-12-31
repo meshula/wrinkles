@@ -456,7 +456,7 @@ test "TemporalProjectionBuilder + projection: leak test (single clip)"
         )
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         4,
         cl_pres_to_cl_media.project_instantaneous_cc(
             opentime.Ordinate.init(3),
@@ -508,31 +508,31 @@ test "ProjectionBuilder: single clip"
     const guess_input_bounds = guess_presentation_to_media.input_bounds().?;
 
     // topology input bounds match
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         known_input_bounds.start,
         guess_input_bounds.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         known_input_bounds.end,
         guess_input_bounds.end,
     );
 
     // end points match topology
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         cl_pres_projection_builder.intervals.items(.input_bounds)[0].start,
         guess_input_bounds.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         cl_pres_projection_builder.intervals.items(.input_bounds)[0].end,
         guess_input_bounds.end,
     );
 
     // known input bounds matches end point
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         known_input_bounds.start,
         cl_pres_projection_builder.intervals.items(.input_bounds)[0].start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         known_input_bounds.end,
         cl_pres_projection_builder.intervals.items(.input_bounds)[0].end,
     );
@@ -597,31 +597,31 @@ test "ProjectionBuilder: track with single clip"
         );
 
         // topology input bounds match
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             known_input_bounds.start,
             guess_input_bounds.start,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             known_input_bounds.end,
             guess_input_bounds.end,
         );
 
         // end points match topology
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             pb.intervals.items(.input_bounds)[0].start,
             guess_input_bounds.start,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             pb.intervals.items(.input_bounds)[0].end,
             guess_input_bounds.end,
         );
 
         // known input bounds matches end point
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             known_input_bounds.start,
             pb.intervals.items(.input_bounds)[0].start,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             known_input_bounds.end,
             pb.intervals.items(.input_bounds)[0].end,
         );
@@ -661,7 +661,7 @@ test "ProjectionOperator: clone"
     defer po_cloned_again.deinit(allocator);
     po_cloned.deinit(allocator);
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         4,
         try po_cloned_again.project_instantaneous_cc(
             opentime.Ordinate.init(3),
@@ -835,21 +835,21 @@ test "ProjectionTopology: track with two clips"
     const guess_input_bounds = guess_presentation_to_media.input_bounds().?;
 
     // topology input bounds match
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         known_input_bounds.start,
         guess_input_bounds.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         known_input_bounds.end,
         guess_input_bounds.end,
     );
 
     // end points match topology
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         8.0,
         guess_input_bounds.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         12,
         guess_input_bounds.end,
     );
@@ -959,12 +959,12 @@ test "Projection: schema.Track with single clip with identity transform and boun
     );
 
     // cexpected_media_temporal_bounds
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         expected_media_temporal_bounds.start,
         actual_media_temporal_bounds.start,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         expected_media_temporal_bounds.end,
         actual_media_temporal_bounds.end,
     );
@@ -1098,7 +1098,7 @@ test "Projection: schema.Track 3 bounded clips identity xform"
                 ).ordinate()
             );
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 t.expected_ord,
                 result,
             );
@@ -1120,12 +1120,12 @@ test "Projection: schema.Track 3 bounded clips identity xform"
     );
 
     // check the bounds
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         expected_range.start,
         actual_range.start,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         expected_range.end,
         actual_range.end,
     );
@@ -1199,22 +1199,22 @@ test "Single schema.Clip bezier transform"
         curve_topo.input_bounds()
         orelse return error.ShouldHaveInputBounds
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0,
         curve_bounds_input.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         10,
         curve_bounds_input.end,
     );
 
     // test the output space range (the media space of the clip)
     const curve_bounds_output = (xform_curve.extents_output());
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0,
         curve_bounds_output.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         10,
         curve_bounds_output.end,
     );
@@ -1259,11 +1259,11 @@ test "Single schema.Clip bezier transform"
         const input_bounds = (
             clip_presentation_to_media_proj.src_to_dst_topo.input_bounds().?
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             curve_bounds_output.start,
             input_bounds.start,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             curve_bounds_output.end,
             input_bounds.end,
         );
@@ -1290,11 +1290,11 @@ test "Single schema.Clip bezier transform"
             const clip_media_to_presentation_input_bounds = (
                 topo.input_bounds().?
             );
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 100,
                 clip_media_to_presentation_input_bounds.start,
             );
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 110,
                 clip_media_to_presentation_input_bounds.end,
             );
@@ -1355,7 +1355,7 @@ test "Single schema.Clip bezier transform"
                     },
                 );
 
-                try opentime.expectOrdinateEqual(
+                try opentime.expect_ordinate_equal(
                     computed_output_time,
                     output_time,
                 );
@@ -1373,7 +1373,7 @@ test "Single schema.Clip bezier transform"
         );
         defer clip_media_to_presentation.deinit(allocator);
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             6.5745,
             try clip_media_to_presentation.project_instantaneous_cc(
                 opentime.Ordinate.init(107),
@@ -1448,7 +1448,7 @@ test "otio projection: track with single clip"
     {
         // continuous time projection to the continuous intrinsic space for
         // continuous or interpolated samples
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             4.5,
             try tr_pres_to_cl_media.project_instantaneous_cc(
                 opentime.Ordinate.init(3.5),
@@ -1509,12 +1509,12 @@ test "otio projection: track with single clip"
                 );
             }
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 4.5,
                 b.start,
             );
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 5.5,
                 b.end,
             );
@@ -1669,7 +1669,7 @@ test "otio projection: track with single clip with transform"
     {
         // continuous time projection to the continuous intrinsic space for
         // continuous or interpolated samples
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             // (3.5*2 + 1),
             8,
             try tr_pres_to_cl_media.project_instantaneous_cc(
@@ -1731,12 +1731,12 @@ test "otio projection: track with single clip with transform"
                 );
             }
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 7,
                 b.start,
             );
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 // (4.5 * 2 + 1)
                 9,
                 b.end,
@@ -1819,7 +1819,7 @@ test "otio projection: track with single clip with transform"
                 tr_pres_to_cl_media.src_to_dst_topo.output_bounds().?.start
             );
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 (
                     start.add(
                         (
@@ -2012,17 +2012,17 @@ test "Single clip, schema.Warp bulk"
                 },
             );
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 start.in,
                 input_bounds.start,
             );
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 end.in,
                 input_bounds.end,
             );
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 t.clip_media_test,
                 try warp_pres_to_media_topo.project_instantaneous_cc(
                     opentime.Ordinate.init(t.presentation_test),
@@ -2045,7 +2045,7 @@ test "Single clip, schema.Warp bulk"
 
             if (t.project_to_finite)
             {
-                try opentime.expectOrdinateEqual(
+                try opentime.expect_ordinate_equal(
                     t.presentation_test,
                     try clip_media_to_presentation.project_instantaneous_cc(
                         opentime.Ordinate.init(t.clip_media_test),
@@ -2057,8 +2057,11 @@ test "Single clip, schema.Warp bulk"
                 const r = clip_media_to_presentation.project_instantaneous_cc(
                     opentime.Ordinate.init(t.clip_media_test),
                 );
-                try opentime.expectOrdinateEqual(0, r.success_interval.start);
-                try opentime.expectOrdinateEqual(5, r.success_interval.end);
+                try opentime.expect_ordinate_equal(
+                    0,
+                    r.success_interval.start,
+                );
+                try opentime.expect_ordinate_equal(5, r.success_interval.end);
             }
         }
     }

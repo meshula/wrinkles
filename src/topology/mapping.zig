@@ -652,31 +652,31 @@ test "Mapping: join aff/aff"
         },
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         4,
         aff.project_instantaneous_cc(opentime.Ordinate.init(3)).ordinate(),
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         4,
         result.project_instantaneous_cc(opentime.Ordinate.init(3)).ordinate(),
     );
 
     const ib = (result.input_bounds() orelse return error.InvalidBounds);
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         aff.input_bounds().start,
         ib.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         aff.input_bounds().end,
         ib.end,
     );
 
     const ob = (result.output_bounds() orelse return error.InvalidBounds);
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         aff.output_bounds().start,
         ob.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         aff.output_bounds().end,
         ob.end,
     );

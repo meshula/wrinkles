@@ -237,7 +237,7 @@ test "MappingCurveLinearMonotonic: init_knots"
         ).mapping()
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         2,
         mcl.project_instantaneous_cc(2).ordinate(),
     );
@@ -307,7 +307,7 @@ test "Mapping"
         if (t.err == false)
         {
             const measured = mcl.project_instantaneous_cc(t.tp);
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 t.exp,
                 try measured.ordinate(),
             );
@@ -363,11 +363,11 @@ test "Linear.Monotonic: shrink_to_output_interval"
         result.output_bounds()
         orelse return error.InvalidBounds
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         5,
         result_extents.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         25,
         result_extents.end,
     );
@@ -395,11 +395,11 @@ test "MappingCurveLinearMonotonic: split_at_input_points"
         defer split_mappings[0].deinit(allocator);
         defer split_mappings[1].deinit(allocator);
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             1,
             split_mappings[0].input_bounds().?.end,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             1,
             split_mappings[1].input_bounds().?.start,
         );
@@ -448,20 +448,20 @@ test "MappingCurveLinearMonotonic: split_at_input_points"
             split_mappings.len,
         );
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             1,
             split_mappings[0].input_bounds().?.end,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             1,
             split_mappings[1].input_bounds().?.start,
         );
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             11,
             split_mappings[1].input_bounds().?.end,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             11,
             split_mappings[2].input_bounds().?.start,
         );

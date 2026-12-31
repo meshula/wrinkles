@@ -115,8 +115,8 @@ test "sampling: project_index_dc"
         300,
     );
 
-    try opentime.expectOrdinateEqual(12.0, result.start);
-    try opentime.expectOrdinateEqual(12.0 + 1.0 / 24.0, result.end);
+    try opentime.expect_ordinate_equal(12.0, result.start);
+    try opentime.expect_ordinate_equal(12.0 + 1.0 / 24.0, result.end);
 }
 
 /// a set of samples and the parameters of those samples
@@ -1909,13 +1909,13 @@ test "sampling: frame phase slide 2: (time*2 bounds*1 freq*1 phase+0) 0,1,2,3->0
     );
 
     // trivial check that curve behaves as expected
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.5,
         try sample_to_output_crv.project_instantaneous_cc(
             opentime.Ordinate.init(1.0),
         ).ordinate(),
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.0,
         try sample_to_output_crv.project_instantaneous_cc(
             opentime.Ordinate.init(0.0),
@@ -2002,13 +2002,13 @@ test "sampling: frame phase slide 2.5: (time*2 bounds*2 freq*1 phase+0) 0,1,2,3-
     );
 
     // trivial check that curve behaves as expected
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.5,
         try transformd_to_sample_crv.project_instantaneous_cc(
             opentime.Ordinate.init(1.0),
         ).ordinate(),
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.0,
         try transformd_to_sample_crv.project_instantaneous_cc(
             opentime.Ordinate.init(0.0),
@@ -2092,13 +2092,13 @@ test "sampling: frame phase slide 3: (time*1 freq*2 phase+0) 0,1,2,3->0,0,1,1..(
     );
 
     // trivial check that curve behaves as expected
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.5,
         try sample_to_output_crv.project_instantaneous_cc(
             opentime.Ordinate.init(0.5),
         ).ordinate(),
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.0,
         try sample_to_output_crv.project_instantaneous_cc(
             opentime.Ordinate.init(0.0),
@@ -2126,7 +2126,7 @@ test "sampling: frame phase slide 3: (time*1 freq*2 phase+0) 0,1,2,3->0,0,1,1..(
         output_ramp_samples.buffer,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         1.0,
         output_ramp_samples.extents().end,
     );
@@ -2223,13 +2223,13 @@ test "sampling: frame phase slide 4: (time*2 freq*1 phase+0.5) 0,1,2,3->0,1,1,2"
     defer transformd_to_sample_crv.deinit(std.testing.allocator);
 
     // trivial check that curve behaves as expected
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.375,
         try transformd_to_sample_crv.project_instantaneous_cc(
             opentime.Ordinate.init(0.75),
         ).ordinate(),
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.125,
         try transformd_to_sample_crv.project_instantaneous_cc(
             opentime.Ordinate.init(0.25),
@@ -2257,7 +2257,7 @@ test "sampling: frame phase slide 4: (time*2 freq*1 phase+0.5) 0,1,2,3->0,1,1,2"
         output_ramp_samples.buffer,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         1.0,
         output_ramp_samples.extents().end,
     );

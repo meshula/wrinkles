@@ -17,7 +17,7 @@ pub fn skip_test(
 }
 
 /// wrapper around expectApproxEqAbs with baked in epsilon
-pub inline fn expectApproxEql(
+pub inline fn expect_approx_eql(
     expected: anytype,
     actual: anytype,
 ) !void

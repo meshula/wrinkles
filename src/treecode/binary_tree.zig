@@ -712,14 +712,14 @@ test "BinaryTree: build w/ dummy node type and test path"
     );
 
     {
-        const path_A_C = try tree.path(
+        const path_a_c = try tree.path(
             allocator,
             .{
                 .source = tree.map_node_to_index.get(d_a).?,
                 .destination = tree.map_node_to_index.get(d_c).?,
             },
         );
-        defer allocator.free(path_A_C);
+        defer allocator.free(path_a_c);
 
         try std.testing.expectEqualSlices(
             NodeIndex,
@@ -728,79 +728,79 @@ test "BinaryTree: build w/ dummy node type and test path"
                 b_index,
                 c_index,
             },
-            path_A_C,
+            path_a_c,
         );
     }
 
     {
-        const path_A_E = try tree.path(
+        const path_a_e = try tree.path(
             allocator,
             .{
                 .source = root_index,
                 .destination = e_index,
             },
         );
-        defer allocator.free(path_A_E);
+        defer allocator.free(path_a_e);
 
         try std.testing.expectEqualSlices(
             NodeIndex,
             &.{ root_index, b_index, d_index, e_index },
-            path_A_E,
+            path_a_e,
         );
     }
 
     {
-        const path_B_E = try tree.path(
+        const path_b_e = try tree.path(
             allocator,
             .{
                 .source = b_index,
                 .destination = e_index,
             },
         );
-        defer allocator.free(path_B_E);
+        defer allocator.free(path_b_e);
 
         try std.testing.expectEqualSlices(
             NodeIndex,
             &.{ b_index, d_index, e_index },
-            path_B_E,
+            path_b_e,
         );
     }
 
     // reverse the order of the endpoints
     {
-        const path_E_B = try tree.path(
+        const path_e_b = try tree.path(
             allocator,
             .{
                 .source = e_index,
                 .destination = b_index,
             },
         );
-        defer allocator.free(path_E_B);
+        defer allocator.free(path_e_b);
 
         try std.testing.expectEqualSlices(
             NodeIndex,
             &.{ e_index, d_index, b_index },
-            path_E_B,
+            path_e_b,
         );
     }
 
     // single node
     {
-        const path_E_E = try tree.path(
+        const path_e_e = try tree.path(
             allocator,
             .{
                 .source = e_index,
                 .destination = e_index,
             },
         );
-        defer allocator.free(path_E_E);
+        defer allocator.free(path_e_e);
 
         try std.testing.expectEqualSlices(
             NodeIndex,
             &.{
                 e_index,
             },
-            path_E_E,
+            path_e_e,
         );
     }
 

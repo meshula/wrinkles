@@ -167,11 +167,11 @@ test "MappingEmpty: Bounds"
     ).mapping();
 
     const i_b = me.input_bounds().?;
-    try opentime.expectOrdinateEqual(-2, i_b.start);
-    try opentime.expectOrdinateEqual(2, i_b.end);
+    try opentime.expect_ordinate_equal(-2, i_b.start);
+    try opentime.expect_ordinate_equal(2, i_b.end);
 
     // returns an infinite output bounds
     const o_b = me.output_bounds().?;
-    try opentime.expectOrdinateEqual(-2, o_b.start);
-    try opentime.expectOrdinateEqual(2, o_b.end);
+    try opentime.expect_ordinate_equal(-2, o_b.start);
+    try opentime.expect_ordinate_equal(2, o_b.end);
 }

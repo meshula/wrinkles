@@ -47,7 +47,7 @@ test "Dual: dual + float"
         },
     );
 
-    try ordinate.expectOrdinateEqual(ordinate.Ordinate.init(6), result.r);
+    try ordinate.expect_ordinate_equal(ordinate.Ordinate.init(6), result.r);
 }
 
 test "Dual: * float"
@@ -672,7 +672,7 @@ test "Dual: Dual_Ord sqrt (3-4-5 triangle)"
         .i = ordinate.Ordinate.one,
     };
 
-    try ordinate.expectOrdinateEqual(
+    try ordinate.expect_ordinate_equal(
         ordinate.Ordinate.init(5),
         d.sqrt().r,
     );
@@ -717,19 +717,19 @@ test "Dual: binary operator test"
             .{ t.op, r1, r2, t.exp_r, t.exp_i, x2 },
         );
 
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_r,
             x2.r,
         );
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_i,
             x2.i,
         );
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_r,
             x3.r,
         );
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_i,
             x3.i,
         );
@@ -765,11 +765,11 @@ test "Dual: unary operator test"
             .{ t.op, r1, t.exp_r, t.exp_i, x2 },
         );
 
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_r,
             x2.r,
         );
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_i,
             x2.i,
         );
@@ -815,11 +815,11 @@ test "Dual: pow"
             .{ r1, r2, t.exp_r, t.exp_i, x2 },
         );
 
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_r,
             x2.r,
         );
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_i,
             x2.i,
         );

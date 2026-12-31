@@ -1,13 +1,13 @@
 //! testing specifically the curve projection
 
 const std = @import("std");
-const expectEqual = std.testing.expectEqual;
+const expect_equal = std.testing.expectEqual;
 
 const opentime = @import("opentime");
 
 const curve = @import("root.zig");
 
-fn expectNotEqual(
+fn expect_not_equal(
     expected: anytype,
     actual: @TypeOf(expected),
 ) !void
@@ -37,10 +37,10 @@ test "segment projection:  identity projection"
     // both are already linear, should result in a single segment
     const result = identity_s.project_segment(double_s);
 
-    try expectEqual(double_s.p0, result.p0);
-    try opentime.expectOrdinateEqual(double_s.p1.out, result.p1.out);
-    try opentime.expectOrdinateEqual(double_s.p2.out, result.p2.out);
-    try opentime.expectOrdinateEqual(double_s.p3.out, result.p3.out);
+    try expect_equal(double_s.p0, result.p0);
+    try opentime.expect_ordinate_equal(double_s.p1.out, result.p1.out);
+    try opentime.expect_ordinate_equal(double_s.p2.out, result.p2.out);
+    try opentime.expect_ordinate_equal(double_s.p3.out, result.p3.out);
 }
 
 test "segment projection: linear projection"
@@ -59,36 +59,36 @@ test "segment projection: linear projection"
 
     var result = quad_s.project_segment(double_s);
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         double_s.p0.out.mul(m),
         result.p0.out,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         double_s.p1.out.mul(m),
         result.p1.out,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         double_s.p2.out.mul(m),
         result.p2.out,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         double_s.p3.out.mul(m),
         result.p3.out,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         double_s.eval_at(0).out.mul(m),
         result.eval_at(0).out,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         double_s.eval_at(0.25).out.mul(m),
         result.eval_at(0.25).out,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         double_s.eval_at(0.5).out.mul(m),
         result.eval_at(0.5).out,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         double_s.eval_at(0.75).out.mul(m),
         result.eval_at(0.75).out,
     );
@@ -115,20 +115,20 @@ test "segment projection: bezier projected through linear"
 
     var result = double_s.project_segment(bezier_s);
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         bezier_s.eval_at(0).out.mul(m),
         result.eval_at(0).out,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         bezier_s.eval_at(0.25).out.mul(m),
         result.eval_at(0.25).out,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         bezier_s.eval_at(0.5).out.mul(m),
         result.eval_at(0.5).out,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         bezier_s.eval_at(0.75).out.mul(m),
         result.eval_at(0.75).out,
     );
@@ -169,13 +169,13 @@ test "segment projection: bezier projected through linear 2"
     var result = scurve_s.project_segment(ushape_s);
 
     // the boundaries should still be the same
-    try expectEqual(ushape_s.eval_at(0).out, result.eval_at(0).out);
+    try expect_equal(ushape_s.eval_at(0).out, result.eval_at(0).out);
 
     // ...but midpoints shoulld be different
-    // try expectNotEqual(curve._eval_bezier(0.25, ushape_s),
+    // try expect_not_equal(curve._eval_bezier(0.25, ushape_s),
     // curve._eval_bezier(0.25, result));
-    // try expectNotEqual(curve._eval_bezier(0.5,  ushape_s),
+    // try expect_not_equal(curve._eval_bezier(0.5,  ushape_s),
     // curve._eval_bezier(0.5,  result));
-    // try expectNotEqual(curve._eval_bezier(0.75, ushape_s),
+    // try expect_not_equal(curve._eval_bezier(0.75, ushape_s),
     // curve._eval_bezier(0.75, result));
 }

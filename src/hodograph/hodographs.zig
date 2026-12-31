@@ -44,7 +44,7 @@ test "hodograph: simple"
     );
     defer crv.deinit(allocator);
 
-    var cSeg: BezierSegment = .{
+    var c_seg: BezierSegment = .{
         .order = 3,
         .p = undefined,
     };
@@ -52,16 +52,16 @@ test "hodograph: simple"
     for (crv.segments[0].points(), 0..)
         |pt, index|
     {
-        cSeg.p[index].x = pt.time;
-        cSeg.p[index].y = pt.value;
+        c_seg.p[index].x = pt.time;
+        c_seg.p[index].y = pt.value;
     }
 
-    if (cSeg.p[0].y == cSeg.p[3].y)
+    if (c_seg.p[0].y == c_seg.p[3].y)
     {
-        cSeg.p[0].y += 0.0001;
+        c_seg.p[0].y += 0.0001;
     }
 
-    var hodo = compute_hodograph(&cSeg);
+    var hodo = compute_hodograph(&c_seg);
     const roots = bezier_roots(&hodo);
 
     try std.testing.expectApproxEqAbs(

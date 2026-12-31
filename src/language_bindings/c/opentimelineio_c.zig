@@ -75,7 +75,7 @@ pub export fn otio_arena_deinit(
         return;
     }
 
-    const ref = ptrCast(std.heap.ArenaAllocator, ref_c.arena.?);
+    const ref = ptr_cast(std.heap.ArenaAllocator, ref_c.arena.?);
 
     // First deinit the arena (frees all arena-allocated memory)
     ref.*.deinit();
@@ -146,7 +146,7 @@ pub export fn otio_write_to_file(
     );
 
     // Get the timeline pointer
-    const timeline = ptrCast(
+    const timeline = ptr_cast(
         otio.Timeline,
         timeline_c.ref orelse {
             std.log.err(
@@ -180,7 +180,7 @@ pub export fn otio_write_to_file(
     return 0;
 }
 
-fn ptrCast(
+fn ptr_cast(
     t: type,
     ptr: *anyopaque,
 ) *t
@@ -198,10 +198,10 @@ fn fetch_allocator(
         return error.InvalidAllocatorError;
     }
 
-    return ptrCast(std.mem.Allocator, input.ref.?).*;
+    return ptr_cast(std.mem.Allocator, input.ref.?).*;
 }
 
-fn init_CompositionItemHandle(
+fn init_composition_item_handle(
     input: c.otio_CompositionItemHandle,
 ) !otio.CompositionItemHandle
 {
@@ -210,19 +210,21 @@ fn init_CompositionItemHandle(
     {
         return switch (input.kind) {
             c.otio_ct_timeline =>
-                otio.CompositionItemHandle.init(ptrCast(otio.Timeline, ptr)),
+                otio.CompositionItemHandle.init(ptr_cast(otio.Timeline, ptr)),
             c.otio_ct_stack =>
-                otio.CompositionItemHandle.init(ptrCast(otio.Stack, ptr)),
+                otio.CompositionItemHandle.init(ptr_cast(otio.Stack, ptr)),
             c.otio_ct_track =>
-                otio.CompositionItemHandle.init(ptrCast(otio.Track, ptr)),
+                otio.CompositionItemHandle.init(ptr_cast(otio.Track, ptr)),
             c.otio_ct_clip =>
-                otio.CompositionItemHandle.init(ptrCast(otio.Clip, ptr)),
+                otio.CompositionItemHandle.init(ptr_cast(otio.Clip, ptr)),
             c.otio_ct_gap =>
-                otio.CompositionItemHandle.init(ptrCast(otio.Gap, ptr)),
+                otio.CompositionItemHandle.init(ptr_cast(otio.Gap, ptr)),
             c.otio_ct_warp =>
-                otio.CompositionItemHandle.init(ptrCast(otio.Warp, ptr)),
+                otio.CompositionItemHandle.init(ptr_cast(otio.Warp, ptr)),
             c.otio_ct_transition =>
-                otio.CompositionItemHandle.init(ptrCast(otio.Transition, ptr)),
+                otio.CompositionItemHandle.init(
+                    ptr_cast(otio.Transition, ptr),
+                ),
             else => return error.ErrorReference,
         };
     }
@@ -254,7 +256,7 @@ pub export fn otio_child_count_cvr(
 ) c_int
 {
     const ref: otio.CompositionItemHandle = (
-        init_CompositionItemHandle(input)
+        init_composition_item_handle(input)
         catch {
             return -1;
         }
@@ -273,7 +275,7 @@ pub export fn otio_fetch_child_cvr_ind(
 ) c.otio_CompositionItemHandle
 {
     const ref: otio.CompositionItemHandle = (
-        init_CompositionItemHandle(input)
+        init_composition_item_handle(input)
         catch {
             return ERR_REF;
         }
@@ -308,7 +310,7 @@ pub export fn otio_build_projection_op_map_to_media_tp_cvr(
         catch return ERR_PO_MAP
     );
 
-    const src = init_CompositionItemHandle(source) catch return ERR_PO_MAP;
+    const src = init_composition_item_handle(source) catch return ERR_PO_MAP;
 
     result.* = (
         otio.TemporalProjectionBuilder.init_from(
@@ -367,7 +369,7 @@ pub export fn otio_fetch_cvr_name_str(
     len: usize,
 ) c_int
 {
-    const ref = init_CompositionItemHandle(self) catch return -1;
+    const ref = init_composition_item_handle(self) catch return -1;
 
     const buf_slice = buf[0..len];
 
@@ -397,7 +399,7 @@ pub export fn otio_write_map_to_png(
     filepath_c: [*:0]const u8,
 ) void
 {
-    const projection_builder = ptrCast(
+    const projection_builder = ptr_cast(
         otio.TemporalProjectionBuilder,
         projection_builder_c.ref.?,
     );
@@ -425,7 +427,7 @@ pub export fn otio_po_map_fetch_num_endpoints(
     in_po_map: c.otio_ProjectionTopology,
 ) usize
 {
-    const po_map = ptrCast(otio.TemporalProjectionBuilder, in_po_map.ref.?);
+    const po_map = ptr_cast(otio.TemporalProjectionBuilder, in_po_map.ref.?);
 
     return po_map.intervals.items(.mapping_index).len;
 }
@@ -434,7 +436,7 @@ pub export fn otio_po_map_fetch_endpoints(
     in_po_map_c: c.otio_ProjectionTopology,
 ) [*]const c.otio_ContinuousInterval
 {
-    const po_map = ptrCast(otio.TemporalProjectionBuilder, in_po_map_c.ref.?);
+    const po_map = ptr_cast(otio.TemporalProjectionBuilder, in_po_map_c.ref.?);
 
     // because Ordinate is a boxed float, the ptr can be cast to a ptr to an
     // array of f32
@@ -446,7 +448,7 @@ pub export fn otio_po_map_fetch_num_operators_for_segment(
     ind: usize,
 ) usize
 {
-    const po_map = ptrCast(otio.TemporalProjectionBuilder, in_po_map_c.ref.?);
+    const po_map = ptr_cast(otio.TemporalProjectionBuilder, in_po_map_c.ref.?);
 
     return po_map.intervals.items(.mapping_index)[ind].len;
 }
@@ -458,7 +460,7 @@ pub export fn otio_po_map_fetch_op(
     result: *c.otio_ProjectionOperator,
 ) c_int
 {
-    const po_map = ptrCast(otio.TemporalProjectionBuilder, in_po_map_c.ref.?);
+    const po_map = ptr_cast(otio.TemporalProjectionBuilder, in_po_map_c.ref.?);
 
     const destination_index = (
         po_map.intervals.items(.mapping_index)[segment_ind][operator_ind]
@@ -482,14 +484,14 @@ pub export fn otio_po_map_fetch_op(
     return 0;
 }
 
-fn init_ProjectionOperator(
+fn init_projection_operator(
     maybe_in_po_c: c.otio_ProjectionOperator,
 ) !*otio.ProjectionOperator
 {
     if (maybe_in_po_c.ref)
         |in_po_c|
     {
-        return ptrCast(otio.ProjectionOperator, in_po_c);
+        return ptr_cast(otio.ProjectionOperator, in_po_c);
     }
     else
     {
@@ -502,7 +504,7 @@ pub fn otio_po_fetch_topology_erroring(
     result: *c.otio_Topology,
 ) !c_int
 {
-    const po = try init_ProjectionOperator(in_po_c);
+    const po = try init_projection_operator(in_po_c);
 
     result.* = .{ .ref = &po.src_to_dst_topo };
 
@@ -526,7 +528,7 @@ fn otio_po_fetch_destination_erroring(
     in_po_c: c.otio_ProjectionOperator,
 ) !c.otio_CompositionItemHandle
 {
-    const po = try init_ProjectionOperator(in_po_c);
+    const po = try init_projection_operator(in_po_c);
 
     // note - returns a SpaceReference, not a CompositionItemHandle
     return to_c_ref(po.destination.item);
@@ -548,7 +550,7 @@ fn otio_po_fetch_source_erroring(
     in_po_c: c.otio_ProjectionOperator,
 ) !c.otio_CompositionItemHandle
 {
-    const po = try init_ProjectionOperator(in_po_c);
+    const po = try init_projection_operator(in_po_c);
 
     // note - returns a SpaceReference, not a CompositionItemHandle
     return to_c_ref(po.source.item);
@@ -572,7 +574,7 @@ pub export fn otio_po_project_ordinate_cc(
     output: *f64,
 ) c_int
 {
-    const po = init_ProjectionOperator(in_po_c) catch return -1;
+    const po = init_projection_operator(in_po_c) catch return -1;
 
     const input_f32: f32 = @floatCast(input);
     const result = po.project_instantaneous_cc(
@@ -603,7 +605,7 @@ pub export fn otio_po_project_range_cc(
 ) c_int
 {
     const allocator = fetch_allocator(allocator_c) catch return -1;
-    const po = init_ProjectionOperator(in_po_c) catch return -1;
+    const po = init_projection_operator(in_po_c) catch return -1;
 
     const start_f32: f32 = @floatCast(input_start);
     const end_f32: f32 = @floatCast(input_end);
@@ -631,7 +633,7 @@ pub export fn otio_timeline_deinit(
 ) void
 {
     const root = (
-        init_CompositionItemHandle(root_c)
+        init_composition_item_handle(root_c)
         catch |err| {
             std.log.err(
                 " [C-API::deinit] Error converting to object: {any}\n",
@@ -665,7 +667,7 @@ pub export fn otio_fetch_topology(
     ref_c: c.otio_CompositionItemHandle,
 ) c.otio_Topology
 {
-    const ref = init_CompositionItemHandle(ref_c) catch return ERR_TOPO;
+    const ref = init_composition_item_handle(ref_c) catch return ERR_TOPO;
     const allocator = fetch_allocator(allocator_c) catch return ERR_TOPO;
 
     const result = (
@@ -695,7 +697,7 @@ pub export fn otio_topo_fetch_input_bounds(
 
     const ref = topo_c.ref.?;
 
-    const topo = ptrCast(
+    const topo = ptr_cast(
         topology.Topology,
         ref,
     );
@@ -722,7 +724,7 @@ pub export fn otio_topo_fetch_output_bounds(
 
     const ref = topo_c.ref.?;
 
-    const topo = ptrCast(
+    const topo = ptr_cast(
         topology.Topology,
         ref,
     );
@@ -735,7 +737,7 @@ pub export fn otio_topo_fetch_output_bounds(
     return 0;
 }
 
-fn init_TemporalSpace(
+fn init_temporal_space(
     in_c: c.otio_TemporalSpace,
 ) !otio.TemporalSpace
 {
@@ -753,8 +755,8 @@ fn otio_fetch_discrete_info_erroring(
     result: *c.otio_DiscreteDatasourceIndexGenerator,
 ) !c_int
 {
-    const cih = try init_CompositionItemHandle(handle_c);
-    const space = try init_TemporalSpace(space_c);
+    const cih = try init_composition_item_handle(handle_c);
+    const space = try init_temporal_space(space_c);
 
     const maybe_di = (
         cih.discrete_partition_for_space(
@@ -824,8 +826,8 @@ fn otio_fetch_continuous_ordinate_to_discrete_index_erroring(
     domain: c.otio_Domain,
 ) !i64
 {
-    const ref = try init_CompositionItemHandle(ref_c);
-    const space = try init_TemporalSpace(space_c);
+    const ref = try init_composition_item_handle(ref_c);
+    const space = try init_temporal_space(space_c);
     return try ref.continuous_ordinate_to_discrete_index(
         opentime.Ordinate.init(val),
         space,
@@ -865,7 +867,7 @@ pub export fn otio_composable_bounds(
     result: *c.otio_ContinuousInterval,
 ) c_int
 {
-    const cih = init_CompositionItemHandle(handle_c) catch return -1;
+    const cih = init_composition_item_handle(handle_c) catch return -1;
 
     // Get bounds based on type - each type stores bounds differently
     const maybe_bounds: ?opentime.ContinuousInterval = switch (cih) {
@@ -900,7 +902,7 @@ pub export fn otio_clip_media(
         return -1;
     }
 
-    const clip = ptrCast(otio.Clip, clip_c.ref orelse return -1);
+    const clip = ptr_cast(otio.Clip, clip_c.ref orelse return -1);
 
     // Initialize result with defaults
     result.*.data_type = c.otio_mdt_null;
@@ -974,7 +976,7 @@ pub export fn otio_transition_kind(
         return -1;
     }
 
-    const transition = ptrCast(
+    const transition = ptr_cast(
         otio.Transition,
         transition_c.ref orelse return -1,
     );
@@ -1004,7 +1006,7 @@ pub export fn otio_warp_child(
         return ERR_REF;
     }
 
-    const warp = ptrCast(otio.Warp, warp_c.ref orelse return ERR_REF);
+    const warp = ptr_cast(otio.Warp, warp_c.ref orelse return ERR_REF);
 
     return to_c_ref(warp.child);
 }
@@ -1013,7 +1015,7 @@ pub export fn otio_po_map_fetch_num_segments(
     in_po_map: c.otio_ProjectionTopology,
 ) usize
 {
-    const po_map = ptrCast(
+    const po_map = ptr_cast(
         otio.TemporalProjectionBuilder,
         in_po_map.ref orelse return 0,
     );
@@ -1028,7 +1030,7 @@ pub export fn otio_po_map_fetch_segment_bounds(
     result: *c.otio_ContinuousInterval,
 ) c_int
 {
-    const po_map = ptrCast(
+    const po_map = ptr_cast(
         otio.TemporalProjectionBuilder,
         in_po_map_c.ref orelse return -1,
     );

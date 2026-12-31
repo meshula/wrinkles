@@ -839,18 +839,18 @@ test "Linear: extents"
 
     const bounds = crv.extents().?;
 
-    try opentime.expectOrdinateEqual(100, bounds[0].in);
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(100, bounds[0].in);
+    try opentime.expect_ordinate_equal(
         200,
         bounds[1].in,
     );
 
     const bounds_input = crv.extents_input().?;
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         100,
         bounds_input.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         200,
         bounds_input.end,
     );
@@ -923,11 +923,11 @@ test "Linear: proj_ident"
 
         try std.testing.expectEqual(@as(usize, 2), result.knots.len);
 
-        try opentime.expectOrdinateEqual(10, result.knots[0].in);
-        try opentime.expectOrdinateEqual(0, result.knots[0].out);
+        try opentime.expect_ordinate_equal(10, result.knots[0].in);
+        try opentime.expect_ordinate_equal(0, result.knots[0].out);
 
-        try opentime.expectOrdinateEqual(30, result.knots[1].in);
-        try opentime.expectOrdinateEqual(10, result.knots[1].out);
+        try opentime.expect_ordinate_equal(30, result.knots[1].in);
+        try opentime.expect_ordinate_equal(10, result.knots[1].out);
     }
 
     {
@@ -949,20 +949,20 @@ test "Linear: proj_ident"
 
         try std.testing.expectEqual(@as(usize, 2), result.knots.len);
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             opentime.Ordinate.init(90),
             result.knots[0].in,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             opentime.Ordinate.init(90),
             result.knots[0].out,
         );
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             opentime.Ordinate.init(95),
             result.knots[1].in,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             opentime.Ordinate.init(100),
             result.knots[1].out,
         );
@@ -1018,11 +1018,11 @@ test "Linear: projection_test - compose to identity"
     );
     defer result.deinit(allocator);
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         opentime.Ordinate.init(8),
         result.knots[1].in,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         opentime.Ordinate.init(8),
         result.knots[1].out,
     );
@@ -1031,7 +1031,7 @@ test "Linear: projection_test - compose to identity"
     while (x < 1)
         : (x += 0.1)
     {
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             opentime.Ordinate.init(x),
             try result.output_at_input(opentime.Ordinate.init(x)).ordinate(),
         );
@@ -1335,11 +1335,11 @@ test "Linear: Join ident -> held"
             orelse return error.NoExtents
         );
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             5,
             result_extents[0].out,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             5,
             result_extents[1].out,
         );
@@ -1419,11 +1419,11 @@ test "Linear: Join held -> non-ident"
             orelse return error.NoExtents
         );
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             10,
             result_extents[0].out,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             10,
             result_extents[1].out,
         );
@@ -2032,7 +2032,7 @@ test "bezier_math: slope"
         },
     );
 
-    try opentime.expectOrdinateEqual(2, slope_between(start, end));
+    try opentime.expect_ordinate_equal(2, slope_between(start, end));
 }
 
 test "split: bug"
@@ -2064,11 +2064,11 @@ test "split: bug"
         allocator.free(split_curves);
     }
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         1,
         split_curves[0].knots[split_curves[0].knots.len - 1].in,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         1,
         split_curves[1].knots[0].in,
     );

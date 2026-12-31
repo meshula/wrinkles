@@ -1138,16 +1138,16 @@ test "Topology trim_in_input_space"
                 .{t.name},
             );
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 t.expected.start,
                 (tm.input_bounds() orelse return error.InvalidBounds).start,
             );
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 t.expected.end,
                 (tm.input_bounds() orelse return error.InvalidBounds).end,
             );
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 (
                     tm.mappings[0].input_bounds()
                     orelse return error.InvalidBounds
@@ -1482,22 +1482,22 @@ test "Topology: join (slides)"
     try std.testing.expect(ep.len > 0);
 
     const a2c_ib = (a2c.input_bounds() orelse return error.InvalidBounds);
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         1,
         a2c_ib.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         5,
         a2c_ib.end,
     );
 
     const a2c_ob = (a2c.output_bounds() orelse return error.InvalidBounds);
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         // 0.123208,
         0,
         a2c_ob.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         3.999999995,
         a2c_ob.end,
     );
@@ -1699,11 +1699,11 @@ test "Topology: trim_in_output_space"
             trimmed.output_bounds()
             orelse return error.InvalidBounds
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             t.expected.start,
             trimmed_output_bounds.start,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             t.expected.end,
             trimmed_output_bounds.end,
         );
@@ -1771,11 +1771,11 @@ test "Topology: trim_in_output_space"
             orelse return error.InvalidBounds
         );
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             1,
             result.start,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             8,
             result.end,
         );
@@ -1857,11 +1857,11 @@ test "Topology: trim_in_output_space (trim to multiple split bug)"
         a2b_trimmed.mappings[0].input_bounds()
         orelse return error.InvalidBounds
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.5,
         ib.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         1,
         ib.end,
     );
@@ -2058,7 +2058,7 @@ test "Topology: project_instantaneous_cc and project_instantaneous_cc_inv"
                 t.input_to_output_topo.project_instantaneous_cc(pt.in)
             );
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 pt.out,
                 measured_out.success_ordinate,
             );
@@ -2108,7 +2108,7 @@ test "Topology: init_affine"
     );
     defer t_aff.deinit(allocator);
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         20,
         t_aff.project_instantaneous_cc(opentime.Ordinate.init(4)).ordinate(),
     );
@@ -2151,7 +2151,7 @@ test "Topology: join affine with ident"
         .affine,
         std.meta.activeTag(result.mappings[0]),
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         4,
         (
             try result.project_instantaneous_cc(opentime.Ordinate.init(3))
@@ -2248,7 +2248,7 @@ test "Topology: init_bezier"
     );
     defer topo_bez.deinit(std.testing.allocator);
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         10,
         topo_bez.project_instantaneous_cc(.init(5)).ordinate(),
     );
