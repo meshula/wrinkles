@@ -213,6 +213,8 @@ return switch (value) {
 
 ## Documentation
 
+Use basic ASCII characters in all Zig comments, including doc comments. Spell the curve name `Bezier`.
+
 ### Doc Comments
 - Use `///` for public API documentation
 - Use `//!` for file/module level documentation
