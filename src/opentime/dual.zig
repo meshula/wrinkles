@@ -691,14 +691,14 @@ test "Dual: dual test polymorphic"
 
 test "Dual: Dual_Ord sqrt (3-4-5 triangle)"
 {
-    const d = Dual_Ord{
+    const d_test = Dual_Ord{
         .r = ordinate.Ordinate.init(3 * 3 + 4 * 4),
         .i = ordinate.Ordinate.one,
     };
 
     try ordinate.expect_ordinate_equal(
         ordinate.Ordinate.init(5),
-        d.sqrt().r,
+        d_test.sqrt().r,
     );
 }
 
