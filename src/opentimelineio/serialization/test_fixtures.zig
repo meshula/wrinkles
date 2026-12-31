@@ -80,11 +80,11 @@ pub fn coverage_timeline(
         },
     );
     const rate_24: sampling.SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 24 },
+        .sample_rate_hz = .{ .integer = 24 },
         .start_index = 1,
     };
     const rate_ntsc: sampling.SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Rational = .{ .num = 24000, .den = 1001 } },
+        .sample_rate_hz = .{ .rational = .{ .num = 24000, .den = 1001 } },
     };
     const clip_metadata = try test_json(allocator, "{\"scene\": \"001\"}");
 
@@ -353,11 +353,11 @@ pub fn damage_collection(
         },
     );
     const rate_24: sampling.SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 24 },
+        .sample_rate_hz = .{ .integer = 24 },
         .start_index = 1,
     };
     const rate_ntsc: sampling.SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Rational = .{ .num = 24000, .den = 1001 } },
+        .sample_rate_hz = .{ .rational = .{ .num = 24000, .den = 1001 } },
     };
     const clip_a = try test_handle(
         allocator,

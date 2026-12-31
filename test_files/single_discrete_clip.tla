@@ -16,7 +16,7 @@
                         .bounds_s = .discrete([0, 8]),
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(24),
+                            .sample_rate_hz = .integer(24),
                         },
                     },
                 }),
@@ -27,11 +27,11 @@
 .discrete_space_partitions = .{
     .presentation = .{
         .picture = .{
-            .sample_rate_hz = .Integer(24),
+            .sample_rate_hz = .integer(24),
             .start_index = 100,
         },
         .audio = .{
-            .sample_rate_hz = .Integer(100),
+            .sample_rate_hz = .integer(100),
         },
     },
 },

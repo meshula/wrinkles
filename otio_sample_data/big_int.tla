@@ -38,7 +38,7 @@
                         .bounds_s = .discrete([1, 241]),
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(24),
+                            .sample_rate_hz = .integer(24),
                         },
                     },
                     .metadata_hash = "45a0dc3a3258bef7",

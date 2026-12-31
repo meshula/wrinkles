@@ -951,7 +951,7 @@ test "TemporalTree: debug_print_time_hierarchy"
             .domain = .picture,
             .maybe_bounds_s = null,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 24 },
+                .sample_rate_hz = .{ .integer = 24 },
                 .start_index = 0,
             },
             .data_reference = .{
@@ -994,7 +994,7 @@ test "TemporalTree: debug_print_time_hierarchy"
             .presentation = .{
                 .maybe_picture = .{
                     // matches the media rate
-                    .sample_rate_hz = .{ .Integer = 24 },
+                    .sample_rate_hz = .{ .integer = 24 },
                     .start_index = 0,
                 },
                 .maybe_audio = null,

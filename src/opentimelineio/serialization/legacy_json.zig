@@ -25,20 +25,91 @@ const versioning = @import("versioning.zig");
 const json_metadata = @import("../json_metadata.zig");
 
 const SerializableObjectTypes = enum {
-    Timeline,
-    Stack,
-    Track,
-    Clip,
-    Gap,
-    Warp,
-    Transition,
+    timeline,
+    stack,
+    track,
+    clip,
+    gap,
+    warp,
+    transition,
+
+    const schemas: std.StaticStringMap(@This()) = .initComptime(
+        .{
+            .{ "Timeline", .timeline },
+            .{ "Stack", .stack },
+            .{ "Track", .track },
+            .{ "Clip", .clip },
+            .{ "Gap", .gap },
+            .{ "Warp", .warp },
+            .{ "Transition", .transition },
+        },
+    );
 };
 
 const TransformTypes = enum {
-    AffineTransform1D,
-    LinearCurve1D,
-    BezierCurve1D,
+    affine_transform_1d,
+    linear_curve_1d,
+    bezier_curve_1d,
+
+    const schemas: std.StaticStringMap(@This()) = .initComptime(
+        .{
+            .{ "AffineTransform1D", .affine_transform_1d },
+            .{ "LinearCurve1D", .linear_curve_1d },
+            .{ "BezierCurve1D", .bezier_curve_1d },
+        },
+    );
 };
+
+// Legacy JSON stores the rate as a single-key object with a capitalized tag.
+fn read_partition(
+    allocator: std.mem.Allocator,
+    value: std.json.Value,
+) !sampling.SampleIndexGenerator
+{
+    const obj = maybe_object(value) orelse return error.UnexpectedToken;
+    const rate = obj.get("sample_rate_hz") orelse return error.MissingField;
+    const fields = maybe_object(rate) orelse return error.UnexpectedToken;
+    if (fields.count() != 1)
+    {
+        return error.UnexpectedToken;
+    }
+    const options: std.json.ParseOptions = .{ .ignore_unknown_fields = true };
+    var result: sampling.SampleIndexGenerator = .{
+        .sample_rate_hz = if (fields.get("Integer"))
+            |hz|
+            .{
+                .integer = try std.json.parseFromValueLeaky(
+                    sampling.sample_rate_base_t,
+                    allocator,
+                    hz,
+                    options,
+                ),
+            }
+        else if (fields.get("Rational"))
+            |hz|
+            .{
+                .rational = try std.json.parseFromValueLeaky(
+                    sampling.URational,
+                    allocator,
+                    hz,
+                    options,
+                ),
+            }
+        else
+            return error.UnknownField,
+    };
+    if (obj.get("start_index"))
+        |index|
+    {
+        result.start_index = try std.json.parseFromValueLeaky(
+            sampling.sample_index_t,
+            allocator,
+            index,
+            options,
+        );
+    }
+    return result;
+}
 
 fn maybe_object(
     maybe_obj: ?std.json.Value,
@@ -110,7 +181,7 @@ fn read_transform(
     );
 
     switch (schema) {
-        .AffineTransform1D => {
+        .affine_transform_1d => {
             const transform: opentime.AffineTransform1D = (
                 if (obj.get("input_to_output_xform"))
                     |xform_json|
@@ -146,7 +217,7 @@ fn read_transform(
                 },
             );
         },
-        .LinearCurve1D => {
+        .linear_curve_1d => {
             var buffer: std.ArrayList(curve.ControlPoint) = .empty;
             // note that mapping inits tend to duplicate lists, so this buffer
             // gets read into and then freed because memory is duplicated into
@@ -156,21 +227,7 @@ fn read_transform(
             if (obj.get("knots"))
                 |knots_obj|
             {
-                const schema_knots = try read_schema(
-                    enum { ControlPoint2dOrdinateArray },
-                    knots_obj.object,
-                );
-                if (schema_knots != .ControlPoint2dOrdinateArray)
-                {
-                    std.log.err(
-                        (
-                            "Expected knots schema: "
-                            ++ "ControlPointOrdinateArray, got: {s}"
-                        ),
-                        .{@tagName(schema)},
-                    );
-                    return error.InvalidKnotsSchema;
-                }
+                try check_knots_schema(knots_obj.object);
 
                 if (knots_obj.object.get("ControlPoints"))
                     |control_points|
@@ -203,28 +260,14 @@ fn read_transform(
                 buffer.items,
             );
         },
-        .BezierCurve1D => {
+        .bezier_curve_1d => {
             var buffer: std.ArrayList(curve.ControlPoint) = .empty;
             defer buffer.deinit(allocator);
 
             if (obj.get("knots"))
                 |knots_obj|
             {
-                const schema_knots = try read_schema(
-                    enum { ControlPoint2dOrdinateArray },
-                    knots_obj.object,
-                );
-                if (schema_knots != .ControlPoint2dOrdinateArray)
-                {
-                    std.log.err(
-                        (
-                            "Expected knots schema: "
-                            ++ "ControlPointOrdinateArray, got: {s}"
-                        ),
-                        .{@tagName(schema)},
-                    );
-                    return error.InvalidKnotsSchema;
-                }
+                try check_knots_schema(knots_obj.object);
 
                 if (knots_obj.object.get("ControlPoints"))
                     |control_points|
@@ -267,10 +310,9 @@ fn read_transform(
     }
 }
 
-fn read_schema(
-    comptime EnumType: type,
+fn schema_name(
     obj: std.json.ObjectMap,
-) !EnumType
+) ![]const u8
 {
     const full_string = (
         if (obj.get("OTIO_SCHEMA"))
@@ -286,22 +328,28 @@ fn read_schema(
         ".",
     );
 
-    const schema_str = (
-        if (split_schema_string.next())
-            |str|
-            str
-        else
-            return error.MalformedSchemaString
-    );
+    return split_schema_string.next() orelse error.MalformedSchemaString;
+}
 
-    errdefer std.log.err("No schema: {s}\n", .{schema_str});
-    return (
-        if (std.meta.stringToEnum(EnumType, schema_str))
-            |schema|
-            schema
-        else
-            error.NoSuchSchema
-    );
+fn read_schema(
+    comptime EnumType: type,
+    obj: std.json.ObjectMap,
+) !EnumType
+{
+    const name = try schema_name(obj);
+    errdefer std.log.err("No schema: {s}\n", .{name});
+    return EnumType.schemas.get(name) orelse error.NoSuchSchema;
+}
+
+fn check_knots_schema(
+    obj: std.json.ObjectMap,
+) !void
+{
+    const name = try schema_name(obj);
+    if (!std.mem.eql(u8, name, "ControlPoint2dOrdinateArray"))
+    {
+        return error.NoSuchSchema;
+    }
 }
 
 fn read_float(
@@ -759,7 +807,7 @@ fn read_media_reference(
             .domain = .picture,
             .maybe_discrete_partition = .{
                 .sample_rate_hz = .{
-                    .Integer = rate,
+                    .integer = rate,
                 },
                 .start_index = start_frame,
             },
@@ -995,7 +1043,7 @@ fn read_otio_object(
     errdefer allocator.free(name);
 
     switch (schema_enum) {
-        .Timeline => {
+        .timeline => {
             const so_stack = (
                 try read_otio_object(
                     allocator,
@@ -1037,22 +1085,10 @@ fn read_otio_object(
                                 "maybe_" ++ field,
                             );
 
-                            var json_blob = (
-                                try std.json.parseFromValue(
-                                    sampling.SampleIndexGenerator,
-                                    allocator,
-                                    json_domain,
-                                    .{
-                                        .allocate = .alloc_if_needed,
-                                        .ignore_unknown_fields = true,
-                                        .parse_numbers = true,
-                                        .duplicate_field_behavior = .use_last,
-                                    },
-                                )
+                            discrete.* = try read_partition(
+                                allocator,
+                                json_domain,
                             );
-                            defer json_blob.deinit();
-
-                            discrete.* = json_blob.value;
                         }
                     }
                 }
@@ -1076,7 +1112,7 @@ fn read_otio_object(
             allocator.destroy(so_stack.stack);
             return .{ .timeline = tl };
         },
-        .Stack => {
+        .stack => {
             const markers = try read_object_markers(
                 allocator,
                 obj,
@@ -1104,7 +1140,7 @@ fn read_otio_object(
 
             return .{ .stack = st };
         },
-        .Track => {
+        .track => {
             const markers = try read_object_markers(
                 allocator,
                 obj,
@@ -1136,7 +1172,7 @@ fn read_otio_object(
 
             return .{ .track = tr };
         },
-        .Clip => {
+        .clip => {
             const range = _read_range(obj);
 
             const maybe_rate = _read_rate(obj);
@@ -1193,14 +1229,14 @@ fn read_otio_object(
                 if (cl.media.maybe_discrete_partition == null)
                 {
                     cl.media.maybe_discrete_partition = .{
-                        .sample_rate_hz = .{ .Integer = rate },
+                        .sample_rate_hz = .{ .integer = rate },
                     };
                 }
             }
 
             return .{ .clip = cl };
         },
-        .Gap => {
+        .gap => {
             const source_range = _read_range(obj);
 
             const markers = try read_object_markers(
@@ -1220,7 +1256,7 @@ fn read_otio_object(
 
             return .{ .gap = gp };
         },
-        .Warp => {
+        .warp => {
             const child_obj = (
                 maybe_object(obj.get("child"))
                 orelse {
@@ -1253,7 +1289,7 @@ fn read_otio_object(
 
             return .{ .warp = wp };
         },
-        .Transition => {
+        .transition => {
             // Handle missing container field (v0 -> v1 upgrade)
             var container = (
                 if (obj.get("container"))
@@ -1916,4 +1952,38 @@ test "legacy_json: a bare root object is wrapped in Track-001"
         tracks[0].track.name,
     );
     try std.testing.expect(tracks[0].track.children[0] == .clip);
+}
+
+test "legacy_json: read Integer and Rational sample rates"
+{
+    const allocator = std.testing.allocator;
+    const timeline = try test_import(
+        allocator,
+        "test_files/single_discrete_clip.otio",
+    );
+    defer
+    {
+        timeline.deinit(allocator);
+        allocator.destroy(timeline);
+    }
+    const picture = (
+        timeline.discrete_space_partitions.presentation.maybe_picture.?
+    );
+    try std.testing.expectEqual(24, picture.sample_rate_hz.integer);
+    try std.testing.expectEqual(100, picture.start_index);
+
+    const source =
+        \\{"sample_rate_hz":{"Rational":{"num":24000,"den":1001}}}
+    ;
+    const parsed = try std.json.parseFromSlice(
+        std.json.Value,
+        allocator,
+        source,
+        .{},
+    );
+    defer parsed.deinit();
+    const partition = try read_partition(allocator, parsed.value);
+    try std.testing.expectEqual(24000, partition.sample_rate_hz.rational.num);
+    try std.testing.expectEqual(1001, partition.sample_rate_hz.rational.den);
+    try std.testing.expectEqual(0, partition.start_index);
 }

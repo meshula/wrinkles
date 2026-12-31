@@ -589,7 +589,7 @@ fn dbg_print(
 }
 
 const DummyNode = struct {
-    label: enum(u8) { A, B, C, D, E },
+    label: enum(u8) { a, b, c, d, e },
 
     /// Write the test node's label using its enum tag.
     pub fn format(
@@ -627,7 +627,7 @@ test "BinaryTree: build w/ dummy node type and test path"
     var tree: DummyTree = .empty;
     defer tree.deinit(allocator);
 
-    const d_a = DummyNode{ .label = .A };
+    const d_a = DummyNode{ .label = .a };
 
     const root_code: treecode.Treecode = .EMPTY;
 
@@ -639,7 +639,7 @@ test "BinaryTree: build w/ dummy node type and test path"
         },
     );
 
-    const d_b = DummyNode{ .label = .B };
+    const d_b = DummyNode{ .label = .b };
     var b_code = try root_code.clone(allocator);
     try b_code.append(
         allocator,
@@ -654,7 +654,7 @@ test "BinaryTree: build w/ dummy node type and test path"
         },
     );
 
-    const d_c = DummyNode{ .label = .C };
+    const d_c = DummyNode{ .label = .c };
     var c_code = try b_code.clone(allocator);
     try c_code.append(
         allocator,
@@ -677,7 +677,7 @@ test "BinaryTree: build w/ dummy node type and test path"
     );
 
     // add e without a parent pointer
-    const d_e = DummyNode{ .label = .E };
+    const d_e = DummyNode{ .label = .e };
     var e_code = try d_code.clone(allocator);
     try e_code.append(
         allocator,
@@ -691,7 +691,7 @@ test "BinaryTree: build w/ dummy node type and test path"
         },
     );
 
-    const d_d = DummyNode{ .label = .D };
+    const d_d = DummyNode{ .label = .d };
     const d_index = try tree.put(
         allocator,
         d_d,

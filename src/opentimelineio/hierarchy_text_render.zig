@@ -410,8 +410,8 @@ fn write_bounds(
         },
     );
     switch (discrete.sample_rate_hz) {
-        .Integer => |rate| try writer.print("{d} hz)", .{rate}),
-        .Rational => |rate|
+        .integer => |rate| try writer.print("{d} hz)", .{rate}),
+        .rational => |rate|
             try writer.print(
                 "{d}/{d} hz)",
                 .{ rate.num, rate.den },
@@ -574,7 +574,7 @@ fn test_timeline(
                 .maybe_bounds_s = null,
                 .domain = .picture,
                 .maybe_discrete_partition = .{
-                    .sample_rate_hz = .{ .Integer = 24 },
+                    .sample_rate_hz = .{ .integer = 24 },
                 },
             },
             .maybe_metadata_json = metadata,

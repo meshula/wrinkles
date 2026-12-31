@@ -94,7 +94,7 @@ pub fn policy_of(
 test "bounds: discrete bounds round-trip through the partition"
 {
     const sig: sampling.SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 24 },
+        .sample_rate_hz = .{ .integer = 24 },
     };
     const interval = opentime.ContinuousInterval.init(
         .{ .start = 0, .end = 1 },
@@ -128,7 +128,7 @@ test "bounds: discrete bounds round-trip through the partition"
 
     // a partition starting at a non-zero index round-trips too
     const offset_sig: sampling.SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 24 },
+        .sample_rate_hz = .{ .integer = 24 },
         .start_index = 1,
     };
     const offset_file = (try to_file(interval, offset_sig, .automatic)).?;

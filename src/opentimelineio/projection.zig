@@ -1395,7 +1395,7 @@ test "Projection: project a track with one clip"
     const media_source_range = test_data.T_INT_1_TO_9;
     const media_discrete_info = (
         sampling.SampleIndexGenerator{
-            .sample_rate_hz = .{ .Integer = 4 },
+            .sample_rate_hz = .{ .integer = 4 },
             .start_index = 0,
         }
     );
@@ -1587,7 +1587,7 @@ test "Projection: project a track with one transformed clip"
     const media_source_range = test_data.T_INT_1_TO_9;
     const media_discrete_info = (
         sampling.SampleIndexGenerator{
-            .sample_rate_hz = .{ .Integer = 4 },
+            .sample_rate_hz = .{ .integer = 4 },
             .start_index = 0,
         }
     );
@@ -1631,7 +1631,7 @@ test "Projection: project a track with one transformed clip"
         .discrete_space_partitions = .{
             .presentation = .{
                 .maybe_picture = .{
-                    .sample_rate_hz = .{ .Integer = 24 },
+                    .sample_rate_hz = .{ .integer = 24 },
                     .start_index = 12,
                 },
                 .maybe_audio = null,
@@ -2090,7 +2090,7 @@ test "TemporalProjectionBuilder: track with clips and warp"
             .domain = .picture,
             .maybe_bounds_s = null,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 24 },
+                .sample_rate_hz = .{ .integer = 24 },
                 .start_index = 86400,
             },
 
@@ -2106,7 +2106,7 @@ test "TemporalProjectionBuilder: track with clips and warp"
             .domain = .picture,
             .maybe_bounds_s = null,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 30 },
+                .sample_rate_hz = .{ .integer = 30 },
                 .start_index = 0,
             },
         },
@@ -2128,7 +2128,7 @@ test "TemporalProjectionBuilder: track with clips and warp"
         .maybe_bounds_s = test_data.T_INT_1_TO_9,
     };
     cl3.media.maybe_discrete_partition = .{
-        .sample_rate_hz = .{ .Integer = 24 },
+        .sample_rate_hz = .{ .integer = 24 },
         .start_index = 0,
     };
     const cl3_ptr = cl3.handle();
@@ -2167,7 +2167,7 @@ test "TemporalProjectionBuilder: track with clips and warp"
         .discrete_space_partitions = .{
             .presentation = .{
                 .maybe_picture = .{
-                    .sample_rate_hz = .{ .Integer = 24 },
+                    .sample_rate_hz = .{ .integer = 24 },
                     .start_index = 86400,
                 },
                 .maybe_audio = null,
@@ -2221,7 +2221,7 @@ test "TemporalProjectionBuilder: track with clips and warp"
                             opentime.Ordinate.InnerType,
                             @floatFromInt(
                                 (
-                                    tl.discrete_space_partitions.presentation.maybe_picture.?.sample_rate_hz.Integer
+                                    tl.discrete_space_partitions.presentation.maybe_picture.?.sample_rate_hz.integer
                                 ),
                             ),
                         )

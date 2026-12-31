@@ -547,7 +547,7 @@
                         .data_reference = .null,
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(15),
+                            .sample_rate_hz = .integer(15),
                         },
                     },
                     .metadata_hash = "970309b0cf767457",
@@ -566,7 +566,7 @@
                         .data_reference = .null,
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(30),
+                            .sample_rate_hz = .integer(30),
                         },
                     },
                     .metadata_hash = "0b5a689b2db2a98d",
@@ -581,7 +581,7 @@
                         .data_reference = .null,
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(30),
+                            .sample_rate_hz = .integer(30),
                         },
                     },
                     .metadata_hash = "bfa9a0d27543446f",
@@ -593,7 +593,7 @@
                         .data_reference = .null,
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(30),
+                            .sample_rate_hz = .integer(30),
                         },
                     },
                     .metadata_hash = "12c099a6c78d6a96",
@@ -632,7 +632,7 @@
                         .data_reference = .null,
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(30),
+                            .sample_rate_hz = .integer(30),
                         },
                     },
                     .metadata_hash = "05a8805ea92dd45d",
@@ -651,7 +651,7 @@
                         .data_reference = .null,
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(30),
+                            .sample_rate_hz = .integer(30),
                         },
                     },
                     .metadata_hash = "8b04e5d316a18f69",
@@ -670,7 +670,7 @@
                         .data_reference = .null,
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(30),
+                            .sample_rate_hz = .integer(30),
                         },
                     },
                     .metadata_hash = "2257017a3f7ad51a",
@@ -689,7 +689,7 @@
                         .data_reference = .null,
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(30),
+                            .sample_rate_hz = .integer(30),
                         },
                     },
                     .metadata_hash = "3c98b77454654951",
@@ -704,7 +704,7 @@
                         .data_reference = .null,
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(30),
+                            .sample_rate_hz = .integer(30),
                         },
                     },
                     .metadata_hash = "5ed42a8114838b9e",
@@ -723,7 +723,7 @@
                         .data_reference = .null,
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(30),
+                            .sample_rate_hz = .integer(30),
                         },
                     },
                     .metadata_hash = "908bf07e46741391",
@@ -749,7 +749,7 @@
                         .data_reference = .null,
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(30),
+                            .sample_rate_hz = .integer(30),
                         },
                     },
                     .metadata_hash = "82b56c4fc06bd4b7",
@@ -768,7 +768,7 @@
                         .data_reference = .null,
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(30),
+                            .sample_rate_hz = .integer(30),
                         },
                     },
                     .metadata_hash = "cdd32b3be4a81835",
@@ -780,7 +780,7 @@
                         .data_reference = .null,
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(30),
+                            .sample_rate_hz = .integer(30),
                         },
                     },
                     .metadata_hash = "233c05c2c6d6d7fe",

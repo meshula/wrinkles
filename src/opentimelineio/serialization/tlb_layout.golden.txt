@@ -71,8 +71,8 @@ struct sampling.SampleIndexGenerator
   0 sample_rate_hz bytes
   1 start_index varint
 union sampling.RateSpecifier
-  0 Integer
-  1 Rational
+  0 integer
+  1 rational
 struct sampling.URational
   0 num varint
   1 den varint
@@ -218,8 +218,8 @@ struct sampling.SampleIndexGenerator
   0 sample_rate_hz bytes
   1 start_index varint
 union sampling.RateSpecifier
-  0 Integer
-  1 Rational
+  0 integer
+  1 rational
 struct sampling.URational
   0 num varint
   1 den varint

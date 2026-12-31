@@ -49,7 +49,7 @@ test "otio: high level procedural test [clip][   gap    ][clip]"
             .maybe_bounds_s = null,
             .domain = .picture,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 24 },
+                .sample_rate_hz = .{ .integer = 24 },
                 .start_index = 10,
             },
         },
@@ -70,7 +70,7 @@ test "otio: high level procedural test [clip][   gap    ][clip]"
                 .end = .init(11),
             },
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 30 },
+                .sample_rate_hz = .{ .integer = 30 },
                 .start_index = 10,
             },
         },
@@ -96,7 +96,7 @@ test "otio: high level procedural test [clip][   gap    ][clip]"
         .discrete_space_partitions = .{
             .presentation = .{
                 .maybe_picture = .{
-                    .sample_rate_hz = .{ .Integer = 24 },
+                    .sample_rate_hz = .{ .integer = 24 },
                     .start_index = 86400,
                 },
                 .maybe_audio = null,
@@ -461,7 +461,7 @@ test "libsamplerate: resample audio without retiming"
             .domain = .picture,
             .maybe_bounds_s = T_INT_SIGNAL,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 48000 },
+                .sample_rate_hz = .{ .integer = 48000 },
                 .start_index = 0,
             },
             .data_reference = .{
@@ -493,7 +493,7 @@ test "libsamplerate: resample audio without retiming"
         .discrete_space_partitions = .{
             .presentation = .{
                 .maybe_audio = .{
-                    .sample_rate_hz = .{ .Integer = 44100 },
+                    .sample_rate_hz = .{ .integer = 44100 },
                     .start_index = 86400,
                 },
                 .maybe_picture = null,
@@ -618,7 +618,7 @@ test "libsamplerate: retime audio with interpolation"
             .maybe_bounds_s = T_INT_SIGNAL,
             .domain = .audio,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 48000 },
+                .sample_rate_hz = .{ .integer = 48000 },
                 .start_index = 0,
             },
             .data_reference = .{
@@ -668,7 +668,7 @@ test "libsamplerate: retime audio with interpolation"
                 .maybe_picture = null,
                 .maybe_audio = .{
                     // matches the media rate
-                    .sample_rate_hz = .{ .Integer = 48000 },
+                    .sample_rate_hz = .{ .integer = 48000 },
                     .start_index = 86400,
                 },
             },
@@ -784,7 +784,7 @@ test "libsamplerate: retime audio without interpolation"
             .domain = .audio,
             .maybe_bounds_s = T_INT_SIGNAL,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 48000 },
+                .sample_rate_hz = .{ .integer = 48000 },
                 .start_index = 0,
             },
             .data_reference = .{
@@ -832,7 +832,7 @@ test "libsamplerate: retime audio without interpolation"
             .presentation = .{
                 .maybe_audio = .{
                     // matches the media rate
-                    .sample_rate_hz = .{ .Integer = 48000 },
+                    .sample_rate_hz = .{ .integer = 48000 },
                     .start_index = 86400,
                 },
                 .maybe_picture = null,
@@ -956,7 +956,7 @@ test "libsamplerate: reverse audio without interpolation"
             .domain = .audio,
             .maybe_bounds_s = T_INT_SIGNAL,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = sample_rate },
+                .sample_rate_hz = .{ .integer = sample_rate },
                 .start_index = 0,
             },
             .data_reference = .{
@@ -1083,7 +1083,7 @@ test "Timeline: hold the tenth frame with a warp"
             .domain = .picture,
             .maybe_bounds_s = T_INT_SIGNAL,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 24 },
+                .sample_rate_hz = .{ .integer = 24 },
                 .start_index = 0,
             },
             .data_reference = .{
@@ -1231,7 +1231,7 @@ test "Timeline: measure skew between 24000/1001 and 24 fps"
                 .end = opentime.Ordinate.init(24000),
             },
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 24 },
+                .sample_rate_hz = .{ .integer = 24 },
                 .start_index = 0,
             },
         },
@@ -1254,7 +1254,7 @@ test "Timeline: measure skew between 24000/1001 and 24 fps"
                 .maybe_picture = .{
                     .sample_rate_hz = .{
                         // matches the media rate
-                        .Rational = .{ .num = 24 * 1000, .den = 1001 },
+                        .rational = .{ .num = 24 * 1000, .den = 1001 },
                     },
                     .start_index = 0,
                 },
@@ -1459,7 +1459,7 @@ test "ImageSequenceReference: Test w/ projection"
             .end = .init(5),
         },
         .maybe_discrete_partition = .{
-            .sample_rate_hz = .{ .Integer = 24 },
+            .sample_rate_hz = .{ .integer = 24 },
             .start_index = 1001,
         },
     };
@@ -1568,8 +1568,8 @@ test "ImageSequenceReference: read from TLA file and verify frame numbering"
 
     // Verify sample rate is 24
     const sample_rate: i64 = switch (discrete_partition.sample_rate_hz) {
-        .Integer => |i| i,
-        .Rational => |r| @intFromFloat(r.as_float()),
+        .integer => |i| i,
+        .rational => |r| @intFromFloat(r.as_float()),
     };
     try std.testing.expectEqual(@as(i64, 24), sample_rate);
 

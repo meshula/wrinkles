@@ -75,7 +75,7 @@ test "sampling: project_instantaneous_cd"
 {
     const result = project_instantaneous_cd(
         SampleIndexGenerator{
-            .sample_rate_hz = .{ .Integer = 24 },
+            .sample_rate_hz = .{ .integer = 24 },
             .start_index = 12,
         },
         opentime.Ordinate.init(12),
@@ -111,7 +111,7 @@ test "sampling: project_index_dc"
 {
     const result = project_index_dc(
         SampleIndexGenerator{
-            .sample_rate_hz = .{ .Integer = 24 },
+            .sample_rate_hz = .{ .integer = 24 },
             .start_index = 12,
         },
         300,
@@ -219,7 +219,7 @@ pub const Sampling = struct {
                     .{
                         dirname,
                         prefix,
-                        self.index_generator.sample_rate_hz.Integer,
+                        self.index_generator.sample_rate_hz.integer,
                     },
                 )
         );
@@ -317,7 +317,7 @@ test "sampling: samples_overlapping_interval"
         .signal = .sine,
     };
     const index_generator = SampleIndexGenerator{
-        .sample_rate_hz = .{ .Integer = 48000 },
+        .sample_rate_hz = .{ .integer = 48000 },
     };
     const sine_100hz_samples_48khz = try sine_signal_100hz.rasterized(
         allocator,
@@ -360,8 +360,8 @@ pub const URational = struct {
 /// A sampling frequency expressed as an integer or a rational number of
 /// hertz.
 pub const RateSpecifier = union(enum) {
-    Integer: sample_rate_base_t,
-    Rational: URational,
+    integer: sample_rate_base_t,
+    rational: URational,
 
     /// Convert the frequency in hertz to an ordinate.
     pub fn as_ordinate(
@@ -372,8 +372,8 @@ pub const RateSpecifier = union(enum) {
             @as(
                 sample_ordinate_t.InnerType,
                 switch (self) {
-                    inline .Integer => |b| @floatFromInt(b),
-                    inline .Rational => |r| r.as_float(),
+                    inline .integer => |b| @floatFromInt(b),
+                    inline .rational => |r| r.as_float(),
                 },
             ),
         );
@@ -389,8 +389,8 @@ pub const RateSpecifier = union(enum) {
             / @as(
                 sample_ordinate_t.InnerType,
                 switch (self) {
-                    inline .Integer => |b| @floatFromInt(b),
-                    inline .Rational => |r| r.as_float(),
+                    inline .integer => |b| @floatFromInt(b),
+                    inline .rational => |r| r.as_float(),
                 },
             ),
         );
@@ -408,8 +408,8 @@ pub const RateSpecifier = union(enum) {
         );
 
         switch (self) {
-            inline .Integer => |b| try writer.print("{d}", .{b}),
-            inline .Rational => |r|
+            inline .integer => |b| try writer.print("{d}", .{b}),
+            inline .rational => |r|
                 try writer.print("{d}/{d}", .{ r.num, r.den }),
         }
 
@@ -603,7 +603,7 @@ test "sampling: rasterizing the sine"
 
     const sine_100hz_samples_48khz = try sine_signal_100hz.rasterized(
         allocator,
-        .{ .sample_rate_hz = .{ .Integer = 48000 } },
+        .{ .sample_rate_hz = .{ .integer = 48000 } },
         true,
     );
     defer sine_100hz_samples_48khz.deinit(allocator);
@@ -674,7 +674,7 @@ test "sampling: peak_to_peak_distance: sine/48khz sample/100hz signal"
     const sine_100_samples_48khz = try sine_signal_100hz.rasterized(
         allocator,
         .{
-            .sample_rate_hz = .{ .Integer = 48000 },
+            .sample_rate_hz = .{ .integer = 48000 },
         },
         true,
     );
@@ -700,7 +700,7 @@ test "sampling: peak_to_peak_distance: sine/48khz sample/50hz signal"
     const sine_samples_48_50 = try sine_signal_48khz_50.rasterized(
         allocator,
         .{
-            .sample_rate_hz = .{ .Integer = 48000 },
+            .sample_rate_hz = .{ .integer = 48000 },
         },
         true,
     );
@@ -726,7 +726,7 @@ test "sampling: peak_to_peak_distance: sine/96khz sample/100hz signal"
     const sine_samples_96_100 = try sine_signal_100.rasterized(
         allocator,
         .{
-            .sample_rate_hz = .{ .Integer = 96000 },
+            .sample_rate_hz = .{ .integer = 96000 },
         },
         true,
     );
@@ -1337,7 +1337,7 @@ test "sampling: resample from 48khz to 44"
         try sine_signal_48kz_100.rasterized(
             allocator,
             .{
-                .sample_rate_hz = .{ .Integer = 48000 },
+                .sample_rate_hz = .{ .integer = 48000 },
             },
             true,
         )
@@ -1358,7 +1358,7 @@ test "sampling: resample from 48khz to 44"
     const sine_samples_44khz = try resampled_dd(
         allocator,
         sine_samples_48khz_100,
-        .{ .sample_rate_hz = .{ .Integer = 44100 } },
+        .{ .sample_rate_hz = .{ .integer = 44100 } },
     );
     defer sine_samples_44khz.deinit(allocator);
 
@@ -1405,7 +1405,7 @@ test "sampling: transform 48khz samples: ident-2x-ident, then resample to 44.1kh
     const s48 = try samples_48.rasterized(
         allocator,
         .{
-            .sample_rate_hz = .{ .Integer = 48000 },
+            .sample_rate_hz = .{ .integer = 48000 },
         },
         true,
     );
@@ -1501,7 +1501,7 @@ test "sampling: transform 48khz samples: ident-2x-ident, then resample to 44.1kh
     const samples_44 = try resampled_dd(
         allocator,
         samples_48_transformd,
-        .{ .sample_rate_hz = .{ .Integer = 44100 } },
+        .{ .sample_rate_hz = .{ .integer = 44100 } },
     );
     defer samples_44.deinit(allocator);
     if (WRITE_TEST_FILES)
@@ -1557,7 +1557,7 @@ test "sampling: transform 48khz samples with a nonlinear acceleration curve and 
     const s48 = try samples_48.rasterized(
         allocator,
         .{
-            .sample_rate_hz = .{ .Integer = 48000 },
+            .sample_rate_hz = .{ .integer = 48000 },
         },
         true,
     );
@@ -1711,7 +1711,7 @@ test "sampling: transform 48khz samples with a nonlinear acceleration curve and 
     const samples_44 = try resampled_dd(
         allocator,
         samples_48_transformd,
-        .{ .sample_rate_hz = .{ .Integer = 44100 } },
+        .{ .sample_rate_hz = .{ .integer = 44100 } },
     );
     defer samples_44.deinit(allocator);
 
@@ -1757,7 +1757,7 @@ test "sampling: frame phase slide 1: (identity) 0,1,2,3->0,1,2,3"
     const ramp_samples = try ramp_signal.rasterized(
         allocator,
         .{
-            .sample_rate_hz = .{ .Integer = 48000 },
+            .sample_rate_hz = .{ .integer = 48000 },
         },
         false,
     );
@@ -1802,7 +1802,7 @@ test "sampling: serialize a 24hz ramp to disk, to visualize ramp output"
     const ramp_samples = try ramp_signal.rasterized(
         allocator,
         .{
-            .sample_rate_hz = .{ .Integer = 48000 },
+            .sample_rate_hz = .{ .integer = 48000 },
         },
         true,
     );
@@ -1833,7 +1833,7 @@ test "sampling: frame phase slide 1: (time*1 freq*1 phase+0) 0,1,2,3->0,1,2,3"
     const ramp_samples = try ramp_signal.rasterized(
         allocator,
         .{
-            .sample_rate_hz = .{ .Integer = 4 },
+            .sample_rate_hz = .{ .integer = 4 },
         },
         false,
     );
@@ -1856,7 +1856,7 @@ test "sampling: frame phase slide 1: (time*1 freq*1 phase+0) 0,1,2,3->0,1,2,3"
     defer sample_to_output_crv.deinit(std.testing.allocator);
 
     const output_sampling_info: SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 4 },
+        .sample_rate_hz = .{ .integer = 4 },
     };
 
     const transformd_ramp_samples = try transform_resample_linear_dd(
@@ -1893,7 +1893,7 @@ test "sampling: frame phase slide 2: (time*2 bounds*1 freq*1 phase+0) 0,1,2,3->0
     const ramp_samples = try ramp_signal.rasterized(
         allocator,
         .{
-            .sample_rate_hz = .{ .Integer = 4 },
+            .sample_rate_hz = .{ .integer = 4 },
         },
         false,
     );
@@ -1941,7 +1941,7 @@ test "sampling: frame phase slide 2: (time*2 bounds*1 freq*1 phase+0) 0,1,2,3->0
     );
 
     const output_sampling_info: SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 4 },
+        .sample_rate_hz = .{ .integer = 4 },
     };
 
     const output_ramp_samples = try transform_resample_linear_dd(
@@ -1981,7 +1981,7 @@ test "sampling: frame phase slide 2.5: (time*2 bounds*2 freq*1 phase+0) 0,1,2,3-
     const ramp_samples = try ramp_signal.rasterized(
         allocator,
         .{
-            .sample_rate_hz = .{ .Integer = 4 },
+            .sample_rate_hz = .{ .integer = 4 },
         },
         false,
     );
@@ -2034,7 +2034,7 @@ test "sampling: frame phase slide 2.5: (time*2 bounds*2 freq*1 phase+0) 0,1,2,3-
     );
 
     const output_sampling_info: SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 4 },
+        .sample_rate_hz = .{ .integer = 4 },
     };
 
     const output_ramp_samples = try transform_resample_linear_dd(
@@ -2075,7 +2075,7 @@ test "sampling: frame phase slide 3: (time*1 freq*2 phase+0) 0,1,2,3->0,0,1,1..(
     const ramp_samples = try ramp_signal.rasterized(
         allocator,
         .{
-            .sample_rate_hz = .{ .Integer = 4 },
+            .sample_rate_hz = .{ .integer = 4 },
         },
         false,
     );
@@ -2124,7 +2124,7 @@ test "sampling: frame phase slide 3: (time*1 freq*2 phase+0) 0,1,2,3->0,0,1,1..(
     );
 
     const output_sampling_info: SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 8 },
+        .sample_rate_hz = .{ .integer = 8 },
     };
 
     const output_ramp_samples = try transform_resample_linear_dd(
@@ -2170,7 +2170,7 @@ test "sampling: frame phase slide 4: (time*2 freq*1 phase+0.5) 0,1,2,3->0,1,1,2"
     const ramp_samples = try ramp_signal.rasterized(
         allocator,
         .{
-            .sample_rate_hz = .{ .Integer = 4 },
+            .sample_rate_hz = .{ .integer = 4 },
         },
         false,
     );
@@ -2255,7 +2255,7 @@ test "sampling: frame phase slide 4: (time*2 freq*1 phase+0.5) 0,1,2,3->0,1,1,2"
     );
 
     const output_sampling_info: SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 4 },
+        .sample_rate_hz = .{ .integer = 4 },
     };
 
     const output_ramp_samples = try transform_resample_linear_dd(
@@ -2295,7 +2295,7 @@ test "sampling: frame phase slide 5: arbitrary held frames 0,1,2->0,0,0,0,1,1,2,
     const ramp_samples = try ramp_signal.rasterized(
         allocator,
         .{
-            .sample_rate_hz = .{ .Integer = 4 },
+            .sample_rate_hz = .{ .integer = 4 },
         },
         false,
     );
@@ -2379,7 +2379,7 @@ test "sampling: frame phase slide 5: arbitrary held frames 0,1,2->0,0,0,0,1,1,2,
     try std.testing.expectEqual(3, output_to_input_topo.mappings.len);
 
     const output_sampling_info: SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 4 },
+        .sample_rate_hz = .{ .integer = 4 },
     };
 
     const output_ramp_samples = try transform_resample_dd(
@@ -2428,7 +2428,7 @@ test "sampling: wav.zig generator test"
     const s48 = try samples_48.rasterized(
         allocator,
         .{
-            .sample_rate_hz = .{ .Integer = 48000 },
+            .sample_rate_hz = .{ .integer = 48000 },
         },
         true,
     );
@@ -2452,7 +2452,7 @@ test "sampling: transformed leak test"
     const ramp_samples = Sampling{
         .interpolating = false,
         .index_generator = .{
-            .sample_rate_hz = .{ .Integer = 4 },
+            .sample_rate_hz = .{ .integer = 4 },
         },
         .buffer = &buf,
     };
@@ -2473,7 +2473,7 @@ test "sampling: transformed leak test"
     );
 
     const output_sampling_info: SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 8 },
+        .sample_rate_hz = .{ .integer = 8 },
     };
 
     const output_ramp_samples = try transform_resample_linear_dd(
