@@ -121,9 +121,11 @@ pub fn _bezier0(
 {
     return opentime.eval(
         (
+            // zig fmt: off
             "u*u*u * p4"
             ++ " - (p3 * u*u*zmo*3.0)"
             ++ " + (p2 * 3.0 * u * zmo * zmo)"
+            // zig fmt: on
         ),
         .{
             .u = unorm,
@@ -162,9 +164,11 @@ pub fn _bezier0_dual(
     //     - (p1 * zmo3);
     return opentime.eval(
         (
+            // zig fmt: off
             "u*u*u * p4"
             ++ " - (p3 * u*u*zmo*3.0)"
             ++ " + (p2 * 3.0 * u * zmo * zmo)"
+            // zig fmt: on
         ),
         .{
             .u = unorm,
@@ -1398,9 +1402,13 @@ fn _remap(
 ) @TypeOf(t)
 {
     return opentime.eval(
-        "(((t-measure_min)/(measure_max-measure_min))"
-        ++ " * (target_max - target_min)"
-        ++ ") + target_min",
+        (
+            // zig fmt: off
+            "(((t-measure_min)/(measure_max-measure_min))"
+            ++ " * (target_max - target_min)"
+            ++ ") + target_min"
+            // zig fmt: on
+        ),
         .{
             .t = t,
             .measure_min = measure_min,

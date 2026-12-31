@@ -176,14 +176,18 @@ pub const Timecode = struct {
         {
             const drop_per_min = @as(i64, self.rate.drop_frames_per_minute());
             const total_minutes = (
+                // zig fmt: off
                 @as(i64, self.hours) * 60
                 + @as(i64, self.minutes)
+                // zig fmt: on
             );
             // Frames dropped = drop_per_min * (total_minutes -
             // floor(total_minutes/10))
             const drops = (
+                // zig fmt: off
                 drop_per_min
                 * (total_minutes - @divFloor(total_minutes, 10))
+                // zig fmt: on
             );
             total -= drops;
         }

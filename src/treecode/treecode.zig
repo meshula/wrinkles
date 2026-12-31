@@ -19,9 +19,11 @@ pub const Hash = u64;
 pub const l_or_r = enum(u1) { left = 0, right = 1 };
 
 const TREECODE_BINARY_FMT = (
+    // zig fmt: off
     "{b:0>"
     ++ std.fmt.comptimePrint("{d}", .{WORD_BIT_COUNT})
     ++ "}"
+    // zig fmt: on
 );
 
 /// All treecodes start with this code.  Separates the empty 0 bits from the

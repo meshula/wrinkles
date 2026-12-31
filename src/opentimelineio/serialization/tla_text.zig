@@ -1549,6 +1549,7 @@ test "tla_text: errors"
         \\.ratio = 1, .flag = true, .node = .{},
         \\
     ;
+    // zig fmt: off
     const cases = [_]struct { err: ParseError, text: [:0]const u8 }{
         .{ .err = error.MissingField, .text = base },
         .{ .err = error.UnknownField, .text = base ++ ".name = \"\", .bogus = 1" },
@@ -1561,6 +1562,7 @@ test "tla_text: errors"
         .{ .err = error.InvalidMetadataValue, .text = base ++ ".name = \"\", .meta = { \"e\": .enum_value }" },
         .{ .err = error.DuplicateField, .text = base ++ ".name = \"\", .meta = { \"a\": 1, \"a\": 2 }" },
     };
+    // zig fmt: on
     for (cases)
         |case|
     {

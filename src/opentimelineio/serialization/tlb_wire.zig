@@ -346,11 +346,13 @@ fn encode_with(
 test "tlb_wire: varint round trips at every length boundary"
 {
     const allocator = std.testing.allocator;
+    // zig fmt: off
     const values = [_]u64{
         0, 1, 127, 128, 16383, 16384, (1 << 21) - 1, 1 << 21,
         (1 << 32) - 1, 1 << 32, (1 << 63) - 1, 1 << 63,
         std.math.maxInt(u64),
     };
+    // zig fmt: on
     for (values)
         |value|
     {
@@ -487,9 +489,11 @@ test "tlb_wire: truncated input is an error, never a crash"
 test "tlb_wire: hostile lengths and counts are rejected before use"
 {
     // a string claiming 2^64 - 1 bytes
+    // zig fmt: off
     var huge: Reader = .init(&.{
         0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 'x',
     });
+    // zig fmt: on
     try std.testing.expectError(error.LengthExceedsData, huge.read_bytes());
 
     // a list claiming a billion 8-byte items in a 4 byte buffer
@@ -504,6 +508,7 @@ test "tlb_wire: hostile lengths and counts are rejected before use"
 test "tlb_wire: overlong and overflowing varints are rejected"
 {
     // 11 continuation bytes
+    // zig fmt: off
     var long: Reader = .init(&.{
         0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00,
     });
@@ -519,6 +524,7 @@ test "tlb_wire: overlong and overflowing varints are rejected"
     var max: Reader = .init(&.{
         0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01,
     });
+    // zig fmt: on
     try std.testing.expectEqual(
         std.math.maxInt(u64),
         try max.read_varint(),

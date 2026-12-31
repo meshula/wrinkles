@@ -10,6 +10,9 @@ const references = @import("references.zig");
 
 const Handle = references.CompositionItemHandle;
 
+const UNICODE_HEADER_LINE: [61][3]u8 = @splat("═".*);
+const ASCII_HEADER_LINE: [67]u8 = @splat('=');
+
 /// Tree drawing character set - holds string constants for tree rendering.
 /// Use `unicode` or `ascii` constants for the appropriate character set.
 pub const TreeChars = struct {
@@ -26,10 +29,7 @@ pub const TreeChars = struct {
         .last = "\u{2514}\u{2500}\u{2500} ",
         .vertical = "\u{2502}   ",
         .space = "    ",
-        .header_line = (
-            "══════════════════════════════"
-            ++ "═══════════════════════════════"
-        ),
+        .header_line = std.mem.asBytes(&UNICODE_HEADER_LINE),
         .vertical_single = "\u{2502}",
     };
 
@@ -39,10 +39,7 @@ pub const TreeChars = struct {
         .last = "+-- ",
         .vertical = "|   ",
         .space = "    ",
-        .header_line = (
-            "============================================================"
-            ++ "======="
-        ),
+        .header_line = &ASCII_HEADER_LINE,
         .vertical_single = "|",
     };
 };
