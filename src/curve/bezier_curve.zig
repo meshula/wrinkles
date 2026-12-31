@@ -5,7 +5,7 @@
 //! there is an implicit interval spanning -inf to the first formal segment. If
 //! there final formal segment does not end at +inf, there is an implicit
 //! interval spanning the last point in the final formal segment to +inf.
-//! 
+//!
 //! It is a formal requirement that an application supply control points that
 //! satistfy the rules of a function over the input space, in other words, a
 //! Bezier curve cannot contain a 2d Bezier curve segment that has a cusp or a
@@ -30,7 +30,7 @@
 //! constraints, such as colinear tangents on end points, and so on.
 //!
 //! A Bezier with a single segment spanning t1 to t2 therefore looks like this:
-//! 
+//!
 //! ```
 //! -inf ------[---------)------- inf+
 //!            in_1      in_2               input parameterization
@@ -1327,9 +1327,12 @@ pub const Bezier = struct {
         ordinate: opentime.Ordinate,
     ) !Bezier
     {
-        const seg_to_split_index = self.find_segment_index(ordinate) orelse {
-            return error.OutOfBounds;
-        };
+        const seg_to_split_index = (
+            self.find_segment_index(ordinate)
+            orelse {
+                return error.OutOfBounds;
+            }
+        );
 
         const seg_to_split = self.segments[seg_to_split_index];
 
@@ -1479,9 +1482,12 @@ pub const Bezier = struct {
                         and (u < 1 - 0.000001)
                     )
                     {
-                        var split_segments = seg.split_at(u) orelse {
-                            continue;
-                        };
+                        var split_segments = (
+                            seg.split_at(u)
+                            orelse {
+                                continue;
+                            }
+                        );
 
                         try result_segments.insertSlice(
                             allocator,
@@ -1616,7 +1622,7 @@ pub const Bezier = struct {
     }
 
     /// returns a copy of self, trimmed by bounds.  If bounds are greater than
-    /// the bounds of the existing curve, an unaltered copy is returned.  
+    /// the bounds of the existing curve, an unaltered copy is returned.
     /// Otherwise the curve is copied, and trimmed to fit the bounds.
     pub fn trimmed_in_input_space(
         self: @This(),
@@ -2190,10 +2196,12 @@ fn write_text_to_file(
     to_fpath: []const u8,
 ) !void
 {
-    const file = try std.Io.Dir.cwd().createFile(
-        io,
-        to_fpath,
-        .{ .read = true },
+    const file = (
+        try std.Io.Dir.cwd().createFile(
+            io,
+            to_fpath,
+            .{ .read = true },
+        )
     );
     defer file.close(io);
 
@@ -2819,16 +2827,20 @@ test "Bezier: trimmed_in_input_space"
         for (test_data, 0..)
             |td, td_ind|
         {
-            errdefer {
-                const crv_str = ident.debug_json_str(allocator)
-                catch "ERRMAKESTRING";
+            errdefer
+            {
+                const crv_str = (
+                    ident.debug_json_str(allocator)
+                    catch "ERRMAKESTRING"
+                );
                 defer allocator.free(crv_str);
                 const crv_extents = ident.extents();
 
                 std.debug.print(
                     (
-                        "test curve:{d}\n  {s}\n  extents: (({d}, {d}), "
-                        ++ "({d}, {d}))\n"
+                        "test curve:{d}\n"
+                        ++ "  {s}\n"
+                        ++ "  extents: (({d}, {d}), ({d}, {d}))\n"
                     ),
                     .{
                         crv_ind,
@@ -2842,8 +2854,8 @@ test "Bezier: trimmed_in_input_space"
                 std.debug.print("  Error on iteration: {d}\n", .{td_ind});
                 std.debug.print(
                     (
-                        "    trim_range: ({d}, {d})\n    result_extents: "
-                        ++ "({d}, {d})\n"
+                        "    trim_range: ({d}, {d})\n"
+                        ++ "    result_extents: ({d}, {d})\n"
                     ),
                     .{
                         td.trim_range.start,
@@ -2860,7 +2872,8 @@ test "Bezier: trimmed_in_input_space"
             defer trimmed_curve.deinit(allocator);
 
             const trimmed_extents = trimmed_curve.extents();
-            errdefer {
+            errdefer
+            {
                 std.debug.print(
                     "    measured result_extents: ({d}, {d}), ({d}, {d})\n",
                     .{
@@ -2942,8 +2955,10 @@ test "Bezier: project_affine"
                 );
 
                 errdefer std.log.err(
-                    "\nseg: {} pt: {} ({d:.2}, {d:.2})\n"
-                    ++ "computed: ({d:.2}, {d:.2})\n\n",
+                    (
+                        "\nseg: {} pt: {} ({d:.2}, {d:.2})\n"
+                        ++ "computed: ({d:.2}, {d:.2})\n\n"
+                    ),
                     .{
                         t_seg_index,
                         pt_index,
@@ -3061,8 +3076,10 @@ test "join_bez_aff_unbounded"
                     result.segments[t_seg_index].points()[pt_index]
                 );
                 errdefer std.debug.print(
-                    "\nseg: {} pt: {} ({d:.2}, {d:.2})\n"
-                    ++ "computed: ({d:.2}, {d:.2})\n\n",
+                    (
+                        "\nseg: {} pt: {} ({d:.2}, {d:.2})\n"
+                        ++ "computed: ({d:.2}, {d:.2})\n\n"
+                    ),
                     .{
                         t_seg_index,
                         pt_index,
@@ -3210,7 +3227,8 @@ test "Bezier: split_on_critical_points symmetric about the origin"
 
             const zig_splits = maybe_zig_splits.?;
 
-            errdefer {
+            errdefer
+            {
                 std.debug.print("\n---\nc left:\n", .{});
                 for (c_split_l.p)
                     |p|

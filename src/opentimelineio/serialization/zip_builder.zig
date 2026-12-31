@@ -74,39 +74,46 @@ pub const ZipBuilder = struct {
             orelse @as(u32, @intCast(entry.data.len))
         );
         const crc32 = (
-            entry.maybe_crc32 orelse std.hash.Crc32.hash(entry.data)
+            entry.maybe_crc32
+            orelse std.hash.Crc32.hash(entry.data)
         );
         const flags: u16 = if (entry.encrypted) 1 else 0;
         const local_mod_time = entry.maybe_local_mod_time orelse 0;
-        const offset = entry.maybe_shared_offset orelse offset_blk: {
-            const offset: u32 = @intCast(self.entries.written().len);
-            try self.entries.writer.writeStruct(
-                zip.LocalFileHeader{
-                    .signature = zip.local_file_header_sig,
-                    .version_needed_to_extract = 20,
-                    .flags = @bitCast(flags),
-                    .compression_method = entry.method,
-                    .last_modification_time = local_mod_time,
-                    .last_modification_date = 0,
-                    .crc32 = crc32,
-                    .compressed_size = @intCast(entry.data.len),
-                    .uncompressed_size = uncompressed_size,
-                    .filename_len = @intCast(entry.name.len),
-                    .extra_len = @intCast(entry.extra.len),
-                },
-                .little,
-            );
-            try self.entries.writer.writeAll(entry.name);
-            try self.entries.writer.writeAll(entry.extra);
-            try self.entries.writer.writeAll(entry.data);
-            break :offset_blk offset;
-        };
+        const offset = (
+            entry.maybe_shared_offset
+            orelse offset_blk: {
+                const offset: u32 = @intCast(self.entries.written().len);
+                try self.entries.writer.writeStruct(
+                    zip.LocalFileHeader{
+                        .signature = zip.local_file_header_sig,
+                        .version_needed_to_extract = 20,
+                        .flags = @bitCast(flags),
+                        .compression_method = entry.method,
+                        .last_modification_time = local_mod_time,
+                        .last_modification_date = 0,
+                        .crc32 = crc32,
+                        .compressed_size = @intCast(entry.data.len),
+                        .uncompressed_size = uncompressed_size,
+                        .filename_len = @intCast(entry.name.len),
+                        .extra_len = @intCast(entry.extra.len),
+                    },
+                    .little,
+                );
+                try self.entries.writer.writeAll(entry.name);
+                try self.entries.writer.writeAll(entry.extra);
+                try self.entries.writer.writeAll(entry.data);
+                break :offset_blk offset;
+            }
+        );
         // a ZIP64 field (id 1) holding the local header offset
         var zip64_extra: [12]u8 = undefined;
         const central_extra: []const u8 = blk: {
-            const zip64_offset = entry.maybe_zip64_local_offset orelse {
-                break :blk entry.extra;
-            };
+            const zip64_offset = (
+                entry.maybe_zip64_local_offset
+                orelse {
+                    break :blk entry.extra;
+                }
+            );
             std.mem.writeInt(u16, zip64_extra[0..2], 1, .little);
             std.mem.writeInt(u16, zip64_extra[2..4], 8, .little);
             std.mem.writeInt(u64, zip64_extra[4..12], zip64_offset, .little);
@@ -188,13 +195,15 @@ test "zip_builder: entries, comments and extra fields round trip"
 
     const end_record = std.mem.bytesAsValue(
         zip.EndRecord,
-        bytes[bytes.len - "archive".len - @sizeOf(zip.EndRecord) ..][0..@sizeOf(
-            zip.EndRecord,
-        )],
+        (
+            bytes[bytes.len - "archive".len - @sizeOf(zip.EndRecord)..][0..@sizeOf(
+                zip.EndRecord,
+            )]
+        ),
     );
     try std.testing.expectEqual(1, end_record.record_count_total);
     try std.testing.expectEqual(7, end_record.comment_len);
-    try std.testing.expectEqualStrings("archive", bytes[bytes.len - 7 ..]);
+    try std.testing.expectEqualStrings("archive", bytes[bytes.len - 7..]);
     // the local header carries the correct CRC of the data
     const local = std.mem.bytesAsValue(
         zip.LocalFileHeader,

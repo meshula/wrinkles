@@ -50,7 +50,8 @@ pub const CURRENT_SCHEMA_VERSION: u32 = 2;
 // 3. Add a golden pair under `test_files/versioning/`
 //    (`vN-1_<name>.tla` <-> `vN_<name>.tla`).
 // 4. If the TLB change is not append-only (see tlb_layout.golden.txt), keep
-//    the old document types and convert with them (see `binary.OLDEST_READABLE_SCHEMA_VERSION`).
+//    the old document types and convert with them (see
+//    `binary.OLDEST_READABLE_SCHEMA_VERSION`).
 
 /// Errors produced when moving data between schema versions.
 pub const VersionError = error{
@@ -157,24 +158,30 @@ pub fn upgrade_table_problem(
             if (step.to != step.from + 1)
             {
                 return std.fmt.comptimePrint(
-                    "upgrade step {d} -> {d} does not advance exactly one "
-                    ++ "version",
+                    (
+                        "upgrade step {d} -> {d} does not advance exactly "
+                        ++ "one version"
+                    ),
                     .{ step.from, step.to },
                 );
             }
             if (step.from < oldest_version)
             {
                 return std.fmt.comptimePrint(
-                    "upgrade step {d} -> {d} starts before the oldest "
-                    ++ "readable version {d}",
+                    (
+                        "upgrade step {d} -> {d} starts before the oldest "
+                        ++ "readable version {d}"
+                    ),
                     .{ step.from, step.to, oldest_version },
                 );
             }
             if (step.to > latest_version)
             {
                 return std.fmt.comptimePrint(
-                    "upgrade step {d} -> {d} goes past the current "
-                    ++ "version {d}",
+                    (
+                        "upgrade step {d} -> {d} goes past the current "
+                        ++ "version {d}"
+                    ),
                     .{ step.from, step.to, latest_version },
                 );
             }
@@ -194,9 +201,11 @@ pub fn upgrade_table_problem(
             if (count != 1)
             {
                 return std.fmt.comptimePrint(
-                    "upgrade table must have exactly one {d} -> {d} step "
-                    ++ "(found {d}); use `.none` if no data changes are "
-                    ++ "needed",
+                    (
+                        "upgrade table must have exactly one {d} -> {d} step "
+                        ++ "(found {d}); use `.none` if no data changes are "
+                        ++ "needed"
+                    ),
                     .{ v, v + 1, count },
                 );
             }
@@ -227,16 +236,20 @@ pub fn downgrade_table_problem(
             if (step.from != step.to + 1)
             {
                 return std.fmt.comptimePrint(
-                    "downgrade step {d} -> {d} does not go back exactly one "
-                    ++ "version",
+                    (
+                        "downgrade step {d} -> {d} does not go back exactly "
+                        ++ "one version"
+                    ),
                     .{ step.from, step.to },
                 );
             }
             if (step.from > latest_version)
             {
                 return std.fmt.comptimePrint(
-                    "downgrade step {d} -> {d} starts past the current "
-                    ++ "version {d}",
+                    (
+                        "downgrade step {d} -> {d} starts past the current "
+                        ++ "version {d}"
+                    ),
                     .{ step.from, step.to, latest_version },
                 );
             }

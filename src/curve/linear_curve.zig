@@ -232,9 +232,10 @@ pub fn LinearOf(
                 const slope = self.slope_kind();
                 if (
                     slope == .flat
-                    and (self.extents_input() orelse return .out_of_bounds).overlaps(
-                        input_ord,
-                    )
+                    and (self.extents_input() orelse return .out_of_bounds)
+                        .overlaps(
+                            input_ord,
+                        )
                 )
                 {
                     const self_ob = (
@@ -258,11 +259,12 @@ pub fn LinearOf(
                     |index|
                 {
                     return .{
-                        .success_ordinate = bezier_math.output_at_input_between(
-                            input_ord,
-                            self.knots[index],
-                            self.knots[index + 1],
-                        ),
+                        .success_ordinate = bezier_math
+                            .output_at_input_between(
+                                input_ord,
+                                self.knots[index],
+                                self.knots[index + 1],
+                            ),
                     };
                 }
 
@@ -300,11 +302,12 @@ pub fn LinearOf(
                     |indices|
                 {
                     return .{
-                        .success_ordinate = bezier_math.input_at_output_between(
-                            output_ord,
-                            self.knots[indices.lt_output],
-                            self.knots[indices.gt_output],
-                        ),
+                        .success_ordinate = bezier_math
+                            .input_at_output_between(
+                                output_ord,
+                                self.knots[indices.lt_output],
+                                self.knots[indices.gt_output],
+                            ),
                     };
                 }
 
@@ -355,7 +358,10 @@ pub fn LinearOf(
                 const first_point = (
                     if (opentime.gteq(input_bounds.start, ext.start)) ControlPointType{
                         .in = input_bounds.start,
-                        .out = try self.output_at_input(input_bounds.start).ordinate(),
+                        .out = (
+                            try self.output_at_input(input_bounds.start)
+                                .ordinate()
+                        ),
                     }
                     else self.knots[0]
                 );
@@ -364,7 +370,10 @@ pub fn LinearOf(
                 const last_point = (
                     if (opentime.lt(input_bounds.end, ext.end)) ControlPointType{
                         .in = input_bounds.end,
-                        .out = try self.output_at_input(input_bounds.end).ordinate(),
+                        .out = (
+                            try self.output_at_input(input_bounds.end)
+                                .ordinate()
+                        ),
                     }
                     else self.extents().?[1]
                 );
@@ -440,7 +449,10 @@ pub fn LinearOf(
 
                 const first_point = (
                     if (opentime.gteq(output_bounds.start, ext.start)) ControlPointType{
-                        .in = try self.input_at_output(output_bounds.start).ordinate(),
+                        .in = (
+                            try self.input_at_output(output_bounds.start)
+                                .ordinate()
+                        ),
                         .out = output_bounds.start,
                     }
                     else knots.items[0]
@@ -449,7 +461,10 @@ pub fn LinearOf(
 
                 const last_point = (
                     if (opentime.lt(output_bounds.end, ext.end)) ControlPointType{
-                        .in = try self.input_at_output(output_bounds.end).ordinate(),
+                        .in = (
+                            try self.input_at_output(output_bounds.end)
+                                .ordinate()
+                        ),
                         .out = output_bounds.end,
                     }
                     else knots.items[knots.items.len - 1]
@@ -504,7 +519,7 @@ pub fn LinearOf(
             /// Split this curve on any points' input ordiantes that are
             /// between the boundaries.
             ///
-            /// Assumes that th `input_points_to_split_on` are sorted.  
+            /// Assumes that th `input_points_to_split_on` are sorted.
             ///
             /// Caller owns the memory.  Always returns freshly allocated data
             /// even if no splits occured.
@@ -518,7 +533,6 @@ pub fn LinearOf(
                 const ib = (self.extents_input() orelse return &.{});
 
                 if (
-                    
                     // empty
                     input_points.len == 0
                     // out of range
@@ -1123,7 +1137,8 @@ test "Linear: to Monotonic Test"
         const monotonic_curves = (
             try t.curve.split_at_critical_points(allocator)
         );
-        defer {
+        defer
+        {
             for (monotonic_curves)
                 |mc|
             {
@@ -1154,10 +1169,13 @@ pub fn join(
     const a2b_b_extents = (curves.a2b.extents_output() orelse return .empty);
     const b2c_b_extents = (curves.b2c.extents_input() orelse return .empty);
 
-    const b_bounds = opentime.interval.intersect(
-        a2b_b_extents,
-        b2c_b_extents,
-    ) orelse return .empty;
+    const b_bounds = (
+        opentime.interval.intersect(
+            a2b_b_extents,
+            b2c_b_extents,
+        )
+        orelse return .empty
+    );
 
     // trim curves to domain
     const a2b_trimmed = (
@@ -1181,8 +1199,7 @@ pub fn join(
     var cursor_b2c: usize = 0;
 
     const total_possible_knots = (
-        a2b_trimmed.knots.len
-        + b2c_trimmed.knots.len
+        a2b_trimmed.knots.len + b2c_trimmed.knots.len
     );
 
     var result_knots: std.ArrayList(control_point.ControlPoint) = .empty;
@@ -1270,7 +1287,8 @@ test "Linear: Join ident -> held"
 
     const ident_monos = (try ident.split_at_critical_points(allocator));
     const held_monos = (try held.split_at_critical_points(allocator));
-    defer {
+    defer
+    {
         ident_monos[0].deinit(allocator);
         allocator.free(ident_monos);
         held_monos[0].deinit(allocator);
@@ -1353,7 +1371,8 @@ test "Linear: Join held -> non-ident"
 
     const doubler_monos = (try doubler.split_at_critical_points(allocator));
     const held_monos = (try held.split_at_critical_points(allocator));
-    defer {
+    defer
+    {
         doubler_monos[0].deinit(allocator);
         allocator.free(doubler_monos);
         held_monos[0].deinit(allocator);
@@ -1425,7 +1444,8 @@ test "Linear: Monotonic Trimmed Input"
     defer ident.deinit(allocator);
 
     const ident_monos = (try ident.split_at_critical_points(allocator));
-    defer {
+    defer
+    {
         for (ident_monos)
             |m|
         {
@@ -1531,7 +1551,8 @@ test "Linear: Monotonic Trimmed Output"
     defer ident.deinit(allocator);
 
     const ident_monos = (try ident.split_at_critical_points(allocator));
-    defer {
+    defer
+    {
         for (ident_monos)
             |m|
         {
@@ -1692,7 +1713,8 @@ test "Linear.Monotonic.split_at_each_input_ord"
         allocator,
         input_ords,
     );
-    defer {
+    defer
+    {
         for (new_curves)
             |m|
         {
@@ -2032,7 +2054,8 @@ test "split: bug"
             .init(11),
         },
     );
-    defer {
+    defer
+    {
         for (split_curves)
             |crv|
         {

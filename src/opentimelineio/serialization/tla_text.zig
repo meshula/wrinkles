@@ -47,17 +47,20 @@ pub const WriteError = (
     || error{InvalidMetadataValue}
 );
 
-pub const ParseError = ConversionError || error{
-    UnexpectedCharacter,
-    UnknownField,
-    DuplicateField,
-    MissingField,
-    InvalidNumber,
-    InvalidString,
-    InvalidTag,
-    WrongArrayLength,
-    InvalidMetadataValue,
-};
+pub const ParseError = (
+    ConversionError
+    || error{
+        UnexpectedCharacter,
+        UnknownField,
+        DuplicateField,
+        MissingField,
+        InvalidNumber,
+        InvalidString,
+        InvalidTag,
+        WrongArrayLength,
+        InvalidMetadataValue,
+    }
+);
 
 /// Where parsing failed (1-based).
 pub const Diagnostics = struct {
@@ -67,11 +70,13 @@ pub const Diagnostics = struct {
 
 const INDENT = "    ";
 
-const JSON_KEYWORDS: std.StaticStringMap(std.json.Value) = .initComptime(.{
-    .{ "null", .null },
-    .{ "true", std.json.Value{ .bool = true } },
-    .{ "false", std.json.Value{ .bool = false } },
-});
+const JSON_KEYWORDS: std.StaticStringMap(std.json.Value) = .initComptime(
+    .{
+        .{ "null", .null },
+        .{ "true", std.json.Value{ .bool = true } },
+        .{ "false", std.json.Value{ .bool = false } },
+    },
+);
 
 // ----------------------------------------------------------------------------
 // Rules
@@ -159,7 +164,10 @@ pub fn write_with(
         return write_with(writer, try rules.to_file(T, value), rules);
     }
 
-    if (@typeInfo(T) == .@"struct" and T != std.json.ObjectMap)
+    if (
+        @typeInfo(T) == .@"struct"
+        and T != std.json.ObjectMap
+    )
     {
         try write_fields(writer, value, 0, rules);
     }
@@ -201,14 +209,20 @@ fn write_fields(
             .optional => field_value == null,
             else => false,
         };
-        const at_default = Rules.omit_defaults and (
-            if (comptime attrs.defaultValue(FieldType))
-                |default|
-                is_default(field_value, default)
-            else
-                false
+        const at_default = (
+            Rules.omit_defaults
+            and (
+                if (comptime attrs.defaultValue(FieldType))
+                    |default|
+                    is_default(field_value, default)
+                else
+                    false
+            )
         );
-        if (!is_null and !at_default)
+        if (
+            !is_null
+            and !at_default
+        )
         {
             try write_indent(writer, level);
             try write_tag(writer, comptime Rules.field_name(name));
@@ -228,9 +242,15 @@ pub fn is_default(
 {
     return switch (@typeInfo(@TypeOf(value))) {
         .bool, .int, .float, .@"enum" => value == default,
-        .pointer => |ptr| ptr.size == .slice and (
-            if (ptr.child == u8) std.mem.eql(u8, value, default)
-            else value.len == 0 and default.len == 0
+        .pointer => |ptr| (
+            ptr.size == .slice
+            and (
+                if (ptr.child == u8) std.mem.eql(u8, value, default)
+                else (
+                    value.len == 0
+                    and default.len == 0
+                )
+            )
         ),
         else => false,
     };
@@ -260,7 +280,7 @@ fn write_value(
 
     switch (@typeInfo(T)) {
         .bool, .int, .float, .comptime_int, .comptime_float => {
-            try writer.print("{}", .{ value });
+            try writer.print("{}", .{value});
         },
         .@"enum" => {
             try write_tag(writer, @tagName(value));
@@ -276,33 +296,36 @@ fn write_value(
                 try writer.writeAll("null");
             }
         },
-        .pointer => |ptr| switch (ptr.size) {
-            .slice => {
-                if (ptr.child == u8)
-                {
-                    try write_string(writer, value);
-                }
-                else
-                {
-                    try write_items(
-                        writer,
-                        value,
-                        level,
-                        is_number(Rules.File(ptr.child)),
-                        rules,
-                    );
-                }
+        .pointer => |ptr|
+            switch (ptr.size) {
+                .slice => {
+                    if (ptr.child == u8)
+                    {
+                        try write_string(writer, value);
+                    }
+                    else
+                    {
+                        try write_items(
+                            writer,
+                            value,
+                            level,
+                            is_number(Rules.File(ptr.child)),
+                            rules,
+                        );
+                    }
+                },
+                .one => try write_value(writer, value.*, level, rules),
+                else =>
+                    @compileError("unsupported pointer: " ++ @typeName(T)),
             },
-            .one => try write_value(writer, value.*, level, rules),
-            else => @compileError("unsupported pointer: " ++ @typeName(T)),
-        },
-        .array => |arr| try write_items(
-            writer,
-            &value,
-            level,
-            is_number(Rules.File(arr.child)),
-            rules,
-        ),
+        .array => |arr|
+            try write_items(
+                writer,
+                &value,
+                level,
+                is_number(Rules.File(arr.child)),
+                rules,
+            ),
         .@"struct" => {
             if (@typeInfo(T).@"struct".field_names.len == 0)
             {
@@ -343,7 +366,10 @@ fn write_tag(
 ) WriteError!void
 {
     try writer.writeAll(".");
-    if (name.len > 0 and ident_len(name) == name.len)
+    if (
+        name.len > 0
+        and ident_len(name) == name.len
+    )
     {
         try writer.writeAll(name);
     }
@@ -385,7 +411,7 @@ fn write_string(
     // optimization: skip the escaper when there is nothing to escape
     if (might_need_escape(str))
     {
-        try writer.print("\"{f}\"", .{ std.zig.fmtString(str) });
+        try writer.print("\"{f}\"", .{std.zig.fmtString(str)});
         return;
     }
     try writer.writeByte('"');
@@ -409,7 +435,12 @@ fn might_need_escape(
     for (str)
         |byte|
     {
-        if (byte < 0x20 or byte == '"' or byte == '\\' or byte >= 0x7f)
+        if (
+            byte < 0x20
+            or byte == '"'
+            or byte == '\\'
+            or byte >= 0x7f
+        )
         {
             return true;
         }
@@ -475,13 +506,13 @@ fn write_json(
 {
     switch (value) {
         .null => try writer.writeAll("null"),
-        .bool => |b| try writer.print("{}", .{ b }),
-        .integer => |i| try writer.print("{}", .{ i }),
+        .bool => |b| try writer.print("{}", .{b}),
+        .integer => |i| try writer.print("{}", .{i}),
         .float => |f| {
             // keep a float a float when read back (the buffer holds the
             // longest decimal expansion of any f64: 1e308 has 309 digits)
             var buf: [std.fmt.float.bufferSize(.decimal, f64)]u8 = undefined;
-            const text = std.fmt.bufPrint(&buf, "{}", .{ f }) catch unreachable;
+            const text = std.fmt.bufPrint(&buf, "{}", .{f}) catch unreachable;
             try writer.writeAll(text);
             if (std.mem.indexOfAny(u8, text, ".eEn") == null)
             {
@@ -568,16 +599,17 @@ pub fn parse_with(
             else null
         ),
     };
-    return parser.parse_document(T, rules) catch
-        |err|
-    {
-        if (maybe_diagnostics)
-            |diagnostics|
-        {
-            diagnostics.* = parser.position();
+    return (
+        parser.parse_document(T, rules)
+        catch |err| {
+            if (maybe_diagnostics)
+                |diagnostics|
+            {
+                diagnostics.* = parser.position();
+            }
+            return err;
         }
-        return err;
-    };
+    );
 }
 
 /// The source text of the value of the root field `name` (e.g.
@@ -595,16 +627,17 @@ pub fn root_field_span(
 ) ParseError!?[]const u8
 {
     var parser: Parser = .{ .allocator = allocator, .source = source };
-    return parser.find_root_field(name) catch
-        |err|
-    {
-        if (maybe_diagnostics)
-            |diagnostics|
-        {
-            diagnostics.* = parser.position();
+    return (
+        parser.find_root_field(name)
+        catch |err| {
+            if (maybe_diagnostics)
+                |diagnostics|
+            {
+                diagnostics.* = parser.position();
+            }
+            return err;
         }
-        return err;
-    };
+    );
 }
 
 /// Parse the value at `span` (a slice of `source`, e.g. from
@@ -626,16 +659,17 @@ pub fn parse_span(
         .index = @intFromPtr(span.ptr) - @intFromPtr(source.ptr),
         .maybe_json_allocator = maybe_json_allocator,
     };
-    return parser.parse_value(T, NoRules{}) catch
-        |err|
-    {
-        if (maybe_diagnostics)
-            |diagnostics|
-        {
-            diagnostics.* = parser.position();
+    return (
+        parser.parse_value(T, NoRules{})
+        catch |err| {
+            if (maybe_diagnostics)
+                |diagnostics|
+            {
+                diagnostics.* = parser.position();
+            }
+            return err;
         }
-        return err;
-    };
+    );
 }
 
 const Parser = struct {
@@ -737,10 +771,11 @@ const Parser = struct {
         self.skip_whitespace();
         const braced = std.mem.startsWith(u8, self.rest(), ".{");
         const result = (
-            if (@typeInfo(T) == .@"struct" and !braced)
-                try self.parse_fields(T, 0, rules)
-            else
-                try self.parse_value(T, rules)
+            if (
+                @typeInfo(T) == .@"struct"
+                and !braced
+            ) try self.parse_fields(T, 0, rules)
+            else try self.parse_value(T, rules)
         );
         self.skip_whitespace();
         if (self.peek() != 0)
@@ -750,7 +785,7 @@ const Parser = struct {
         return result;
     }
 
-    // --- lexing helpers -----------------------------------------------------
+    // --- lexing helpers ----------------------------------------------------
 
     fn rest(
         self: *const Parser,
@@ -780,7 +815,10 @@ const Parser = struct {
                     {
                         return;
                     }
-                    while (self.peek() != '\n' and self.peek() != 0)
+                    while (
+                        self.peek() != '\n'
+                        and self.peek() != 0
+                    )
                     {
                         self.index += 1;
                     }
@@ -796,7 +834,10 @@ const Parser = struct {
     ) ParseError!void
     {
         self.skip_whitespace();
-        if (self.peek() != char or char == 0)
+        if (
+            self.peek() != char
+            or char == 0
+        )
         {
             return error.UnexpectedCharacter;
         }
@@ -813,7 +854,10 @@ const Parser = struct {
     ) ParseError!bool
     {
         self.skip_whitespace();
-        if (!first.* and self.peek() != close)
+        if (
+            !first.*
+            and self.peek() != close
+        )
         {
             try self.expect(',');
             self.skip_whitespace();
@@ -890,17 +934,22 @@ const Parser = struct {
             const literal = try self.scan_quoted();
             if (std.mem.indexOfScalar(u8, literal, '\\') == null)
             {
-                const content = literal[1 .. literal.len - 1];
-                return if (copy) try allocator.dupe(u8, content) else content;
+                const content = literal[1..literal.len - 1];
+                return (
+                    if (copy) try allocator.dupe(u8, content)
+                    else content
+                );
             }
-            return std.zig.string_literal.parseAlloc(
-                allocator,
-                literal,
-            )
-            catch |err| switch (err) {
-                error.OutOfMemory => error.OutOfMemory,
-                else => error.InvalidString,
-            };
+            return (
+                std.zig.string_literal.parseAlloc(
+                    allocator,
+                    literal,
+                )
+                catch |err| switch (err) {
+                    error.OutOfMemory => error.OutOfMemory,
+                    else => error.InvalidString,
+                }
+            );
         }
 
         var result: std.ArrayList(u8) = .empty;
@@ -961,14 +1010,17 @@ const Parser = struct {
         }
         self.index += 2;
         const start = self.index;
-        while (self.peek() != '\n' and self.peek() != 0)
+        while (
+            self.peek() != '\n'
+            and self.peek() != 0
+        )
         {
             self.index += 1;
         }
         return std.mem.trimEnd(u8, self.source[start..self.index], "\r");
     }
 
-    // --- typed values -------------------------------------------------------
+    // --- typed values ------------------------------------------------------
 
     fn parse_value(
         self: *Parser,
@@ -1017,12 +1069,20 @@ const Parser = struct {
                 }
                 return error.UnexpectedCharacter;
             },
-            .int => return std.fmt.parseInt(T, self.word(), 0) catch {
-                return error.InvalidNumber;
-            },
-            .float => return std.fmt.parseFloat(T, self.word()) catch {
-                return error.InvalidNumber;
-            },
+            .int =>
+                return (
+                    std.fmt.parseInt(T, self.word(), 0)
+                    catch {
+                        return error.InvalidNumber;
+                    }
+                ),
+            .float =>
+                return (
+                    std.fmt.parseFloat(T, self.word())
+                    catch {
+                        return error.InvalidNumber;
+                    }
+                ),
             .optional => |opt| {
                 self.skip_whitespace();
                 if (std.mem.startsWith(u8, self.rest(), "null"))
@@ -1037,9 +1097,12 @@ const Parser = struct {
                 return try self.parse_value(opt.child, rules);
             },
             .@"enum" => {
-                return std.meta.stringToEnum(T, try self.tag()) orelse {
-                    return error.InvalidTag;
-                };
+                return (
+                    std.meta.stringToEnum(T, try self.tag())
+                    orelse {
+                        return error.InvalidTag;
+                    }
+                );
             },
             .@"union" => return try self.parse_union(T, rules),
             .@"struct" => {
@@ -1047,21 +1110,23 @@ const Parser = struct {
                 try self.expect('{');
                 return try self.parse_fields(T, '}', rules);
             },
-            .pointer => |ptr| switch (ptr.size) {
-                .slice => {
-                    if (ptr.child == u8)
-                    {
-                        return try self.parse_string();
-                    }
-                    return try self.parse_slice(ptr.child, rules);
+            .pointer => |ptr|
+                switch (ptr.size) {
+                    .slice => {
+                        if (ptr.child == u8)
+                        {
+                            return try self.parse_string();
+                        }
+                        return try self.parse_slice(ptr.child, rules);
+                    },
+                    .one => {
+                        const result = try self.allocator.create(ptr.child);
+                        result.* = try self.parse_value(ptr.child, rules);
+                        return result;
+                    },
+                    else =>
+                        @compileError("unsupported pointer: " ++ @typeName(T)),
                 },
-                .one => {
-                    const result = try self.allocator.create(ptr.child);
-                    result.* = try self.parse_value(ptr.child, rules);
-                    return result;
-                },
-                else => @compileError("unsupported pointer: " ++ @typeName(T)),
-            },
             .array => |arr| {
                 const items = try self.parse_slice(arr.child, rules);
                 errdefer self.free_json([]arr.child, items);
@@ -1136,7 +1201,10 @@ const Parser = struct {
                 |field_name, FieldType, index|
             {
                 const file_name = comptime Rules.field_name(field_name);
-                if (!found and std.mem.eql(u8, name, file_name))
+                if (
+                    !found
+                    and std.mem.eql(u8, name, file_name)
+                )
                 {
                     if (seen.isSet(index))
                     {
@@ -1155,12 +1223,8 @@ const Parser = struct {
             }
         }
 
-        inline for (
-            info.field_names,
-            info.field_types,
-            info.field_attrs,
-            0..,
-        ) |field_name, FieldType, attrs, index|
+        inline for (info.field_names, info.field_types, info.field_attrs, 0..)
+            |field_name, FieldType, attrs, index|
         {
             if (!seen.isSet(index))
             {
@@ -1201,7 +1265,7 @@ const Parser = struct {
         return try items.toOwnedSlice(self.allocator);
     }
 
-    // --- metadata (std.json.Value) ------------------------------------------
+    // --- metadata (std.json.Value) -----------------------------------------
 
     fn parse_json(
         self: *Parser,
@@ -1220,7 +1284,10 @@ const Parser = struct {
                 while (try self.next_item('}', &first))
                 {
                     const key = try self.parse_string_with(allocator, owned);
-                    errdefer if (owned) allocator.free(key);
+                    errdefer if (owned)
+                    {
+                        allocator.free(key);
+                    };
                     try self.expect(':');
                     if (result.object.contains(key))
                     {
@@ -1245,9 +1312,12 @@ const Parser = struct {
                 }
                 return result;
             },
-            '"', '\\' => return .{
-                .string = try self.parse_string_with(allocator, owned),
-            },
+            '"',
+            '\\',
+            =>
+                return .{
+                    .string = try self.parse_string_with(allocator, owned),
+                },
             else => {},
         }
 
@@ -1266,7 +1336,10 @@ const Parser = struct {
         const is_hex = std.mem.startsWith(u8, digits, "0x");
         const is_float = (
             std.mem.indexOfScalar(u8, digits, '.') != null
-            or (!is_hex and std.mem.indexOfAny(u8, digits, "eE") != null)
+            or (
+                !is_hex
+                and std.mem.indexOfAny(u8, digits, "eE") != null
+            )
             or std.ascii.startsWithIgnoreCase(digits, "inf")
             or std.ascii.startsWithIgnoreCase(digits, "nan")
         );
@@ -1277,15 +1350,19 @@ const Parser = struct {
             {
                 return .{ .integer = integer };
             }
-            else |_| {}
+            else |_|
+            {}
         }
-        const float = std.fmt.parseFloat(f64, text) catch {
-            return error.InvalidMetadataValue;
-        };
+        const float = (
+            std.fmt.parseFloat(f64, text)
+            catch {
+                return error.InvalidMetadataValue;
+            }
+        );
         return .{ .float = float };
     }
 
-    // --- skipping -----------------------------------------------------------
+    // --- skipping ----------------------------------------------------------
 
     /// Consume a string without unescaping or copying it.
     fn skip_string(
@@ -1303,8 +1380,7 @@ const Parser = struct {
             return error.UnexpectedCharacter;
         }
         while (try self.next_multiline() != null)
-        {
-        }
+        {}
     }
 
     /// Consume any one value without building it.
@@ -1315,7 +1391,10 @@ const Parser = struct {
         self.skip_whitespace();
         switch (self.peek()) {
             '.', '{' => {
-                if (self.peek() == '.' and self.source[self.index + 1] != '{')
+                if (
+                    self.peek() == '.'
+                    and self.source[self.index + 1] != '{'
+                )
                 {
                     // `.tag` or `.tag(value)`
                     _ = try self.tag();
@@ -1490,9 +1569,8 @@ test "tla_text: metadata floats of every magnitude round trip"
             1e22,
             123456789012345680.0,
             -0.5,
-        }
-    )
-        |value|
+        },
+    ) |value|
     {
         var out: std.Io.Writer.Allocating = .init(allocator);
         try write_json(&out.writer, .{ .float = value }, 0);
@@ -1549,6 +1627,7 @@ test "tla_text: errors"
         \\.ratio = 1, .flag = true, .node = .{},
         \\
     ;
+    // zig fmt: off
     const cases = [_]struct { err: ParseError, text: [:0]const u8 }{
         .{ .err = error.MissingField, .text = base },
         .{ .err = error.UnknownField, .text = base ++ ".name = \"\", .bogus = 1" },
@@ -1561,6 +1640,8 @@ test "tla_text: errors"
         .{ .err = error.InvalidMetadataValue, .text = base ++ ".name = \"\", .meta = { \"e\": .enum_value }" },
         .{ .err = error.DuplicateField, .text = base ++ ".name = \"\", .meta = { \"a\": 1, \"a\": 2 }" },
     };
+    // zig fmt: on
+
     for (cases)
         |case|
     {
@@ -1571,12 +1652,15 @@ test "tla_text: errors"
     }
 
     var diagnostics: Diagnostics = .{};
-    _ = parse(
-        TestDoc,
-        allocator,
-        base ++ ".name = \"\",\n  .bogus = 1",
-        &diagnostics,
-    ) catch {};
+    _ = (
+        parse(
+            TestDoc,
+            allocator,
+            base ++ ".name = \"\",\n  .bogus = 1",
+            &diagnostics,
+        )
+        catch {}
+    );
     try std.testing.expectEqual(@as(usize, 4), diagnostics.line);
 }
 
@@ -1643,7 +1727,7 @@ test "tla_text: write_string matches the standard escaper"
 
             var expected: std.Io.Writer.Allocating = .init(allocator);
             defer expected.deinit();
-            try expected.writer.print("\"{f}\"", .{ std.zig.fmtString(str) });
+            try expected.writer.print("\"{f}\"", .{std.zig.fmtString(str)});
 
             try std.testing.expectEqualStrings(
                 expected.written(),
@@ -1676,9 +1760,8 @@ test "tla_text: write_string matches the standard escaper"
             "truncated \xe2\x80 in the middle of the text",
             "surrogate \xed\xa0\x80 and overlong \xc0\x80 sequences",
             "\x7f",
-        }
-    )
-        |str|
+        },
+    ) |str|
     {
         try Check.expect_same(str);
     }
@@ -1695,7 +1778,7 @@ test "tla_text: write_string matches the standard escaper"
     for (0..300)
         |i|
     {
-        @memcpy(long_utf8[i * multibyte.len ..][0..multibyte.len], multibyte);
+        @memcpy(long_utf8[i * multibyte.len..][0..multibyte.len], multibyte);
     }
     try Check.expect_same(&long_utf8);
 }
@@ -1728,7 +1811,10 @@ const TestRules = struct {
         value: T,
     ) ConversionError!File(T)
     {
-        return if (T == TestOrdinate) value.v else value;
+        return (
+            if (T == TestOrdinate) value.v
+            else value
+        );
     }
 
     pub fn from_file(
@@ -1737,7 +1823,10 @@ const TestRules = struct {
         file: File(T),
     ) ConversionError!T
     {
-        return if (T == TestOrdinate) .{ .v = file } else file;
+        return (
+            if (T == TestOrdinate) .{ .v = file }
+            else file
+        );
     }
 };
 
@@ -1866,7 +1955,8 @@ test "tla_text: owned metadata survives the parse and is freed on failure"
         {
             return error.TestUnexpectedSuccess;
         }
-        else |_| {}
+        else |_|
+        {}
     }
 }
 

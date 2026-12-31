@@ -10,6 +10,9 @@ const references = @import("references.zig");
 
 const Handle = references.CompositionItemHandle;
 
+const UNICODE_HEADER_LINE: [61][3]u8 = @splat("═".*);
+const ASCII_HEADER_LINE: [67]u8 = @splat('=');
+
 /// Tree drawing character set - holds string constants for tree rendering.
 /// Use `unicode` or `ascii` constants for the appropriate character set.
 pub const TreeChars = struct {
@@ -26,10 +29,7 @@ pub const TreeChars = struct {
         .last = "\u{2514}\u{2500}\u{2500} ",
         .vertical = "\u{2502}   ",
         .space = "    ",
-        .header_line = (
-            "══════════════════════════════"
-            ++ "═══════════════════════════════"
-        ),
+        .header_line = std.mem.asBytes(&UNICODE_HEADER_LINE),
         .vertical_single = "\u{2502}",
     };
 
@@ -39,10 +39,7 @@ pub const TreeChars = struct {
         .last = "+-- ",
         .vertical = "|   ",
         .space = "    ",
-        .header_line = (
-            "============================================================"
-            ++ "======="
-        ),
+        .header_line = &ASCII_HEADER_LINE,
         .vertical_single = "|",
     };
 };
@@ -206,7 +203,11 @@ pub fn render_item(
             );
             if (options.show_metadata)
             {
-                try write_metadata(writer, clip.maybe_metadata_json, leaf_lead);
+                try write_metadata(
+                    writer,
+                    clip.maybe_metadata_json,
+                    leaf_lead,
+                );
             }
             try render_markers(writer, clip.markers, leaf_lead, options);
         },
@@ -236,7 +237,12 @@ pub fn render_item(
         .transition => |transition| {
             try writer.print(
                 "{s}{s}Transition: {s} (kind: {s})",
-                .{ prefix, connector, name_or(transition.name), transition.kind },
+                .{
+                    prefix,
+                    connector,
+                    name_or(transition.name),
+                    transition.kind,
+                },
             );
             try write_bounds(writer, transition.maybe_bounds_s, null);
             try writer.writeAll("\n");
@@ -321,7 +327,13 @@ fn render_stack_node(
         .{ child_prefix, chars.vertical_single },
     );
     try render_markers(writer, stack.markers, node_lead, options);
-    try render_children(writer, allocator, stack.children, child_prefix, options);
+    try render_children(
+        writer,
+        allocator,
+        stack.children,
+        child_prefix,
+        options,
+    );
 }
 
 /// The marker count, then one line per marker (and its metadata), each
@@ -355,13 +367,19 @@ fn render_markers(
         if (options.show_metadata)
         {
             var buffer: [256]u8 = undefined;
-            const marker_lead = std.fmt.bufPrint(
-                &buffer,
-                "{s}      ",
-                .{lead},
-            )
-            catch lead;
-            try write_metadata(writer, marker.maybe_metadata_json, marker_lead);
+            const marker_lead = (
+                std.fmt.bufPrint(
+                    &buffer,
+                    "{s}      ",
+                    .{lead},
+                )
+                catch lead
+            );
+            try write_metadata(
+                writer,
+                marker.maybe_metadata_json,
+                marker_lead,
+            );
         }
     }
 }
@@ -389,10 +407,11 @@ fn write_bounds(
     );
     switch (discrete.sample_rate_hz) {
         .Integer => |rate| try writer.print("{d} hz)", .{rate}),
-        .Rational => |rate| try writer.print(
-            "{d}/{d} hz)",
-            .{ rate.num, rate.den },
-        ),
+        .Rational => |rate|
+            try writer.print(
+                "{d}/{d} hz)",
+                .{ rate.num, rate.den },
+            ),
     }
 }
 
@@ -524,7 +543,10 @@ fn test_timeline(
     const metadata = try std.json.parseFromSliceLeaky(
         std.json.Value,
         allocator,
-        "{\"scene\": \"001\", \"takes\": [1, 2], \"camera\": {\"id\": \"A\"}}",
+        (
+            "{\"scene\": \"001\", \"takes\": [1, 2], \"camera\": {\"id\": "
+            ++ "\"A\"}}"
+        ),
         .{},
     );
     const markers = try allocator.dupe(
@@ -595,7 +617,12 @@ fn expect_rendered(
     var out: std.Io.Writer.Allocating = .init(arena.allocator());
     if (@TypeOf(content) == *schema.Collection)
     {
-        try render_collection(&out.writer, arena.allocator(), content, options);
+        try render_collection(
+            &out.writer,
+            arena.allocator(),
+            content,
+            options,
+        );
     }
     else
     {
@@ -621,7 +648,7 @@ test "hierarchy_text_render: a timeline"
         \\        |         [1] note (green) [0.50s - 1.00s]
         \\        +-- Gap: (unnamed) [0.00s - 1.00s]
         \\
-    ,
+        ,
         tl,
         .{ .chars = .ascii },
     );
@@ -657,7 +684,7 @@ test "hierarchy_text_render: a timeline with metadata"
         \\        |               true
         \\        +-- Gap: (unnamed) [0.00s - 1.00s]
         \\
-    ,
+        ,
         tl,
         .{ .chars = .ascii, .show_metadata = true },
     );
@@ -693,7 +720,7 @@ test "hierarchy_text_render: a collection"
         \\|           +-- Gap: (unnamed) [0.00s - 1.00s]
         \\+-- Gap: (unnamed) [0.00s - 1.00s]
         \\
-    ,
+        ,
         collection,
         .{ .chars = .ascii },
     );

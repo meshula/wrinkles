@@ -1,4 +1,4 @@
-//! Wrapper around the comath library for the wrinkles project.  Exposes an 
+//! Wrapper around the comath library for the wrinkles project.  Exposes an
 //! eval function to convert math expressions at compile time from strings like
 //! "a+b / c" into function calls, ie `(a.add(b.div(c))`.
 
@@ -40,8 +40,10 @@ pub inline fn eval(
 ) comath.Eval(expr, @TypeOf(CTX), @TypeOf(inputs))
 {
     @setEvalBranchQuota(100000);
-    return comath.eval(expr, CTX, inputs)
-    catch @compileError("couldn't comath: " ++ expr ++ ".");
+    return (
+        comath.eval(expr, CTX, inputs)
+        catch @compileError("couldn't comath: " ++ expr ++ ".")
+    );
 }
 
 test "comath test"

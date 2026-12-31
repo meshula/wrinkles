@@ -63,8 +63,10 @@ pub fn guarantee_unique_basenames(
     paths: []const []const u8,
 ) !void
 {
-    var seen = std.StringHashMap(void).init(
-        std.heap.page_allocator,
+    var seen = (
+        std.StringHashMap(void).init(
+            std.heap.page_allocator,
+        )
     );
     defer seen.deinit();
 

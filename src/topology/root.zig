@@ -20,7 +20,7 @@ pub const MappingAffine = mapping.MappingAffine;
 pub const MappingEmpty = mapping.MappingEmpty;
 pub const MappingCurveLinearMonotonic = mapping.MappingCurveLinearMonotonic;
 
-test 
+test
 {
     _ = topology;
     _ = mapping;

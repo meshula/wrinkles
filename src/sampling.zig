@@ -159,10 +159,12 @@ pub const Sampling = struct {
         fpath: []const u8,
     ) !void
     {
-        var file = try std.Io.Dir.cwd().createFile(
-            io,
-            fpath,
-            .{},
+        var file = (
+            try std.Io.Dir.cwd().createFile(
+                io,
+                fpath,
+                .{},
+            )
         );
         defer file.close(io);
 
@@ -318,8 +320,10 @@ test "sampling: samples_overlapping_interval"
     );
     defer sine_100hz_samples_48khz.deinit(allocator);
 
-    const first_half_samples = sine_100hz_samples_48khz.samples_overlapping_interval(
-        opentime.ContinuousInterval.init(.{ .start = 0, .end = 0.5 }),
+    const first_half_samples = (
+        sine_100hz_samples_48khz.samples_overlapping_interval(
+            opentime.ContinuousInterval.init(.{ .start = 0, .end = 0.5 }),
+        )
     );
 
     try std.testing.expectEqual(
@@ -622,8 +626,7 @@ pub fn peak_to_peak_distance(
                 |last_peak_index|
             {
                 maybe_distance_in_indices = (
-                    current_index_si
-                    - last_peak_index
+                    current_index_si - last_peak_index
                 );
                 break;
             }
@@ -792,7 +795,7 @@ pub fn transform_resample_dd(
     input_d_sampling: Sampling,
     output_c_to_input_c: topology.Topology,
     output_d_sampling_info: SampleIndexGenerator,
-    /// for interpolating samplings, libsamplerate can be told to make the rate 
+    /// for interpolating samplings, libsamplerate can be told to make the rate
     /// of change be a step function rather than using the linearized curve in
     /// the output_c_to_input_c directly.
     step_transform: bool,
@@ -929,7 +932,7 @@ pub fn transform_resample_linear_dd(
 ///
 /// the retiming curve maps an implicit continuous space of the samples to the
 /// transformed space
-/// 
+///
 /// ->
 ///
 /// the retiming curve maps the transformed space to the implicit space of the
@@ -943,7 +946,7 @@ pub fn transform_resample_linear_dd(
 /// *--*--*--*--)
 /// 0  1  2  3
 /// (sample indices)
-/// 
+///
 /// -> transform/resample them to this space:
 ///
 /// "B"
@@ -962,13 +965,13 @@ pub fn transform_resample_linear_dd(
 ///
 /// 0s          1s
 /// *-----*-----)
-/// 0     1     
+/// 0     1
 ///
 /// 3. [re]sample the output
 ///
 /// 0s          1s
 /// *--*--*--*--)
-/// 0  0  1  1  
+/// 0  0  1  1
 ///
 /// or
 /// "B" (with a phase shift)
@@ -1247,8 +1250,10 @@ pub fn transform_resample_linear_interpolating_dd(
         if (RESAMPLE_DEBUG_LOGGING)
         {
             std.log.debug(
-                "in provided: {d} in used: {d} out requested: {d} out "
-                ++ "generated: {d} ",
+                (
+                    "in provided: {d} in used: {d} out requested: {d} out "
+                    ++ "generated: {d} "
+                ),
                 .{
                     src_data.input_frames,
                     src_data.input_frames_used,

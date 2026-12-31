@@ -34,7 +34,7 @@ const ROOT_CODE: treecode.Treecode = .EMPTY;
 /// Type function that returns a `BinaryTree` of nodes parameterized by
 /// `NodeType`.
 ///
-/// `NodeType` must have a hash() function.  
+/// `NodeType` must have a hash() function.
 ///
 /// `NodeTypes` are stored in a flat `std.MultiArrayList` (SoA style) and
 /// referred to by index.
@@ -55,7 +55,7 @@ pub fn BinaryTree(
         const BinaryTreeType = @This();
         pub const TreeNodeType = NodeType;
 
-        /// Encoding of the end points of a path between `NodeType`s in the 
+        /// Encoding of the end points of a path between `NodeType`s in the
         /// `BinaryTree`.
         pub const PathEndPoints = struct {
             source: NodeType,
@@ -162,7 +162,7 @@ pub fn BinaryTree(
         /// Add a Node to the `BinaryTree` and return the index of the new
         /// node.
         ///
-        /// Note that `tree_data` is owned by the `BinaryTree`, specifically 
+        /// Note that `tree_data` is owned by the `BinaryTree`, specifically
         /// the `treecode.Treecode`.
         pub fn put(
             self: *@This(),
@@ -217,7 +217,7 @@ pub fn BinaryTree(
         /// Add a Node to the `BinaryTree` and return the index of the new
         /// node, assuming that capacity has already been allocated.
         ///
-        /// Note that `tree_data` is owned by the `BinaryTree`, specifically 
+        /// Note that `tree_data` is owned by the `BinaryTree`, specifically
         /// the `treecode.Treecode`.
         pub fn put_assumes_capacity(
             self: *@This(),
@@ -301,7 +301,7 @@ pub fn BinaryTree(
             io: std.Io,
             /// path to the desired resulting png file
             png_filepath: []const u8,
-            /// name to put at the top of the graph - may not contain spaces 
+            /// name to put at the top of the graph - may not contain spaces
             header_name: []const u8,
             comptime options: struct {
                 /// by default show the hashes in the node labels
@@ -316,10 +316,12 @@ pub fn BinaryTree(
             const arena_allocator = arena.allocator();
 
             // open the file
-            var file = try std.Io.Dir.cwd().createFile(
-                io,
-                png_filepath,
-                .{},
+            var file = (
+                try std.Io.Dir.cwd().createFile(
+                    io,
+                    png_filepath,
+                    .{},
+                )
             );
             defer file.close(io);
 
@@ -512,8 +514,7 @@ pub fn BinaryTree(
             const dest_code = codes[destination_index];
 
             const length = (
-                dest_code.code_length - source_code.code_length
-                + 1
+                dest_code.code_length - source_code.code_length + 1
             );
 
             const result_path = try allocator.alloc(

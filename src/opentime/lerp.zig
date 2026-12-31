@@ -23,7 +23,7 @@ pub fn lerp(
     );
 }
 
-/// Inverse linear interpolation -- compute the `u` for which 
+/// Inverse linear interpolation -- compute the `u` for which
 /// `lerp(u, a, b) == v`.
 pub fn invlerp(
     /// Value to find the u of.

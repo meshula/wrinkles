@@ -739,7 +739,7 @@ fn build_with(
         .truncated => {
             const bytes = try build_with(allocator, documents, CASES[0]);
             defer allocator.free(bytes);
-            return try allocator.dupe(u8, bytes[0 .. bytes.len - 40]);
+            return try allocator.dupe(u8, bytes[0..bytes.len - 40]);
         },
         .bad_local_header => {
             const bytes = try build_with(allocator, documents, CASES[0]);
@@ -819,7 +819,8 @@ fn build_with(
                     .signature = zip.end_locator64_sig,
                     .zip64_disk_count = 0,
                     .record_file_offset = (
-                        zip64.maybe_locator_offset orelse record64_offset
+                        zip64.maybe_locator_offset
+                        orelse record64_offset
                     ),
                     .total_disk_count = 1,
                 },
@@ -864,6 +865,7 @@ pub fn expected_text(
         \\#
         \\# file  conforming  codes  reader
         \\
+        ,
     );
     for (CASES, reports)
         |case, report|
@@ -909,7 +911,8 @@ pub fn generate(
     defer documents.deinit(allocator);
 
     var reports: std.ArrayList(bundle_lint.Report) = .empty;
-    defer {
+    defer
+    {
         for (reports.items)
             |*report|
         {
@@ -948,7 +951,8 @@ test "tlz_corpus: the checked-in corpus is in sync and every file is judged"
     defer documents.deinit(allocator);
 
     var reports: std.ArrayList(bundle_lint.Report) = .empty;
-    defer {
+    defer
+    {
         for (reports.items)
             |*report|
         {
@@ -971,18 +975,20 @@ test "tlz_corpus: the checked-in corpus is in sync and every file is judged"
             &.{ CORPUS_DIR, case.file },
         );
         defer allocator.free(path);
-        const actual_bytes = std.Io.Dir.cwd().readFile(
-            io,
-            path,
-            file_buf,
-        )
-        catch |err| {
-            std.debug.print(
-                "{s}: {t} (run `zig build run-gen-tlz-corpus`)\n",
-                .{ path, err },
-            );
-            return err;
-        };
+        const actual_bytes = (
+            std.Io.Dir.cwd().readFile(
+                io,
+                path,
+                file_buf,
+            )
+            catch |err| {
+                std.debug.print(
+                    "{s}: {t} (run `zig build run-gen-tlz-corpus`)\n",
+                    .{ path, err },
+                );
+                return err;
+            }
+        );
         std.testing.expectEqualSlices(
             u8,
             expected_bytes,
@@ -1011,7 +1017,12 @@ test "tlz_corpus: the checked-in corpus is in sync and every file is judged"
             {
                 std.debug.print(
                     "{s}: unexpected {t} ({s}: {s})\n",
-                    .{ case.file, problem.code, problem.entry, problem.detail },
+                    .{
+                        case.file,
+                        problem.code,
+                        problem.entry,
+                        problem.detail,
+                    },
                 );
                 return error.TestUnexpectedProblem;
             }
@@ -1044,12 +1055,15 @@ test "tlz_corpus: the checked-in corpus is in sync and every file is judged"
     defer allocator.free(expected_path);
     const text = try expected_text(allocator, reports.items);
     defer allocator.free(text);
-    const actual_text = try std.Io.Dir.cwd().readFile(
-        io,
-        expected_path,
-        file_buf,
+    const actual_text = (
+        try std.Io.Dir.cwd().readFile(
+            io,
+            expected_path,
+            file_buf,
+        )
     );
-    std.testing.expectEqualStrings(text, actual_text) catch |err| {
+    std.testing.expectEqualStrings(text, actual_text)
+    catch |err| {
         std.debug.print(
             "{s} is out of date (run `zig build run-gen-tlz-corpus`)\n",
             .{expected_path},
@@ -1068,7 +1082,7 @@ test "tlz_corpus: file names are unique and match their format"
             if (case.format == .tlcz) ".tlcz" else ".tlz",
             extension,
         );
-        for (CASES[index + 1 ..])
+        for (CASES[index + 1..])
             |other|
         {
             try std.testing.expect(
@@ -1101,10 +1115,12 @@ test "tlz_corpus: the spec names every code"
 
     const spec_buf = try allocator.alloc(u8, 256 * 1024);
     defer allocator.free(spec_buf);
-    const spec = try std.Io.Dir.cwd().readFile(
-        io,
-        "docs/tlz_bundle_format.md",
-        spec_buf,
+    const spec = (
+        try std.Io.Dir.cwd().readFile(
+            io,
+            "docs/tlz_bundle_format.md",
+            spec_buf,
+        )
     );
 
     inline for (@typeInfo(Code).@"enum".field_names)
@@ -1117,7 +1133,8 @@ test "tlz_corpus: the spec names every code"
             .{ name, @field(Code, name).description() },
         );
         defer allocator.free(row);
-        std.testing.expect(std.mem.find(u8, spec, row) != null) catch |err| {
+        std.testing.expect(std.mem.find(u8, spec, row) != null)
+        catch |err| {
             std.debug.print(
                 "docs/tlz_bundle_format.md lacks the row for {s}\n",
                 .{name},

@@ -163,8 +163,10 @@ fn read_transform(
                 if (schema_knots != .ControlPoint2dOrdinateArray)
                 {
                     std.log.err(
-                        "Expected knots schema: "
-                        ++ "ControlPointOrdinateArray, got: {s}",
+                        (
+                            "Expected knots schema: "
+                            ++ "ControlPointOrdinateArray, got: {s}"
+                        ),
                         .{@tagName(schema)},
                     );
                     return error.InvalidKnotsSchema;
@@ -215,8 +217,10 @@ fn read_transform(
                 if (schema_knots != .ControlPoint2dOrdinateArray)
                 {
                     std.log.err(
-                        "Expected knots schema: "
-                        ++ "ControlPointOrdinateArray, got: {s}",
+                        (
+                            "Expected knots schema: "
+                            ++ "ControlPointOrdinateArray, got: {s}"
+                        ),
                         .{@tagName(schema)},
                     );
                     return error.InvalidKnotsSchema;
@@ -350,19 +354,21 @@ fn read_rate(
     const value = obj.get("rate") orelse return null;
     const max_rate: f64 = @floatFromInt(std.math.maxInt(u32));
     return switch (value) {
-        .integer => |i|
-            (
-                if (i > 0
-                and i <= std.math.maxInt(u32)) @as(u32, @intCast(i))
-                else null
-            ),
-        .float => |f|
-            (
-                if (f > 0
+        .integer => |i| (
+            if (
+                i > 0
+                and i <= std.math.maxInt(u32)
+            ) @as(u32, @intCast(i))
+            else null
+        ),
+        .float => |f| (
+            if (
+                f > 0
                 and f <= max_rate
-                and @floor(f) == f) @as(u32, @intFromFloat(f))
-                else null
-            ),
+                and @floor(f) == f
+            ) @as(u32, @intFromFloat(f))
+            else null
+        ),
         else => null,
     };
 }
@@ -542,30 +548,32 @@ inline fn read_children(
     for (children.array.items)
         |track|
     {
-        const new_value = read_otio_object(
-            allocator,
-            track.object,
-            content_filter,
-        )
-        catch |err| {
-            switch (err) {
-                error.NoSuchSchema => {
-                    std.log.err(
-                        "Skipping: {s}\n",
-                        .{
-                            (
-                                track.object.get("OTIO_SCHEMA")
-                                orelse std.json.Value{ .string = "" }
-                            ).string,
-                        },
-                    );
-                    continue;
-                },
-                else => {
-                    return err;
-                },
+        const new_value = (
+            read_otio_object(
+                allocator,
+                track.object,
+                content_filter,
+            )
+            catch |err| {
+                switch (err) {
+                    error.NoSuchSchema => {
+                        std.log.err(
+                            "Skipping: {s}\n",
+                            .{
+                                (
+                                    track.object.get("OTIO_SCHEMA")
+                                    orelse std.json.Value{ .string = "" }
+                                ).string,
+                            },
+                        );
+                        continue;
+                    },
+                    else => {
+                        return err;
+                    },
+                }
             }
-        };
+        );
         new_children[current_index] = new_value;
         current_index += 1;
     }
@@ -673,41 +681,56 @@ fn read_media_reference(
         errdefer allocator.free(name_suffix);
 
         // @TODO: start_frame should be an i64
-        const start_frame = _read_maybe(
-            i64,
-            media_ref_obj,
-            "start_frame",
-        ) orelse 1;
+        const start_frame = (
+            _read_maybe(
+                i64,
+                media_ref_obj,
+                "start_frame",
+            )
+            orelse 1
+        );
 
-        const frame_step = _read_maybe(
-            i32,
-            media_ref_obj,
-            "frame_step",
-        ) orelse 1;
+        const frame_step = (
+            _read_maybe(
+                i32,
+                media_ref_obj,
+                "frame_step",
+            )
+            orelse 1
+        );
         if (frame_step != 1)
         {
             // @TODO: support frame step of not one for image sequences
             return error.OnlyFrameStepOfOneIsSupportedForImageSequences;
         }
 
-        const frame_zero_padding = _read_maybe(
-            u8,
-            media_ref_obj,
-            "frame_zero_padding",
-        ) orelse 0;
+        const frame_zero_padding = (
+            _read_maybe(
+                u8,
+                media_ref_obj,
+                "frame_zero_padding",
+            )
+            orelse 0
+        );
 
         // @TODO: only reads integer rates for image sequences
-        const rate = _read_maybe(
-            u32,
-            media_ref_obj,
-            "rate",
-        ) orelse 24;
+        const rate = (
+            _read_maybe(
+                u32,
+                media_ref_obj,
+                "rate",
+            )
+            orelse 24
+        );
 
-        const missing_frame_policy_str = _read_maybe(
-            []const u8,
-            media_ref_obj,
-            "missing_frame_policy",
-        ) orelse "error";
+        const missing_frame_policy_str = (
+            _read_maybe(
+                []const u8,
+                media_ref_obj,
+                "missing_frame_policy",
+            )
+            orelse "error"
+        );
 
         const missing_frame_policy: otio.schema.ImageSequenceReference.MissingFramePolicy = (
             .from_maybe_string(
@@ -789,7 +812,10 @@ fn read_metadata(
         return null;
     }
     const meta_val = obj.get("metadata") orelse return null;
-    if (meta_val != .object or meta_val.object.count() == 0)
+    if (
+        meta_val != .object
+        or meta_val.object.count() == 0
+    )
     {
         return null;
     }
@@ -837,13 +863,12 @@ fn read_markers(
             if (marker_obj.get("marked_range"))
                 |range_val|
                 switch (range_val) {
-                    .object => |range_obj|
-                        (
-                            read_time_range(range_obj)
-                            orelse opentime.ContinuousInterval.init(
-                                .{ .start = 0, .end = 0 },
-                            )
-                        ),
+                    .object => |range_obj| (
+                        read_time_range(range_obj)
+                        orelse opentime.ContinuousInterval.init(
+                            .{ .start = 0, .end = 0 },
+                        )
+                    ),
                     else =>
                         opentime.ContinuousInterval.init(
                             .{ .start = 0, .end = 0 },
@@ -856,8 +881,9 @@ fn read_markers(
         // Read color
         const color: otio.MarkerColor = color_blk: {
             const color_str = (
-                try maybe_string(allocator, marker_obj, "color")
-            ) orelse break :color_blk .red;
+                (try maybe_string(allocator, marker_obj, "color"))
+                orelse break :color_blk .red
+            );
             defer allocator.free(color_str);
             break :color_blk otio.MarkerColor.from_string(color_str) orelse .red;
         };
@@ -910,9 +936,12 @@ fn read_object_markers(
     content_filter: format_m.ReadOptions.ContentFilter,
 ) ![]otio.Marker
 {
-    const markers_val = obj.get("markers") orelse {
-        return try allocator.alloc(otio.Marker, 0);
-    };
+    const markers_val = (
+        obj.get("markers")
+        orelse {
+            return try allocator.alloc(otio.Marker, 0);
+        }
+    );
     return switch (markers_val) {
         .array => |arr| try read_markers(allocator, arr, content_filter),
         else => try allocator.alloc(otio.Marker, 0),
@@ -1192,12 +1221,18 @@ fn read_otio_object(
             return .{ .gap = gp };
         },
         .Warp => {
-            const child_obj = maybe_object(obj.get("child")) orelse {
-                return error.MissingField;
-            };
-            const transform_obj = maybe_object(obj.get("transform")) orelse {
-                return error.MissingField;
-            };
+            const child_obj = (
+                maybe_object(obj.get("child"))
+                orelse {
+                    return error.MissingField;
+                }
+            );
+            const transform_obj = (
+                maybe_object(obj.get("transform"))
+                orelse {
+                    return error.MissingField;
+                }
+            );
             var child = try read_otio_object(
                 allocator,
                 child_obj,
@@ -1337,25 +1372,27 @@ fn parse_otio_json(
     source: []const u8,
 ) !std.json.Value
 {
-    return std.json.parseFromSliceLeaky(std.json.Value, arena, source, .{})
-    catch |err| {
-        if (err != error.SyntaxError)
-        {
-            return err;
+    return (
+        std.json.parseFromSliceLeaky(std.json.Value, arena, source, .{})
+        catch |err| {
+            if (err != error.SyntaxError)
+            {
+                return err;
+            }
+            const rewritten = (
+                try replace_non_finite(arena, source)
+                orelse return err
+            );
+            var value = try std.json.parseFromSliceLeaky(
+                std.json.Value,
+                arena,
+                rewritten,
+                .{},
+            );
+            restore_non_finite(&value);
+            return value;
         }
-        const rewritten = (
-            try replace_non_finite(arena, source)
-            orelse return err
-        );
-        var value = try std.json.parseFromSliceLeaky(
-            std.json.Value,
-            arena,
-            rewritten,
-            .{},
-        );
-        restore_non_finite(&value);
-        return value;
-    };
+    );
 }
 
 /// Placeholder strings for non-finite numbers (a NUL byte cannot occur in
@@ -1386,7 +1423,10 @@ fn replace_non_finite(
         {
             if (char == '\\')
             {
-                try result.appendSlice(arena, source[i..@min(i + 2, source.len)]);
+                try result.appendSlice(
+                    arena,
+                    source[i..@min(i + 2, source.len)],
+                );
                 i += 2;
                 continue;
             }
@@ -1407,7 +1447,10 @@ fn replace_non_finite(
                     const end = i + token.len;
                     const at_token = (
                         std.mem.startsWith(u8, source[i..], token)
-                        and (end == source.len or !std.ascii.isAlphanumeric(source[end]))
+                        and (
+                            end == source.len
+                            or !std.ascii.isAlphanumeric(source[end])
+                        )
                     );
                     if (at_token)
                     {
@@ -1432,7 +1475,10 @@ fn restore_non_finite(
 {
     switch (value.*) {
         .string => |str| {
-            if (str.len == 0 or str[0] != 0)
+            if (
+                str.len == 0
+                or str[0] != 0
+            )
             {
                 return;
             }
@@ -1694,11 +1740,13 @@ fn test_import(
     path: []const u8,
 ) !*otio.schema.Timeline
 {
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
-        path,
-        allocator,
-        .unlimited,
+    const bytes = (
+        try std.Io.Dir.cwd().readFileAlloc(
+            std.testing.io,
+            path,
+            allocator,
+            .unlimited,
+        )
     );
     defer allocator.free(bytes);
     var reader: std.Io.Reader = .fixed(bytes);
@@ -1721,7 +1769,10 @@ test "legacy_json: non-finite numbers and huge integers are read"
     const b = value.object.get("b").?.array.items;
     try std.testing.expectEqual(-std.math.inf(f64), b[0].float);
     try std.testing.expectEqual(std.math.inf(f64), b[1].float);
-    try std.testing.expectEqualStrings("NaN Inf", value.object.get("c").?.string);
+    try std.testing.expectEqualStrings(
+        "NaN Inf",
+        value.object.get("c").?.string,
+    );
 
     // the sample OTIO writes with them
     const tl = try test_import(allocator, "otio_sample_data/big_int.otio");
@@ -1777,11 +1828,13 @@ test "legacy_json: imported transitions without a kind get the default"
     defer arena.deinit();
     const allocator = arena.allocator();
 
-    const original = try std.Io.Dir.cwd().readFileAlloc(
-        std.testing.io,
-        "otio_sample_data/transition.otio",
-        allocator,
-        .unlimited,
+    const original = (
+        try std.Io.Dir.cwd().readFileAlloc(
+            std.testing.io,
+            "otio_sample_data/transition.otio",
+            allocator,
+            .unlimited,
+        )
     );
     // drop the transition kind
     const without_kind = try std.mem.replaceOwned(
@@ -1856,6 +1909,9 @@ test "legacy_json: a bare root object is wrapped in Track-001"
 
     const tracks = timeline.tracks.children;
     try std.testing.expectEqual(@as(usize, 1), tracks.len);
-    try std.testing.expectEqualStrings(WRAPPER_TRACK_NAME, tracks[0].track.name);
+    try std.testing.expectEqualStrings(
+        WRAPPER_TRACK_NAME,
+        tracks[0].track.name,
+    );
     try std.testing.expect(tracks[0].track.children[0] == .clip);
 }

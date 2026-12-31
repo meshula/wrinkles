@@ -186,8 +186,11 @@ test "otio: high level procedural test [clip][   gap    ][clip]"
         );
         opentime.dbg_print(
             @src(),
-            "  Discrete Info:\n    sampling rate: {d}\n"
-            ++ "    start index: {d}\n",
+            (
+                "  Discrete Info:\n"
+                ++ "    sampling rate: {d}\n"
+                ++ "    start index: {d}\n"
+            ),
             .{
                 src_discrete_info.?.sample_rate_hz,
                 src_discrete_info.?.start_index,
@@ -358,8 +361,11 @@ test "otio: high level procedural test [clip][   gap    ][clip]"
             {
                 opentime.dbg_print(
                     @src(),
-                    "    Topology\n      presentation:  {any}\n"
-                    ++ "      media: {any}\n",
+                    (
+                        "    Topology\n"
+                        ++ "      presentation:  {any}\n"
+                        ++ "      media: {any}\n"
+                    ),
                     .{
                         op.src_to_dst_topo.input_bounds(),
                         op.src_to_dst_topo.output_bounds(),
@@ -387,8 +393,11 @@ test "otio: high level procedural test [clip][   gap    ][clip]"
             {
                 opentime.dbg_print(
                     @src(),
-                    "    Discrete Info:\n      sampling rate: {d}\n"
-                    ++ "      start index: {d}\n",
+                    (
+                        "    Discrete Info:\n"
+                        ++ "      sampling rate: {d}\n"
+                        ++ "      start index: {d}\n"
+                    ),
                     .{
                         di.sample_rate_hz,
                         di.start_index,
@@ -423,8 +432,11 @@ test "otio: high level procedural test [clip][   gap    ][clip]"
             {
                 opentime.dbg_print(
                     @src(),
-                    "    Source: \n      target: {?s}\n"
-                    ++ "      frames: {any}\n",
+                    (
+                        "    Source: \n"
+                        ++ "      target: {?s}\n"
+                        ++ "      frames: {any}\n"
+                    ),
                     .{
                         op.destination.ref.clip.name,
                         dest_frames,
@@ -1021,8 +1033,7 @@ test "libsamplerate w/ high level test.retime.non_interpolating_reverse"
         );
 
         const expected_start_index = (
-            T_SIGNAL_START * sample_rate
-            + T_SIGNAL_DURATION * sample_rate
+            T_SIGNAL_START * sample_rate + T_SIGNAL_DURATION * sample_rate
         );
 
         // 6 second signal at 48000 that starts 1 second in =
@@ -1293,9 +1304,10 @@ test "timeline running at 24*1000/1001 with media at 24 showing skew"
                 // can assume in bounds because the bounds are being
                 // explicitly
                 // walked over
-                tl_pres_to_cl_media_po.project_instantaneous_cc_assume_in_bounds(
-                    i,
-                ).ordinate(),
+                tl_pres_to_cl_media_po
+                    .project_instantaneous_cc_assume_in_bounds(
+                        i,
+                    ).ordinate(),
             );
         }
     }
@@ -1363,25 +1375,29 @@ test "otio-measure-timeline executable on just_clip.tla"
     const allocator = std.testing.allocator;
     const io = std.testing.io;
 
-    const result = std.process.run(
-        allocator,
-        io,
-        .{
-            .argv = &.{
-                "zig-out/bin/otio-measure-timeline",
-                "test_files/just_clip.tla",
+    const result = (
+        std.process.run(
+            allocator,
+            io,
+            .{
+                .argv = &.{
+                    "zig-out/bin/otio-measure-timeline",
+                    "test_files/just_clip.tla",
+                },
             },
-        },
-    )
-    catch |err| {
-        std.debug.print(
-            "Failed to run otio-measure-timeline: {s}\n"
-            ++ "Make sure to build it first with: zig build "
-            ++ "install-otio-measure-timeline\n",
-            .{@errorName(err)},
-        );
-        return err;
-    };
+        )
+        catch |err| {
+            std.debug.print(
+                (
+                    "Failed to run otio-measure-timeline: {s}\n"
+                    ++ "Make sure to build it first with: zig build "
+                    ++ "install-otio-measure-timeline\n"
+                ),
+                .{@errorName(err)},
+            );
+            return err;
+        }
+    );
     defer allocator.free(result.stdout);
     defer allocator.free(result.stderr);
 
@@ -1541,8 +1557,9 @@ test "ImageSequenceReference: read from TLA file and verify frame numbering"
     };
 
     // Verify the discrete partition has start_index = 1001
-    const discrete_partition = media.maybe_discrete_partition orelse return (
-        error.NoDiscretePartition
+    const discrete_partition = (
+        media.maybe_discrete_partition
+        orelse return (error.NoDiscretePartition)
     );
     try std.testing.expectEqual(
         @as(i64, 1001),

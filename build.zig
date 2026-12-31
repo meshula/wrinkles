@@ -8,18 +8,21 @@ fn graphviz_dot_on_path(
     io: std.Io,
 ) ?[]const u8
 {
-    const result = std.process.run(
-        allocator,
-        io,
-        .{
-            .argv = &[_][]const u8{
-                "which",
-                "dot",
+    const result = (
+        std.process.run(
+            allocator,
+            io,
+            .{
+                .argv = &[_][]const u8{
+                    "which",
+                    "dot",
+                },
             },
-        }
-    ) catch return null;
+        )
+        catch return null
+    );
 
-    if (result.term.exited == 0) 
+    if (result.term.exited == 0)
     {
         const path = std.mem.trim(
             u8,
@@ -78,7 +81,7 @@ pub fn rev_HEAD(
     io: std.Io,
 ) ![]const u8
 {
-    const max = 1024 ;
+    const max = 1024;
     const dirg = try std.Io.Dir.cwd().openDir(io, ".git", .{});
 
     const head_file = std.mem.trim(
@@ -117,20 +120,19 @@ pub fn executable(
 ) !void
 {
     const exe = (
-        if (options.target.result.cpu.arch.isWasm())
-            b.addLibrary(
-                .{
-                    .name = name,
-                    .root_module = b.createModule(
-                        .{
-                            .root_source_file = b.path(main_file_name),
-                            .target = options.target,
-                            .optimize = options.optimize,
-                        }
-                    ),
-                    .linkage = .static,
-                },
-            )
+        if (options.target.result.cpu.arch.isWasm()) b.addLibrary(
+            .{
+                .name = name,
+                .root_module = b.createModule(
+                    .{
+                        .root_source_file = b.path(main_file_name),
+                        .target = options.target,
+                        .optimize = options.optimize,
+                    },
+                ),
+                .linkage = .static,
+            },
+        )
         else b.addExecutable(
             .{
                 .name = name,
@@ -193,10 +195,7 @@ pub fn executable(
 
         const docs_step = b.step(
             "docs_exe_" ++ name,
-            (
-                  "Copy documentation artifacts to prefix path for " 
-                  ++ name
-            ),
+            ("Copy documentation artifacts to prefix path for " ++ name),
         );
         docs_step.dependOn(&install_docs.step);
     }
@@ -222,7 +221,8 @@ fn c_port_library(
     options: Options,
     comptime name: []const u8,
     comptime files: []const []const u8,
-) *std.Build.Step.Compile {
+) *std.Build.Step.Compile
+{
     const mod = b.createModule(
         .{
             .target = options.target,
@@ -287,8 +287,7 @@ pub fn module_with_tests_and_artifact(
     }
 
     // unit tests for the module
-    const mod_unit_tests = unit_tests: 
-    {
+    const mod_unit_tests = unit_tests: {
         const mod_unit_tests = opts.b.addTest(
             .{
                 .name = "test-" ++ name,
@@ -371,7 +370,7 @@ fn cpp_binary(
             .file = b.path(cpp_file_path),
             .language = .cpp,
             .flags = &.{"--std=c++17"},
-        }
+        },
     );
     exe_cpp.addIncludePath(b.path("src/language_bindings/cpp/include"));
     exe_cpp.addIncludePath(b.path("src/language_bindings/c"));
@@ -429,9 +428,7 @@ fn cpp_bindings_and_examples(
 
     opentimelineio_cpp.root_module.addCSourceFile(
         .{
-            .file = b.path(
-                "src/language_bindings/cpp/src/opentimelineio.cpp"
-            ),
+            .file = b.path("src/language_bindings/cpp/src/opentimelineio.cpp"),
             .flags = &.{"-std=c++17"},
             .language = .cpp,
         },
@@ -466,7 +463,10 @@ fn cpp_bindings_and_examples(
             options,
             opentimelineio_cpp,
             "cpp-otio-measure-timeline",
-            "src/language_bindings/cpp/src/examples/otio_measure_timeline.cpp",
+            (
+                "src/language_bindings/cpp/src/examples/otio_measure_timeline"
+                ++ ".cpp"
+            ),
             "Run C++ timeline measurement tool",
         );
     }
@@ -511,7 +511,7 @@ fn cpp_bindings_and_examples(
         cpp_test_step.dependOn(&run_cpp_tests.step);
 
         // @TODO: add a filter that can catch the CPP Tests
-        if (options.test_filter == null) 
+        if (options.test_filter == null)
         {
             options.test_step.dependOn(cpp_test_step);
         }
@@ -529,12 +529,14 @@ pub fn build(
     const options = Options{
         .optimize = b.standardOptimizeOption(.{}),
         .target = b.standardTargetOptions(.{}),
-        .test_filter = b.option(
-            []const u8,
-            "test-filter",
-            "filter for tests to run",
-        ) orelse null,
-
+        .test_filter = (
+            b.option(
+                []const u8,
+                "test-filter",
+                "filter for tests to run",
+            )
+            orelse null
+        ),
         // steps
         .test_step = b.step(
             "test",
@@ -554,11 +556,16 @@ pub fn build(
     // The conformance test links the topology/mapping C core only; the Zig
     // curve module already links src/hodograph/hodographs.c, so including the
     // C port's hodographs.c in the same test would duplicate symbols.
-    const wrinkles_c_lib = c_port_library(b, options, "wrinkles_c", &.{
-        "src/ports/c/topology/mapping.c",
-        "src/ports/c/topology/topology.c",
-        "src/ports/c/hodographs/hodographs.c",
-    });
+    const wrinkles_c_lib = c_port_library(
+        b,
+        options,
+        "wrinkles_c",
+        &.{
+            "src/ports/c/topology/mapping.c",
+            "src/ports/c/topology/topology.c",
+            "src/ports/c/hodographs/hodographs.c",
+        },
+    );
     b.installArtifact(wrinkles_c_lib);
 
     const c_port_headers = [_][]const u8{
@@ -586,7 +593,9 @@ pub fn build(
         "treecode/treecode_lib.h",
         "hodographs/hodographs.h",
     };
-    for (c_port_headers) |header_rel| {
+    for (c_port_headers)
+        |header_rel|
+    {
         const install_header = b.addInstallHeaderFile(
             b.path(b.fmt("src/ports/c/{s}", .{header_rel})),
             header_rel,
@@ -600,22 +609,22 @@ pub fn build(
         build_options.addOption(
             []const u8,
             "hash",
-            (
-                    rev_HEAD(b.allocator, b.graph.io) 
-                    catch "COULDNT READ HASH"
-            ),
+            (rev_HEAD(b.allocator, b.graph.io) catch "COULDNT READ HASH"),
         );
 
-        const graphviz_path = b.option(
-            []const u8,
-            "graphviz_path",
-            (
-             "path to the `dot` executable from graphviz. Used to generate "
-             ++ "diagrams of temporal hierarchies."
-            ),
-        ) orelse graphviz_dot_on_path(b.allocator, b.graph.io);
+        const graphviz_path = (
+            b.option(
+                []const u8,
+                "graphviz_path",
+                (
+                    "path to the `dot` executable from graphviz. Used to "
+                    ++ "generate diagrams of temporal hierarchies."
+                ),
+            )
+            orelse graphviz_dot_on_path(b.allocator, b.graph.io)
+        );
 
-        // if (graphviz_path == null) 
+        // if (graphviz_path == null)
         // {
         //     std.log.warn(
         //         "`dot` program not on path and not passed in, disabling"
@@ -630,15 +639,18 @@ pub fn build(
             graphviz_path,
         );
 
-        const debug_graph_construction_trace_messages = b.option(
-            bool,
-            "debug_graph_construction_trace_messages",
-            (
-                              "print OTIO graph traversal trace info during "
-                              ++ "projection operator construction.  Implies "
-                              ++ "-Ddebug_print_messages=true"
-            ),
-        ) orelse false;
+        const debug_graph_construction_trace_messages = (
+            b.option(
+                bool,
+                "debug_graph_construction_trace_messages",
+                (
+                    "print OTIO graph traversal trace info during projection "
+                    ++ "operator construction.  Implies "
+                    ++ "-Ddebug_print_messages=true"
+                ),
+            )
+            orelse false
+        );
 
         build_options.addOption(
             bool,
@@ -646,11 +658,14 @@ pub fn build(
             debug_graph_construction_trace_messages,
         );
 
-        const debug_print_messages = b.option(
-            bool,
-            "debug-print-messages",
-            "enable print messages from opentime.dbg_print",
-        ) orelse false;
+        const debug_print_messages = (
+            b.option(
+                bool,
+                "debug-print-messages",
+                "enable print messages from opentime.dbg_print",
+            )
+            orelse false
+        );
 
         build_options.addOption(
             bool,
@@ -658,15 +673,20 @@ pub fn build(
             debug_print_messages,
         );
 
-        const write_test_wavs = b.option(
-            bool,
-            "write-sampling-test-wave_files",
-            "write data generated by sampling unit tests out"
-            ++ " to wave files for manual inspection",
-        ) orelse false;
+        const write_test_wavs = (
+            b.option(
+                bool,
+                "write-sampling-test-wave_files",
+                (
+                    "write data generated by sampling unit tests out to wave "
+                    ++ "files for manual inspection"
+                ),
+            )
+            orelse false
+        );
 
         build_options.addOption(
-            bool, 
+            bool,
             "write_sampling_test_wave_files",
             write_test_wavs,
         );
@@ -676,10 +696,12 @@ pub fn build(
         const test_data_out_dir = b.option(
             []const u8,
             "test-data-out-dir",
-            "Directory to write test artifacts to and keep for inspection "
-            ++ "(wavs, dot graphs/pngs, curve json).  Default: a temporary "
-            ++ "directory that is removed after each test."
-            ,
+            (
+                "Directory to write test artifacts to and keep for "
+                ++ "inspection (wavs, dot graphs/pngs, curve json).  "
+                ++ "Default: a temporary directory that is removed after "
+                ++ "each test."
+            ),
         );
 
         build_options.addOption(
@@ -688,11 +710,17 @@ pub fn build(
             test_data_out_dir,
         );
 
-        const include_production_tests = b.option(
-            bool,
-            "include-production-tests",
-            "Include production_test_files in roundtrip tests (large files, default: false)",
-        ) orelse false;
+        const include_production_tests = (
+            b.option(
+                bool,
+                "include-production-tests",
+                (
+                    "Include production_test_files in roundtrip tests (large "
+                    ++ "files, default: false)"
+                ),
+            )
+            orelse false
+        );
 
         build_options.addOption(
             bool,
@@ -701,11 +729,17 @@ pub fn build(
         );
     }
 
-    const test_output = b.option(
-        bool,
-        "test-output",
-        "Show test output including roundtrip tests (default: false, tests run silently)",
-    ) orelse false;
+    const test_output = (
+        b.option(
+            bool,
+            "test-output",
+            (
+                "Show test output including roundtrip tests (default: false, "
+                ++ "tests run silently)"
+            ),
+        )
+        orelse false
+    );
 
     build_options.addOption(
         bool,
@@ -739,13 +773,15 @@ pub fn build(
         .{},
     );
 
-    const wav_dep = b.dependency(
-        "zig_wav_io",
-        .{
-            .target = options.target,
-            .optimize = options.optimize,
-        },
-    ).module("wav_io");
+    const wav_dep = (
+        b.dependency(
+            "zig_wav_io",
+            .{
+                .target = options.target,
+                .optimize = options.optimize,
+            },
+        ).module("wav_io")
+    );
 
     const string_stuff = module_with_tests_and_artifact(
         "string_stuff",
@@ -756,11 +792,11 @@ pub fn build(
             .deps = &.{},
         },
     );
-        
+
     const kissfft = mod: {
         const dep_kissfft = b.dependency(
             "kissfft",
-            .{ 
+            .{
                 .target = options.target,
                 .optimize = options.optimize,
             },
@@ -774,21 +810,15 @@ pub fn build(
             },
         );
 
-        kissfft_translate_c.addIncludePath(
-            dep_kissfft.path(".")
-        );
-        kissfft_translate_c.addIncludePath(
-            dep_kissfft.path("src")
-        );
+        kissfft_translate_c.addIncludePath(dep_kissfft.path("."));
+        kissfft_translate_c.addIncludePath(dep_kissfft.path("src"));
 
         break :mod b.addLibrary(
             .{
                 .name = "kissfft",
                 .root_module = b.createModule(
                     .{
-                        .root_source_file = b.path(
-                            "libs/wrapped_kissfft.zig"
-                        ),
+                        .root_source_file = b.path("libs/wrapped_kissfft.zig"),
                         .target = options.target,
                         .optimize = options.optimize,
                         .imports = &.{
@@ -816,557 +846,588 @@ pub fn build(
         // }
     };
 
-        const treecode = module_with_tests_and_artifact(
-            "treecode",
-            .{
-                .b = b,
-                .options = options,
-                .fpath = "src/treecode/root.zig",
-                .deps = &.{
-                    .{ .name = "test_output", .module = test_output_mod },
-                    .{ .name = "build_options", .module = build_options_mod},
-                },
-                },
-            );
-
-        const opentime = module_with_tests_and_artifact(
-            "opentime",
-            .{
-                .b = b,
-                .options = options,
-                .fpath = "src/opentime/root.zig",
-                .deps = &.{
-                    .{ .name = "string_stuff", .module = string_stuff },
-                    .{ .name = "comath", .module = comath_dep.module("comath") },
-                    .{ .name = "build_options", .module = build_options_mod},
-                },
-                },
-            );
-
-        const hodographs = mod: {
-            const hodographs_mod = b.createModule(
-                .{
-                    .root_source_file = b.path(
-                        "src/hodograph/hodographs.zig",
-                    ),
-                    .target = options.target,
-                    .optimize = options.optimize,
-                    .link_libc = true,
-                },
-            );
-            hodographs_mod.addCSourceFile(
-                .{
-                    .file = b.path("src/hodograph/hodographs.c"),
-                    .flags = &.{},
-                },
-            );
-            hodographs_mod.addIncludePath(b.path("src/hodograph"));
-
-            break :mod b.addLibrary(
-               .{
-                   .name = "hodographs",
-                   .root_module = hodographs_mod,
-                   .linkage = .static,
-               },
-           );
-        };
-        b.installArtifact(hodographs);
-
-        const curve = module_with_tests_and_artifact(
-            "curve",
-            .{
-                .b = b,
-                .options = options,
-                .fpath = "src/curve/root.zig",
-                .deps = &.{
-                    .{ .name = "test_output", .module = test_output_mod },
-                    .{ .name = "hodographs", .module = hodographs.root_module },
-                    .{ .name = "string_stuff", .module = string_stuff },
-                    .{ .name = "opentime", .module = opentime },
-                    .{ .name = "comath", .module = comath_dep.module("comath") },
-                },
+    const treecode = module_with_tests_and_artifact(
+        "treecode",
+        .{
+            .b = b,
+            .options = options,
+            .fpath = "src/treecode/root.zig",
+            .deps = &.{
+                .{ .name = "test_output", .module = test_output_mod },
+                .{ .name = "build_options", .module = build_options_mod },
             },
-        );
+        },
+    );
 
-        const libsamplerate = mod: {
-            const dep_libsamplerate = b.dependency(
-                "libsamplerate",
-                .{
-                    .target = options.target,
-                    .optimize = options.optimize,
-                },
-            );
-
-            const libsamplerate_mod = b.createModule(
-                .{
-                    .target = options.target,
-                    .optimize = options.optimize,
-                    .root_source_file = b.path(
-                        "libs/wrapped_libsamplerate/wrapped_libsamplerate.zig",
-                    ),
-                    .link_libc = true,
-                },
-            );
-            libsamplerate_mod.addCSourceFile(
-                .{
-                    .file = b.path("libs/wrapped_libsamplerate/wrapped_libsamplerate.c"),
-                    .flags = &.{},
-                },
-            );
-            libsamplerate_mod.addIncludePath(dep_libsamplerate.path("include"));
-            libsamplerate_mod.addIncludePath(dep_libsamplerate.path("src"));
-
-            break :mod b.addLibrary(
-                .{
-                    .name = "libsamplerate",
-                    .root_module = libsamplerate_mod,
-                },
-            );
-        };
-
-        const topology = module_with_tests_and_artifact(
-            "topology",
-            .{
-                .b = b,
-                .options = options,
-                .fpath = "src/topology/root.zig",
-                .deps = &.{
-                    .{ .name = "opentime", .module = opentime },
-                    .{ .name = "curve", .module = curve },
-                },
-                },
-            );
-
-        // C port conformance against the authoritative Zig implementation.
-        // Canonical Zig test runner via `zig build test` and the dedicated
-        // `test-c-conformance` step.
-        if (options.target.result.cpu.arch.isWasm() == false) {
-            const c_conformance_core = c_port_library(
-                b,
-                options,
-                "wrinkles_c_conformance",
-                &.{
-                    "src/ports/c/topology/mapping.c",
-                    "src/ports/c/topology/topology.c",
-                },
-            );
-
-            const c_translate = b.addTranslateC(
-                .{
-                    .optimize = options.optimize,
-                    .target = options.target,
-                    .root_source_file = b.path("src/ports/c/wrinkles_c.h"),
-                },
-            );
-            c_translate.addIncludePath(b.path("src/ports/c"));
-
-            const c_conformance_mod = b.createModule(
-                .{
-                    .root_source_file = b.path(
-                        "src/ports/c/tests/zig_conformance_test.zig",
-                    ),
-                    .target = options.target,
-                    .optimize = options.optimize,
-                    .link_libc = true,
-                    .imports = &.{
-                        .{ .name = "opentime", .module = opentime },
-                        .{ .name = "curve", .module = curve },
-                        .{ .name = "topology", .module = topology },
-                        .{ .name = "c_wrinkles", .module = c_translate.createModule() },
-                    },
-                },
-            );
-            c_conformance_mod.addIncludePath(b.path("src/ports/c"));
-            c_conformance_mod.linkLibrary(c_conformance_core);
-
-            const c_conformance_tests = b.addTest(
-                .{
-                    .name = "test-c-conformance",
-                    .root_module = c_conformance_mod,
-                    .filters = &.{
-                        options.test_filter orelse &.{},
-                    },
-                },
-            );
-            const run_c_conformance_tests = b.addRunArtifact(c_conformance_tests);
-            const c_conformance_step = b.step(
-                "test-c-conformance",
-                "Run Zig/C temporal foundation conformance tests",
-            );
-            c_conformance_step.dependOn(&run_c_conformance_tests.step);
-            options.test_step.dependOn(c_conformance_step);
-            options.all_check_step.dependOn(&c_conformance_tests.step);
-
-            const install_c_tests = b.addInstallArtifact(c_conformance_tests, .{});
-            options.test_step.dependOn(&install_c_tests.step);
-        }
-
-        const sampling = module_with_tests_and_artifact(
-            "sampling",
-            .{
-                .b = b,
-                .options = options,
-                .fpath = "src/sampling.zig",
-                .deps = &.{
-                    .{ .name = "test_output", .module = test_output_mod },
-                    .{
-                        .name = "libsamplerate",
-                        .module = libsamplerate.root_module,
-                    },
-                    .{
-                        .name = "kissfft",
-                        .module = kissfft.root_module,
-                    },
-                    .{ .name = "curve", .module = curve },
-                    .{ .name = "wav", .module = wav_dep },
-                    .{ .name = "opentime", .module = opentime, },
-                    .{ .name = "topology", .module = topology, },
-                    .{ .name = "build_options", .module = build_options_mod, },
-                },
-                },
-            );
-
-        const opentimelineio = module_with_tests_and_artifact(
-            "opentimelineio",
-            .{
-                .b = b,
-                .options = options,
-                .fpath = "src/opentimelineio/root.zig",
-                .deps = &.{
-                    .{ .name = "test_output", .module = test_output_mod },
-                    .{ .name = "string_stuff", .module = string_stuff },
-                    .{ .name = "opentime", .module = opentime },
-                    .{ .name = "curve", .module = curve },
-                    .{ .name = "topology", .module = topology },
-                    .{ .name = "treecode", .module = treecode },
-                    .{ .name = "sampling", .module = sampling },
-                    .{ .name = "build_options", .module = build_options_mod},
-                },
+    const opentime = module_with_tests_and_artifact(
+        "opentime",
+        .{
+            .b = b,
+            .options = options,
+            .fpath = "src/opentime/root.zig",
+            .deps = &.{
+                .{ .name = "string_stuff", .module = string_stuff },
+                .{ .name = "comath", .module = comath_dep.module("comath") },
+                .{ .name = "build_options", .module = build_options_mod },
             },
-        );
+        },
+    );
 
-        const opentimelineio_translate_c = b.addTranslateC(
+    const hodographs = mod: {
+        const hodographs_mod = b.createModule(
             .{
-                .optimize = options.optimize,
-                .target = options.target,
                 .root_source_file = b.path(
-                    "src/language_bindings/c/opentimelineio_c.h"
+                    "src/hodograph/hodographs.zig",
                 ),
+                .target = options.target,
+                .optimize = options.optimize,
+                .link_libc = true,
+            },
+        );
+        hodographs_mod.addCSourceFile(
+            .{
+                .file = b.path("src/hodograph/hodographs.c"),
+                .flags = &.{},
+            },
+        );
+        hodographs_mod.addIncludePath(b.path("src/hodograph"));
+
+        break :mod b.addLibrary(
+            .{
+                .name = "hodographs",
+                .root_module = hodographs_mod,
+                .linkage = .static,
+            },
+        );
+    };
+    b.installArtifact(hodographs);
+
+    const curve = module_with_tests_and_artifact(
+        "curve",
+        .{
+            .b = b,
+            .options = options,
+            .fpath = "src/curve/root.zig",
+            .deps = &.{
+                .{ .name = "test_output", .module = test_output_mod },
+                .{ .name = "hodographs", .module = hodographs.root_module },
+                .{ .name = "string_stuff", .module = string_stuff },
+                .{ .name = "opentime", .module = opentime },
+                .{ .name = "comath", .module = comath_dep.module("comath") },
+            },
+        },
+    );
+
+    const libsamplerate = mod: {
+        const dep_libsamplerate = b.dependency(
+            "libsamplerate",
+            .{
+                .target = options.target,
+                .optimize = options.optimize,
             },
         );
 
-        // Core module that gets build both statically and dynamically for various
-        // uses.
-        const opentimelineio_c_root_mod = b.createModule(
+        const libsamplerate_mod = b.createModule(
             .{
                 .target = options.target,
                 .optimize = options.optimize,
                 .root_source_file = b.path(
-                    "src/language_bindings/c/opentimelineio_c.zig",
+                    "libs/wrapped_libsamplerate/wrapped_libsamplerate.zig",
                 ),
                 .link_libc = true,
-                .imports = &.{
-                    .{ .name = "opentime", .module=opentime, },
-                    .{ .name = "opentimelineio", .module= opentimelineio, },
-                    .{ .name = "topology", .module= topology, },
-                    .{
-                        .name = "opentimelineio_c", 
-                        .module = opentimelineio_translate_c.createModule(),
-                    },
-                },
-            }
+            },
+        );
+        libsamplerate_mod.addCSourceFile(
+            .{
+                .file = b.path(
+                    "libs/wrapped_libsamplerate/wrapped_libsamplerate.c",
+                ),
+                .flags = &.{},
+            },
+        );
+        libsamplerate_mod.addIncludePath(dep_libsamplerate.path("include"));
+        libsamplerate_mod.addIncludePath(dep_libsamplerate.path("src"));
+
+        break :mod b.addLibrary(
+            .{
+                .name = "libsamplerate",
+                .root_module = libsamplerate_mod,
+            },
+        );
+    };
+
+    const topology = module_with_tests_and_artifact(
+        "topology",
+        .{
+            .b = b,
+            .options = options,
+            .fpath = "src/topology/root.zig",
+            .deps = &.{
+                .{ .name = "opentime", .module = opentime },
+                .{ .name = "curve", .module = curve },
+            },
+        },
+    );
+
+    // C port conformance against the authoritative Zig implementation.
+    // Canonical Zig test runner via `zig build test` and the dedicated
+    // `test-c-conformance` step.
+    if (options.target.result.cpu.arch.isWasm() == false)
+    {
+        const c_conformance_core = c_port_library(
+            b,
+            options,
+            "wrinkles_c_conformance",
+            &.{
+                "src/ports/c/topology/mapping.c",
+                "src/ports/c/topology/topology.c",
+            },
         );
 
-        // Dynamic library (for C/C++ executables)
-        const opentimelineio_c = b.addLibrary(
+        const c_translate = b.addTranslateC(
             .{
-                .name = "opentimelineio_c",
-                .linkage = .dynamic,
-                .root_module = opentimelineio_c_root_mod,
+                .optimize = options.optimize,
+                .target = options.target,
+                .root_source_file = b.path("src/ports/c/wrinkles_c.h"),
             },
-            );
-        {
-            b.installArtifact(opentimelineio_c);
-        }
+        );
+        c_translate.addIncludePath(b.path("src/ports/c"));
 
-        // Static library (for Python bindings and static linking)
-        const opentimelineio_c_static = b.addLibrary(
+        const c_conformance_mod = b.createModule(
             .{
-                .name = "opentimelineio_c_static",
-                .linkage = .static,
-                .root_module = opentimelineio_c_root_mod,
-            },
-            );
-        {
-            // Bundle compiler-rt so consumers get __divtf3 and other
-            // soft-float symbols
-            opentimelineio_c_static.bundle_compiler_rt = true;
-            b.installArtifact(opentimelineio_c_static);
-        }
-
-        {
-            const test_otio_c = b.addTranslateC(
-                .{
-                    .target = options.target,
-                    .optimize = options.optimize,
-                    .root_source_file = b.path(
-                        "src/language_bindings/c/test_opentimelineio_c.c",
-                    ),
-                    .link_libc = true,
-                },
-            );
-            const exe = b.addExecutable(
-                .{
-                    .name = "test-opentimelineio-c",
-                    .root_module = test_otio_c.createModule(),
-                },
-            );
-            exe.root_module.linkLibrary(opentimelineio_c_static);
-
-            b.installArtifact(exe);
-
-            const run_exe = b.addRunArtifact(exe);
-            run_exe.addArg("sample_otio_files/multiple_track.otio");
-
-            if (options.test_filter == null) {
-                options.test_step.dependOn(&run_exe.step);
-            }
-        }
-
-        // Documentation Module that exposes the others (as a sort of landing page)
-        const opentimelineio_docs = module_with_tests_and_artifact(
-            "docs",
-            .{
-                .b = b,
-                .options = options,
-                .fpath = "src/docs/root.zig",
-                .deps = &.{
-                    .{ .name = "string_stuff", .module = string_stuff },
+                .root_source_file = b.path(
+                    "src/ports/c/tests/zig_conformance_test.zig",
+                ),
+                .target = options.target,
+                .optimize = options.optimize,
+                .link_libc = true,
+                .imports = &.{
                     .{ .name = "opentime", .module = opentime },
-                    .{ .name = "opentimelineio", .module = opentimelineio },
                     .{ .name = "curve", .module = curve },
                     .{ .name = "topology", .module = topology },
-                    .{ .name = "treecode", .module = treecode },
-                    .{ .name = "sampling", .module = sampling },
-                    .{ .name = "build_options", .module = build_options_mod},
+                    .{
+                        .name = "c_wrinkles",
+                        .module = c_translate.createModule(),
+                    },
                 },
             },
         );
+        c_conformance_mod.addIncludePath(b.path("src/ports/c"));
+        c_conformance_mod.linkLibrary(c_conformance_core);
 
-        {
-            const opentimelineio_docs_test = b.addTest(
-                .{
-                    .name = "test-docs",
-                    .root_module = opentimelineio_docs,
-                    .filters = &.{
-                        options.test_filter orelse &.{},
-                    },
-                    },
-                );
-            const install_docs = b.addInstallDirectory(
-                .{
-                    .source_dir = opentimelineio_docs_test.getEmittedDocs(),
-                    .install_dir = .prefix,
-                    .install_subdir = "docs",
+        const c_conformance_tests = b.addTest(
+            .{
+                .name = "test-c-conformance",
+                .root_module = c_conformance_mod,
+                .filters = &.{
+                    options.test_filter orelse &.{},
                 },
-                );
-
-            // each module gets an individual docs step
-            const docs_step = b.step(
-                "docs_wrinkles",
-                "User-facing documentation for the wrinkles library.",
-            );
-            docs_step.dependOn(&install_docs.step);
-            options.all_docs_step.dependOn(docs_step);
-        }
-
-        //
-        // executables
-        //
-        const common_deps:[]const std.Build.Module.Import = &.{
-            .{ .name = "build_options", .module = build_options_mod},
-
-            // external deps
-            .{ .name = "comath", .module = comath_dep.module("comath") },
-            .{ .name = "wav", .module = wav_dep },
-
-            // internal deps
-            .{ .name = "string_stuff", .module = string_stuff },
-            .{ .name = "opentime", .module = opentime },
-            .{ .name = "curve", .module = curve },
-            .{ .name = "topology", .module = topology },
-
-            // libraries with c components
-            .{ .name = "hodographs", .module = hodographs.root_module },
-            .{ .name = "sampling", .module = sampling },
-
-            .{ .name = "opentimelineio", .module = opentimelineio },
-        };
-
-        try executable(
-            b,
-            "otio-leak-test",
-            "Memory leak detection test for OTIO parsing",
-            "src/apps/otio_leak_test.zig",
-            options,
-            common_deps,
-        );
-
-        try executable(
-            b,
-            "otio-dump-graph",
-            "Dump OTIO file as a graphviz dot graph",
-            "src/apps/otio_dump_graph.zig",
-            options,
-            &.{
-                .{ .name = "string_stuff", .module = string_stuff },
-                .{ .name = "opentimelineio", .module = opentimelineio },
             },
         );
-
-        try executable(
-            b,
-            "otio-measure-timeline",
-            "Measure and display OTIO timeline durations",
-            "src/apps/otio_measure_timeline.zig",
-            options,
-            &.{
-                .{ .name = "string_stuff", .module = string_stuff },
-                .{ .name = "opentimelineio", .module = opentimelineio },
-                .{ .name = "opentime", .module = opentime },
-            },
+        const run_c_conformance_tests = b.addRunArtifact(c_conformance_tests);
+        const c_conformance_step = b.step(
+            "test-c-conformance",
+            "Run Zig/C temporal foundation conformance tests",
         );
+        c_conformance_step.dependOn(&run_c_conformance_tests.step);
+        options.test_step.dependOn(c_conformance_step);
+        options.all_check_step.dependOn(&c_conformance_tests.step);
 
-        try executable(
-            b,
-            "otio-hierarchy-view",
-            "Display OTIO file structure as a tree",
-            "src/apps/otio_hierarchy_view.zig",
-            options,
-            &.{
+        const install_c_tests = b.addInstallArtifact(c_conformance_tests, .{});
+        options.test_step.dependOn(&install_c_tests.step);
+    }
+
+    const sampling = module_with_tests_and_artifact(
+        "sampling",
+        .{
+            .b = b,
+            .options = options,
+            .fpath = "src/sampling.zig",
+            .deps = &.{
+                .{ .name = "test_output", .module = test_output_mod },
+                .{
+                    .name = "libsamplerate",
+                    .module = libsamplerate.root_module,
+                },
+                .{
+                    .name = "kissfft",
+                    .module = kissfft.root_module,
+                },
+                .{ .name = "curve", .module = curve },
+                .{ .name = "wav", .module = wav_dep },
+                .{
+                    .name = "opentime",
+                    .module = opentime,
+                },
+                .{
+                    .name = "topology",
+                    .module = topology,
+                },
+                .{
+                    .name = "build_options",
+                    .module = build_options_mod,
+                },
+            },
+        },
+    );
+
+    const opentimelineio = module_with_tests_and_artifact(
+        "opentimelineio",
+        .{
+            .b = b,
+            .options = options,
+            .fpath = "src/opentimelineio/root.zig",
+            .deps = &.{
+                .{ .name = "test_output", .module = test_output_mod },
                 .{ .name = "string_stuff", .module = string_stuff },
-                .{ .name = "opentimelineio", .module = opentimelineio },
                 .{ .name = "opentime", .module = opentime },
+                .{ .name = "curve", .module = curve },
+                .{ .name = "topology", .module = topology },
+                .{ .name = "treecode", .module = treecode },
                 .{ .name = "sampling", .module = sampling },
+                .{ .name = "build_options", .module = build_options_mod },
             },
-        );
+        },
+    );
 
-        try executable(
-            b,
-            "otiocat",
-            "Convert files between formats (.otio, .tl*)",
-            "src/apps/otiocat.zig",
-            options,
-            &.{
-                .{ .name = "string_stuff", .module = string_stuff },
-                .{ .name = "opentimelineio", .module = opentimelineio },
-            },
-        );
+    const opentimelineio_translate_c = b.addTranslateC(
+        .{
+            .optimize = options.optimize,
+            .target = options.target,
+            .root_source_file = b.path(
+                "src/language_bindings/c/opentimelineio_c.h",
+            ),
+        },
+    );
 
-        // otiocat's own unit tests (also run by `zig build test`)
-        {
-            const otiocat_tests = b.addTest(
+    // Core module that gets build both statically and dynamically for various
+    // uses.
+    const opentimelineio_c_root_mod = b.createModule(
+        .{
+            .target = options.target,
+            .optimize = options.optimize,
+            .root_source_file = b.path(
+                "src/language_bindings/c/opentimelineio_c.zig",
+            ),
+            .link_libc = true,
+            .imports = &.{
                 .{
-                    .name = "test_otiocat",
-                    .root_module = b.createModule(
-                        .{
-                            .root_source_file = b.path("src/apps/otiocat.zig"),
-                            .target = options.target,
-                            .optimize = options.optimize,
-                            .imports = &.{
-                                .{ .name = "string_stuff", .module = string_stuff },
-                                .{ .name = "opentimelineio", .module = opentimelineio },
-                            },
-                        },
-                    ),
-                    .filters = &.{
-                        options.test_filter orelse &.{},
-                    },
+                    .name = "opentime",
+                    .module = opentime,
                 },
-            );
-            const run_otiocat_tests = b.addRunArtifact(otiocat_tests);
-            const otiocat_test_step = b.step(
-                "test_otiocat",
-                "Run unit tests for otiocat",
-            );
-            otiocat_test_step.dependOn(&run_otiocat_tests.step);
-            options.test_step.dependOn(otiocat_test_step);
-        }
-
-        try executable(
-            b,
-            "otio-lint-tlz",
-            "Check whether TLZ/TLCZ bundles are valid",
-            "src/apps/otio_lint_tlz.zig",
-            options,
-            &.{
-                .{ .name = "opentimelineio", .module = opentimelineio },
-            },
-        );
-
-        try executable(
-            b,
-            "gen-tlz-corpus",
-            "Regenerate the TLZ conformance corpus",
-            "src/apps/gen_tlz_corpus.zig",
-            options,
-            &.{
-                .{ .name = "opentimelineio", .module = opentimelineio },
-            },
-        );
-
-        // otio-lint-tlz's own unit tests (also run by `zig build test`)
-        {
-            const lint_tests = b.addTest(
                 .{
-                    .name = "test_otio_lint_tlz",
-                    .root_module = b.createModule(
-                        .{
-                            .root_source_file = b.path(
-                                "src/apps/otio_lint_tlz.zig",
-                            ),
-                            .target = options.target,
-                            .optimize = options.optimize,
-                            .imports = &.{
-                                .{ .name = "opentimelineio", .module = opentimelineio },
-                            },
-                        },
-                    ),
-                    .filters = &.{
-                        options.test_filter orelse &.{},
-                    },
+                    .name = "opentimelineio",
+                    .module = opentimelineio,
                 },
-            );
-            const run_lint_tests = b.addRunArtifact(lint_tests);
-            const lint_test_step = b.step(
-                "test_otio_lint_tlz",
-                "Run unit tests for otio-lint-tlz",
-            );
-            lint_test_step.dependOn(&run_lint_tests.step);
-            options.test_step.dependOn(lint_test_step);
-        }
+                .{
+                    .name = "topology",
+                    .module = topology,
+                },
+                .{
+                    .name = "opentimelineio_c",
+                    .module = opentimelineio_translate_c.createModule(),
+                },
+            },
+        },
+    );
 
-        try executable(
-            b,
-            "test-roundtrip-leak",
-            "Test roundtrip for memory leaks",
-            "src/apps/test_roundtrip_leak.zig",
-            options,
-            &.{
-                .{ .name = "opentimelineio", .module = opentimelineio },
+    // Dynamic library (for C/C++ executables)
+    const opentimelineio_c = b.addLibrary(
+        .{
+            .name = "opentimelineio_c",
+            .linkage = .dynamic,
+            .root_module = opentimelineio_c_root_mod,
+        },
+    );
+    {
+        b.installArtifact(opentimelineio_c);
+    }
+
+    // Static library (for Python bindings and static linking)
+    const opentimelineio_c_static = b.addLibrary(
+        .{
+            .name = "opentimelineio_c_static",
+            .linkage = .static,
+            .root_module = opentimelineio_c_root_mod,
+        },
+    );
+    {
+        // Bundle compiler-rt so consumers get __divtf3 and other
+        // soft-float symbols
+        opentimelineio_c_static.bundle_compiler_rt = true;
+        b.installArtifact(opentimelineio_c_static);
+    }
+
+    {
+        const test_otio_c = b.addTranslateC(
+            .{
+                .target = options.target,
+                .optimize = options.optimize,
+                .root_source_file = b.path(
+                    "src/language_bindings/c/test_opentimelineio_c.c",
+                ),
+                .link_libc = true,
             },
         );
+        const exe = b.addExecutable(
+            .{
+                .name = "test-opentimelineio-c",
+                .root_module = test_otio_c.createModule(),
+            },
+        );
+        exe.root_module.linkLibrary(opentimelineio_c_static);
 
-        //
-        // C++ binding library and examples (not relevant for wasm builds)
-        //
-        if (options.target.result.cpu.arch.isWasm() == false)
+        b.installArtifact(exe);
+
+        const run_exe = b.addRunArtifact(exe);
+        run_exe.addArg("sample_otio_files/multiple_track.otio");
+
+        if (options.test_filter == null)
         {
-            try cpp_bindings_and_examples(
-                b,
-                options,
-                opentimelineio_c_static,
-                test_output,
-            );
+            options.test_step.dependOn(&run_exe.step);
         }
     }
+
+    // Documentation Module that exposes the others (as a sort of landing
+    // page)
+    const opentimelineio_docs = module_with_tests_and_artifact(
+        "docs",
+        .{
+            .b = b,
+            .options = options,
+            .fpath = "src/docs/root.zig",
+            .deps = &.{
+                .{ .name = "string_stuff", .module = string_stuff },
+                .{ .name = "opentime", .module = opentime },
+                .{ .name = "opentimelineio", .module = opentimelineio },
+                .{ .name = "curve", .module = curve },
+                .{ .name = "topology", .module = topology },
+                .{ .name = "treecode", .module = treecode },
+                .{ .name = "sampling", .module = sampling },
+                .{ .name = "build_options", .module = build_options_mod },
+            },
+        },
+    );
+
+    {
+        const opentimelineio_docs_test = b.addTest(
+            .{
+                .name = "test-docs",
+                .root_module = opentimelineio_docs,
+                .filters = &.{
+                    options.test_filter orelse &.{},
+                },
+            },
+        );
+        const install_docs = b.addInstallDirectory(
+            .{
+                .source_dir = opentimelineio_docs_test.getEmittedDocs(),
+                .install_dir = .prefix,
+                .install_subdir = "docs",
+            },
+        );
+
+        // each module gets an individual docs step
+        const docs_step = b.step(
+            "docs_wrinkles",
+            "User-facing documentation for the wrinkles library.",
+        );
+        docs_step.dependOn(&install_docs.step);
+        options.all_docs_step.dependOn(docs_step);
+    }
+
+    //
+    // executables
+    //
+    const common_deps: []const std.Build.Module.Import = &.{
+        .{ .name = "build_options", .module = build_options_mod },
+        // external deps
+        .{ .name = "comath", .module = comath_dep.module("comath") },
+        .{ .name = "wav", .module = wav_dep },
+        // internal deps
+        .{ .name = "string_stuff", .module = string_stuff },
+        .{ .name = "opentime", .module = opentime },
+        .{ .name = "curve", .module = curve },
+        .{ .name = "topology", .module = topology },
+        // libraries with c components
+        .{ .name = "hodographs", .module = hodographs.root_module },
+        .{ .name = "sampling", .module = sampling },
+        .{ .name = "opentimelineio", .module = opentimelineio },
+    };
+
+    try executable(
+        b,
+        "otio-leak-test",
+        "Memory leak detection test for OTIO parsing",
+        "src/apps/otio_leak_test.zig",
+        options,
+        common_deps,
+    );
+
+    try executable(
+        b,
+        "otio-dump-graph",
+        "Dump OTIO file as a graphviz dot graph",
+        "src/apps/otio_dump_graph.zig",
+        options,
+        &.{
+            .{ .name = "string_stuff", .module = string_stuff },
+            .{ .name = "opentimelineio", .module = opentimelineio },
+        },
+    );
+
+    try executable(
+        b,
+        "otio-measure-timeline",
+        "Measure and display OTIO timeline durations",
+        "src/apps/otio_measure_timeline.zig",
+        options,
+        &.{
+            .{ .name = "string_stuff", .module = string_stuff },
+            .{ .name = "opentimelineio", .module = opentimelineio },
+            .{ .name = "opentime", .module = opentime },
+        },
+    );
+
+    try executable(
+        b,
+        "otio-hierarchy-view",
+        "Display OTIO file structure as a tree",
+        "src/apps/otio_hierarchy_view.zig",
+        options,
+        &.{
+            .{ .name = "string_stuff", .module = string_stuff },
+            .{ .name = "opentimelineio", .module = opentimelineio },
+            .{ .name = "opentime", .module = opentime },
+            .{ .name = "sampling", .module = sampling },
+        },
+    );
+
+    try executable(
+        b,
+        "otiocat",
+        "Convert files between formats (.otio, .tl*)",
+        "src/apps/otiocat.zig",
+        options,
+        &.{
+            .{ .name = "string_stuff", .module = string_stuff },
+            .{ .name = "opentimelineio", .module = opentimelineio },
+        },
+    );
+
+    // otiocat's own unit tests (also run by `zig build test`)
+    {
+        const otiocat_tests = b.addTest(
+            .{
+                .name = "test_otiocat",
+                .root_module = b.createModule(
+                    .{
+                        .root_source_file = b.path("src/apps/otiocat.zig"),
+                        .target = options.target,
+                        .optimize = options.optimize,
+                        .imports = &.{
+                            .{
+                                .name = "string_stuff",
+                                .module = string_stuff,
+                            },
+                            .{
+                                .name = "opentimelineio",
+                                .module = opentimelineio,
+                            },
+                        },
+                    },
+                ),
+                .filters = &.{
+                    options.test_filter orelse &.{},
+                },
+            },
+        );
+        const run_otiocat_tests = b.addRunArtifact(otiocat_tests);
+        const otiocat_test_step = b.step(
+            "test_otiocat",
+            "Run unit tests for otiocat",
+        );
+        otiocat_test_step.dependOn(&run_otiocat_tests.step);
+        options.test_step.dependOn(otiocat_test_step);
+    }
+
+    try executable(
+        b,
+        "otio-lint-tlz",
+        "Check whether TLZ/TLCZ bundles are valid",
+        "src/apps/otio_lint_tlz.zig",
+        options,
+        &.{
+            .{ .name = "opentimelineio", .module = opentimelineio },
+        },
+    );
+
+    try executable(
+        b,
+        "gen-tlz-corpus",
+        "Regenerate the TLZ conformance corpus",
+        "src/apps/gen_tlz_corpus.zig",
+        options,
+        &.{
+            .{ .name = "opentimelineio", .module = opentimelineio },
+        },
+    );
+
+    // otio-lint-tlz's own unit tests (also run by `zig build test`)
+    {
+        const lint_tests = b.addTest(
+            .{
+                .name = "test_otio_lint_tlz",
+                .root_module = b.createModule(
+                    .{
+                        .root_source_file = b.path(
+                            "src/apps/otio_lint_tlz.zig",
+                        ),
+                        .target = options.target,
+                        .optimize = options.optimize,
+                        .imports = &.{
+                            .{
+                                .name = "opentimelineio",
+                                .module = opentimelineio,
+                            },
+                        },
+                    },
+                ),
+                .filters = &.{
+                    options.test_filter orelse &.{},
+                },
+            },
+        );
+        const run_lint_tests = b.addRunArtifact(lint_tests);
+        const lint_test_step = b.step(
+            "test_otio_lint_tlz",
+            "Run unit tests for otio-lint-tlz",
+        );
+        lint_test_step.dependOn(&run_lint_tests.step);
+        options.test_step.dependOn(lint_test_step);
+    }
+
+    try executable(
+        b,
+        "test-roundtrip-leak",
+        "Test roundtrip for memory leaks",
+        "src/apps/test_roundtrip_leak.zig",
+        options,
+        &.{
+            .{ .name = "opentimelineio", .module = opentimelineio },
+        },
+    );
+
+    //
+    // C++ binding library and examples (not relevant for wasm builds)
+    //
+    if (options.target.result.cpu.arch.isWasm() == false)
+    {
+        try cpp_bindings_and_examples(
+            b,
+            options,
+            opentimelineio_c_static,
+            test_output,
+        );
+    }
+}

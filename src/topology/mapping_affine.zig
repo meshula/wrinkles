@@ -133,10 +133,13 @@ pub const MappingAffine = struct {
 
         return (
             MappingAffine{
-                .input_bounds_val = opentime.interval.intersect(
-                    self.input_bounds_val,
-                    target_input_interval,
-                ) orelse return null,
+                .input_bounds_val = (
+                    opentime.interval.intersect(
+                        self.input_bounds_val,
+                        target_input_interval,
+                    )
+                    orelse return null
+                ),
                 .input_to_output_xform = (self.input_to_output_xform),
             }
         ).mapping();

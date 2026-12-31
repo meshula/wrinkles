@@ -121,9 +121,11 @@ pub fn _bezier0(
 {
     return opentime.eval(
         (
+            // zig fmt: off
             "u*u*u * p4"
             ++ " - (p3 * u*u*zmo*3.0)"
             ++ " + (p2 * 3.0 * u * zmo * zmo)"
+            // zig fmt: on
         ),
         .{
             .u = unorm,
@@ -162,9 +164,11 @@ pub fn _bezier0_dual(
     //     - (p1 * zmo3);
     return opentime.eval(
         (
+            // zig fmt: off
             "u*u*u * p4"
             ++ " - (p3 * u*u*zmo*3.0)"
             ++ " + (p2 * 3.0 * u * zmo * zmo)"
+            // zig fmt: on
         ),
         .{
             .u = unorm,
@@ -214,12 +218,14 @@ pub fn _findU(
             "ONE - (x2 / (x2 - x1))",
             .{ .ONE = opentime.Ordinate.one, .x2 = x2, .x1 = x1 },
         );
-        const x3 = _bezier0(
-            _u3,
-            p1,
-            p2,
-            p3,
-        ).sub(x);
+        const x3 = (
+            _bezier0(
+                _u3,
+                p1,
+                p2,
+                p3,
+            ).sub(x)
+        );
 
         if (x3.eql(0))
         {
@@ -543,12 +549,14 @@ pub fn findU_dual3(
             "ONE - (x2 / (x2 - x1))",
             .{ .ONE = opentime.Dual_Ord.one_zero, .x2 = x2, .x1 = x1 },
         );
-        const x3 = _bezier0_dual(
-            _u3,
-            p1.r,
-            p2.r,
-            p3.r,
-        ).sub(x);
+        const x3 = (
+            _bezier0_dual(
+                _u3,
+                p1.r,
+                p2.r,
+                p3.r,
+            ).sub(x)
+        );
 
         if (x3.eql(0))
         {
@@ -1398,9 +1406,13 @@ fn _remap(
 ) @TypeOf(t)
 {
     return opentime.eval(
-        "(((t-measure_min)/(measure_max-measure_min))"
-        ++ " * (target_max - target_min)"
-        ++ ") + target_min",
+        (
+            // zig fmt: off
+            "(((t-measure_min)/(measure_max-measure_min))"
+            ++ " * (target_max - target_min)"
+            ++ ") + target_min"
+            // zig fmt: on
+        ),
         .{
             .t = t,
             .measure_min = measure_min,

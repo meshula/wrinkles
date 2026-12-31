@@ -37,7 +37,10 @@ pub fn deep_clone_with(
     value: T,
 ) error{OutOfMemory}!T
 {
-    if (T == std.json.Value or T == std.json.ObjectMap)
+    if (
+        T == std.json.Value
+        or T == std.json.ObjectMap
+    )
     {
         if (json_mode == .move)
         {
@@ -48,17 +51,29 @@ pub fn deep_clone_with(
             return try json_metadata.clone(allocator, value);
         }
         return (
-            try json_metadata.clone(allocator, .{ .object = value })
-        ).object;
+            (try json_metadata.clone(allocator, .{ .object = value })).object
+        );
     }
 
     switch (@typeInfo(T)) {
-        .int, .float, .bool, .@"enum", .void, .comptime_int, .comptime_float => {
+        .int,
+        .float,
+        .bool,
+        .@"enum",
+        .void,
+        .comptime_int,
+        .comptime_float,
+        => {
             return value;
         },
         .optional => |info| {
             const inner = value orelse return null;
-            return try deep_clone_with(info.child, json_mode, allocator, inner);
+            return try deep_clone_with(
+                info.child,
+                json_mode,
+                allocator,
+                inner,
+            );
         },
         .array => |info| {
             var result: T = undefined;
@@ -159,7 +174,10 @@ fn contains_json_visiting(
     comptime visited: []const type,
 ) bool
 {
-    if (T == std.json.Value or T == std.json.ObjectMap)
+    if (
+        T == std.json.Value
+        or T == std.json.ObjectMap
+    )
     {
         return true;
     }
@@ -180,7 +198,10 @@ fn contains_json_visiting(
             for (info.field_types, info.field_attrs)
                 |FieldType, attrs|
             {
-                if (!attrs.@"comptime" and contains_json_visiting(FieldType, next))
+                if (
+                    !attrs.@"comptime"
+                    and contains_json_visiting(FieldType, next)
+                )
                 {
                     break :struct_blk true;
                 }
@@ -238,17 +259,18 @@ pub fn free_json(
                 free_json(info.child, allocator, item);
             }
         },
-        .pointer => |info| switch (info.size) {
-            .one => free_json(info.child, allocator, value.*),
-            .slice => {
-                for (value)
-                    |item|
-                {
-                    free_json(info.child, allocator, item);
-                }
+        .pointer => |info|
+            switch (info.size) {
+                .one => free_json(info.child, allocator, value.*),
+                .slice => {
+                    for (value)
+                        |item|
+                    {
+                        free_json(info.child, allocator, item);
+                    }
+                },
+                else => {},
             },
-            else => {},
-        },
         .@"struct" => |info| {
             inline for (info.field_names, info.field_types, info.field_attrs)
                 |name, FieldType, attrs|

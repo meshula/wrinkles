@@ -19,11 +19,11 @@
 //!
 //! Internal components:
 //!
-//! * `treecode`: Library for encoding paths through graphs and a `BinaryTree` 
+//! * `treecode`: Library for encoding paths through graphs and a `BinaryTree`
 //!               for which uses the treecodes to encode node locations.
 //! * `curve`: Structures and functions for making and manipulating linear and
 //!            bezier splines.
-//! * `sampling`: Tools for dealing with discrete spaces, particularly sets of 
+//! * `sampling`: Tools for dealing with discrete spaces, particularly sets of
 //!               either samples or sample indices.  Includes tools for
 //!               transforming and resampling such arrays.
 //! * `topology`:

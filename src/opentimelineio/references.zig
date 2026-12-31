@@ -1,4 +1,4 @@
-//! Reference Container Objects 
+//! Reference Container Objects
 //!
 //! - `CompositionItemHandle`: Points at an composition item in an OTIO
 //!                            composition (track, clip, warp, etc).
@@ -191,7 +191,7 @@ pub const CompositionItemHandle = union(enum) {
     }
 
     // @TODO: this shouldn't return an optional
-    
+
     /// The (optional) name of the referred item.
     pub fn name(
         self: @This(),
@@ -248,25 +248,21 @@ pub const CompositionItemHandle = union(enum) {
         defer presentation_to_intrinsic_topo.deinit(allocator);
 
         return switch (target_space) {
-            .media,
-            .intrinsic,
-            => 
-                (
-                    presentation_to_intrinsic_topo.output_bounds()
-                    orelse return error.InvalidTransformationNoBounds
-                ),
-            .presentation =>
-                (
-                    presentation_to_intrinsic_topo.input_bounds()
-                    orelse return error.InvalidTransformationNoBounds
-                ),
+            .media, .intrinsic => (
+                presentation_to_intrinsic_topo.output_bounds()
+                orelse return error.InvalidTransformationNoBounds
+            ),
+            .presentation => (
+                presentation_to_intrinsic_topo.input_bounds()
+                orelse return error.InvalidTransformationNoBounds
+            ),
             else => error.UnsupportedSpaceError,
         };
     }
 
     /// Fetches the `available_local_spaces` field of the referenced item.
     /// See
-    /// `schema.Clip.available_local_spaces` for example.  
+    /// `schema.Clip.available_local_spaces` for example.
     ///
     /// Note that this memory is static and does not need to be freed.
     pub fn available_local_spaces(
@@ -326,8 +322,10 @@ pub const CompositionItemHandle = union(enum) {
         if (GRAPH_CONSTRUCTION_TRACE_MESSAGES)
         {
             std.debug.print(
-                "[{s}:{s}:{d}]    transform from space: {s}.{s}"
-                ++ " to space: {s}.{s}",
+                (
+                    "[{s}:{s}:{d}]    transform from space: {s}.{s} to "
+                    ++ "space: {s}.{s}"
+                ),
                 .{
                     @src().file,
                     @src().fn_name,
@@ -693,10 +691,10 @@ pub const CompositionItemHandle = union(enum) {
             .clip => |cl|
                 switch (space) {
                     .media =>
-                        if (std.meta.activeTag(domain)
-                        == std.meta.activeTag(cl.media.domain)) (
-                            cl.media.maybe_discrete_partition
-                        )
+                        if (
+                            std.meta.activeTag(domain)
+                            == std.meta.activeTag(cl.media.domain)
+                        ) (cl.media.maybe_discrete_partition)
                         else null,
                     inline else => null,
                 },
@@ -729,15 +727,12 @@ pub const CompositionItemHandle = union(enum) {
         defer children_ptrs.deinit(allocator);
 
         switch (self) {
-            inline .track,
-            .stack,
-            => |st_or_tr| 
-                (
-                    try children_ptrs.appendSlice(
-                        allocator,
-                        st_or_tr.children,
-                    )
-                ),
+            inline .track, .stack => |st_or_tr| (
+                try children_ptrs.appendSlice(
+                    allocator,
+                    st_or_tr.children,
+                )
+            ),
             .timeline => |tl|
                 try children_ptrs.append(
                     allocator,
@@ -751,13 +746,12 @@ pub const CompositionItemHandle = union(enum) {
             .warp => |wp| {
                 try children_ptrs.append(allocator, wp.child);
             },
-            .collection => |coll|
-                (
-                    try children_ptrs.appendSlice(
-                        allocator,
-                        coll.children,
-                    )
-                ),
+            .collection => |coll| (
+                try children_ptrs.appendSlice(
+                    allocator,
+                    coll.children,
+                )
+            ),
             inline else => {},
         }
 

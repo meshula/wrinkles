@@ -134,13 +134,12 @@ pub const Mapping = union(enum) {
     ) !?Mapping
     {
         return switch (self) {
-            inline else => |contained|
-                (
-                    try contained.shrink_to_input_interval(
-                        allocator,
-                        target_input_interval,
-                    )
-                ),
+            inline else => |contained| (
+                try contained.shrink_to_input_interval(
+                    allocator,
+                    target_input_interval,
+                )
+            ),
         };
     }
 
@@ -153,18 +152,17 @@ pub const Mapping = union(enum) {
     ) !?Mapping
     {
         return switch (self) {
-            inline else => |contained|
+            inline else => |contained| (
                 (
-                    (
-                        try (
-                            contained.shrink_to_output_interval(
-                                allocator,
-                                target_output_interval,
-                            )
+                    try (
+                        contained.shrink_to_output_interval(
+                            allocator,
+                            target_output_interval,
                         )
                     )
-                    orelse return null
-                ),
+                )
+                orelse return null
+            ),
         };
     }
 
@@ -504,7 +502,7 @@ pub fn join_lin_lin(
 ///     .    a2b ->
 /// b2c v  | empty | affine | linear | bezier |
 /// -------|-------|--------|--------|--------|
-/// empty  | empty | empty  | empty  | empty  | 
+/// empty  | empty | empty  | empty  | empty  |
 /// affine | empty | affine | linear | linear |
 /// linear | empty | linear | linear | linear |
 /// bezier | empty | linear | linear | linear |
@@ -594,34 +592,31 @@ pub fn join(
                             .b2c = b2c_aff,
                         },
                     ).mapping(),
-                .linear => |a2b_lin|
-                    (
-                        try join_lin_aff(
-                            allocator,
-                            .{ .a2b = a2b_lin, .b2c = b2c_aff },
-                        )
-                    ).mapping(),
+                .linear => |a2b_lin| (
+                    try join_lin_aff(
+                        allocator,
+                        .{ .a2b = a2b_lin, .b2c = b2c_aff },
+                    )
+                ).mapping(),
                 inline else => unreachable,
             },
         .linear => |b2c_lin|
             switch (a2b_trimmed) {
-                .affine => |a2b_aff|
-                    (
-                        try join_aff_lin(
-                            allocator,
-                            .{
-                                .a2b = a2b_aff,
-                                .b2c = b2c_lin,
-                            },
-                        )
-                    ).mapping(),
-                .linear => |a2b_lin|
-                    (
-                        try join_lin_lin(
-                            allocator,
-                            .{ .a2b = a2b_lin, .b2c = b2c_lin },
-                        )
-                    ).mapping(),
+                .affine => |a2b_aff| (
+                    try join_aff_lin(
+                        allocator,
+                        .{
+                            .a2b = a2b_aff,
+                            .b2c = b2c_lin,
+                        },
+                    )
+                ).mapping(),
+                .linear => |a2b_lin| (
+                    try join_lin_lin(
+                        allocator,
+                        .{ .a2b = a2b_lin, .b2c = b2c_lin },
+                    )
+                ).mapping(),
                 inline else => unreachable,
             },
         inline else => unreachable,

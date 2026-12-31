@@ -109,7 +109,10 @@ fn is_json(
     comptime T: type,
 ) bool
 {
-    return T == std.json.Value or T == std.json.ObjectMap;
+    return (
+        T == std.json.Value
+        or T == std.json.ObjectMap
+    );
 }
 
 /// `T` without its optional wrapper.
@@ -128,7 +131,10 @@ fn wire_type(
     comptime T: type,
 ) WireType
 {
-    if (T == SkippedValue or is_json(T))
+    if (
+        T == SkippedValue
+        or is_json(T)
+    )
     {
         return .bytes;
     }
@@ -136,11 +142,11 @@ fn wire_type(
         .bool, .int, .@"enum" => .varint,
         .float => .fixed64,
         .pointer => |ptr| (
-            if (ptr.size == .one)
-                @compileError(
-                    "pointer field: " ++ @typeName(T)
-                    ++ " (the pointee's file view is not considered)"
-                )
+            if (ptr.size == .one) @compileError(
+                "pointer field: "
+                ++ @typeName(T)
+                ++ " (the pointee's file view is not considered)",
+            )
             else .bytes
         ),
         else => .bytes,
@@ -153,16 +159,20 @@ fn is_prefixed(
     comptime T: type,
 ) bool
 {
-    if (T == SkippedValue or is_json(T))
+    if (
+        T == SkippedValue
+        or is_json(T)
+    )
     {
         return false;
     }
     return switch (@typeInfo(T)) {
         .@"struct" => true,
-        .pointer => |ptr| switch (ptr.size) {
-            .slice => ptr.child == u8,
-            else => false,
-        },
+        .pointer => |ptr|
+            switch (ptr.size) {
+                .slice => ptr.child == u8,
+                else => false,
+            },
         else => false,
     };
 }
@@ -244,25 +254,27 @@ fn write_value(
                 try wire.write_varint(writer, 0);
             }
         },
-        .pointer => |ptr| switch (ptr.size) {
-            .slice => {
-                if (ptr.child == u8)
-                {
-                    try wire.write_bytes(writer, value);
-                }
-                else
-                {
-                    try wire.write_varint(writer, value.len);
-                    for (value)
-                        |item|
+        .pointer => |ptr|
+            switch (ptr.size) {
+                .slice => {
+                    if (ptr.child == u8)
                     {
-                        try write_value(out, item, rules);
+                        try wire.write_bytes(writer, value);
                     }
-                }
+                    else
+                    {
+                        try wire.write_varint(writer, value.len);
+                        for (value)
+                            |item|
+                        {
+                            try write_value(out, item, rules);
+                        }
+                    }
+                },
+                .one => try write_value(out, value.*, rules),
+                else =>
+                    @compileError("unsupported pointer: " ++ @typeName(T)),
             },
-            .one => try write_value(out, value.*, rules),
-            else => @compileError("unsupported pointer: " ++ @typeName(T)),
-        },
         .array => {
             for (value)
                 |item|
@@ -327,7 +339,7 @@ fn check_optional_default(
             {
                 @compileError(
                     "optional field with a non-null default: "
-                    ++ @typeName(FieldType)
+                    ++ @typeName(FieldType),
                 );
             }
         }
@@ -357,27 +369,29 @@ fn write_struct(
             .optional => field_value == null,
             else => false,
         };
-        const at_default = Rules.omit_defaults and (
-            if (comptime attrs.defaultValue(FieldType))
-                |default|
-                tla_text.is_default(field_value, default)
-            else
-                false
+        const at_default = (
+            Rules.omit_defaults
+            and (
+                if (comptime attrs.defaultValue(FieldType))
+                    |default|
+                    tla_text.is_default(field_value, default)
+                else
+                    false
+            )
         );
-        if (!is_null and !at_default)
+        if (
+            !is_null
+            and !at_default
+        )
         {
             const Inner = Unwrapped(FieldType);
             const kind = comptime wire_type(Rules.File(Inner));
-            const key: u64 = (
-                (@as(u64, index) << 2) | @intFromEnum(kind)
-            );
+            const key: u64 = ((@as(u64, index) << 2) | @intFromEnum(kind));
             try wire.write_varint(&out.writer, key);
             try write_field(
                 out,
-                if (comptime @typeInfo(FieldType) == .optional)
-                    field_value.?
-                else
-                    field_value,
+                if (comptime @typeInfo(FieldType) == .optional) field_value.?
+                else field_value,
                 rules,
             );
         }
@@ -399,7 +413,12 @@ fn write_field(
     {
         return write_field(out, try rules.to_file(T, value), rules);
     }
-    if (comptime wire_type(T) == .bytes and !is_prefixed(T))
+    if (
+        comptime (
+            wire_type(T) == .bytes
+            and !is_prefixed(T)
+        )
+    )
     {
         const start = try wire.begin_block(out);
         try write_value(out, value, rules);
@@ -417,13 +436,15 @@ fn write_json(
 ) WriteError!void
 {
     switch (value) {
-        .null => try wire.write_varint(writer, @intFromEnum(JsonTag.null_value)),
-        .bool => |b| try wire.write_varint(
-            writer,
-            @intFromEnum(
-                if (b) JsonTag.true_value else JsonTag.false_value
+        .null =>
+            try wire.write_varint(writer, @intFromEnum(JsonTag.null_value)),
+        .bool => |b|
+            try wire.write_varint(
+                writer,
+                @intFromEnum(
+                    if (b) JsonTag.true_value else JsonTag.false_value,
+                ),
             ),
-        ),
         .integer => |i| {
             try wire.write_varint(writer, @intFromEnum(JsonTag.integer));
             try wire.write_zigzag(writer, i);
@@ -613,25 +634,28 @@ const Parser = struct {
         }
 
         switch (@typeInfo(T)) {
-            .bool => return switch (try reader.read_varint()) {
-                0 => false,
-                1 => true,
-                else => error.InvalidValue,
-            },
+            .bool =>
+                return switch (try reader.read_varint()) {
+                    0 => false,
+                    1 => true,
+                    else => error.InvalidValue,
+                },
             .int => |info| {
                 if (info.bits > 64)
                 {
                     @compileError("unsupported integer: " ++ @typeName(T));
                 }
                 return switch (info.signedness) {
-                    .unsigned => std.math.cast(
-                        T,
-                        try reader.read_varint(),
-                    ) orelse error.InvalidValue,
-                    .signed => std.math.cast(
-                        T,
-                        try reader.read_zigzag(),
-                    ) orelse error.InvalidValue,
+                    .unsigned =>
+                        std.math.cast(
+                            T,
+                            try reader.read_varint(),
+                        ) orelse error.InvalidValue,
+                    .signed =>
+                        std.math.cast(
+                            T,
+                            try reader.read_zigzag(),
+                        ) orelse error.InvalidValue,
                 };
             },
             .float => return @as(T, @floatCast(try reader.read_f64())),
@@ -659,25 +683,27 @@ const Parser = struct {
                 var block = try reader.read_block();
                 return try self.parse_fields(T, &block, rules);
             },
-            .pointer => |ptr| switch (ptr.size) {
-                .slice => {
-                    if (ptr.child == u8)
-                    {
-                        return try reader.read_bytes();
-                    }
-                    return try self.parse_slice(ptr.child, reader, rules);
+            .pointer => |ptr|
+                switch (ptr.size) {
+                    .slice => {
+                        if (ptr.child == u8)
+                        {
+                            return try reader.read_bytes();
+                        }
+                        return try self.parse_slice(ptr.child, reader, rules);
+                    },
+                    .one => {
+                        const result = try self.allocator.create(ptr.child);
+                        result.* = try self.parse_value(
+                            ptr.child,
+                            reader,
+                            rules,
+                        );
+                        return result;
+                    },
+                    else =>
+                        @compileError("unsupported pointer: " ++ @typeName(T)),
                 },
-                .one => {
-                    const result = try self.allocator.create(ptr.child);
-                    result.* = try self.parse_value(
-                        ptr.child,
-                        reader,
-                        rules,
-                    );
-                    return result;
-                },
-                else => @compileError("unsupported pointer: " ++ @typeName(T)),
-            },
             .array => |arr| {
                 var result: T = undefined;
                 var done: usize = 0;
@@ -753,7 +779,10 @@ const Parser = struct {
             inline for (info.field_names, info.field_types, 0..)
                 |field_name, FieldType, index|
             {
-                if (!found and key >> 2 == index)
+                if (
+                    !found
+                    and (key >> 2 == index)
+                )
                 {
                     found = true;
                     if (seen.isSet(index))
@@ -780,12 +809,8 @@ const Parser = struct {
             }
         }
 
-        inline for (
-            info.field_names,
-            info.field_types,
-            info.field_attrs,
-            0..,
-        ) |field_name, FieldType, attrs, index|
+        inline for (info.field_names, info.field_types, info.field_attrs, 0..)
+            |field_name, FieldType, attrs, index|
         {
             if (!seen.isSet(index))
             {
@@ -822,7 +847,12 @@ const Parser = struct {
             errdefer self.free_json(Rules.File(T), file);
             return try rules.from_file(T, file);
         }
-        if (comptime wire_type(T) == .bytes and !is_prefixed(T))
+        if (
+            comptime (
+                wire_type(T) == .bytes
+                and !is_prefixed(T)
+            )
+        )
         {
             var block = try reader.read_block();
             const value = try self.parse_value(T, &block, rules);
@@ -858,7 +888,7 @@ const Parser = struct {
         return try items.toOwnedSlice(self.allocator);
     }
 
-    // --- metadata (std.json.Value) ------------------------------------------
+    // --- metadata (std.json.Value) -----------------------------------------
 
     fn parse_json(
         self: *Parser,
@@ -871,19 +901,23 @@ const Parser = struct {
         try reader.enter();
         defer reader.leave();
 
-        const tag = std.enums.fromInt(
-            JsonTag,
-            try reader.read_varint(),
-        ) orelse return error.InvalidMetadataValue;
+        const tag = (
+            std.enums.fromInt(
+                JsonTag,
+                try reader.read_varint(),
+            )
+            orelse return error.InvalidMetadataValue
+        );
         switch (tag) {
             .null_value => return .null,
             .false_value => return .{ .bool = false },
             .true_value => return .{ .bool = true },
             .integer => return .{ .integer = try reader.read_zigzag() },
             .float => return .{ .float = try reader.read_f64() },
-            .string => return .{
-                .string = try read_string(allocator, owned, reader),
-            },
+            .string =>
+                return .{
+                    .string = try read_string(allocator, owned, reader),
+                },
             .array => {
                 const count = try reader.read_count(1);
                 var result: std.json.Value = .{ .array = .init(allocator) };
@@ -913,7 +947,10 @@ const Parser = struct {
                     |_|
                 {
                     const key = try read_string(allocator, owned, reader);
-                    errdefer if (owned) allocator.free(key);
+                    errdefer if (owned)
+                    {
+                        allocator.free(key);
+                    };
                     if (result.object.contains(key))
                     {
                         return error.DuplicateField;
@@ -937,7 +974,10 @@ fn read_string(
 ) ParseError![]const u8
 {
     const bytes = try reader.read_bytes();
-    return if (owned) try allocator.dupe(u8, bytes) else bytes;
+    return (
+        if (owned) try allocator.dupe(u8, bytes)
+        else bytes
+    );
 }
 
 /// Consume a metadata value without building it.
@@ -948,10 +988,13 @@ fn skip_json(
     try reader.enter();
     defer reader.leave();
 
-    const tag = std.enums.fromInt(
-        JsonTag,
-        try reader.read_varint(),
-    ) orelse return error.InvalidMetadataValue;
+    const tag = (
+        std.enums.fromInt(
+            JsonTag,
+            try reader.read_varint(),
+        )
+        orelse return error.InvalidMetadataValue
+    );
     switch (tag) {
         .null_value, .false_value, .true_value => {},
         .integer => _ = try reader.read_zigzag(),
@@ -992,8 +1035,7 @@ pub fn layout(
     comptime Rules: type,
 ) []const u8
 {
-    comptime
-    {
+    comptime {
         @setEvalBranchQuota(1_000_000);
         var seen: []const type = &.{};
         var text: []const u8 = "";
@@ -1010,7 +1052,10 @@ fn collect_layout(
 ) void
 {
     const E = Rules.File(T);
-    if (E == SkippedValue or is_json(E))
+    if (
+        E == SkippedValue
+        or is_json(E)
+    )
     {
         return;
     }
@@ -1034,9 +1079,12 @@ fn collect_layout(
                 |name, FieldType, index|
             {
                 const kind = wire_type(Rules.File(Unwrapped(FieldType)));
-                text.* = text.* ++ std.fmt.comptimePrint(
-                    "  {d} {s} {s}\n",
-                    .{ index, name, @tagName(kind) },
+                text.* = (
+                    text.*
+                    ++ std.fmt.comptimePrint(
+                        "  {d} {s} {s}\n",
+                        .{ index, name, @tagName(kind) },
+                    )
                 );
             }
             for (info.field_types)
@@ -1055,9 +1103,12 @@ fn collect_layout(
             for (info.field_names, 0..)
                 |name, index|
             {
-                text.* = text.* ++ std.fmt.comptimePrint(
-                    "  {d} {s}\n",
-                    .{ index, name },
+                text.* = (
+                    text.*
+                    ++ std.fmt.comptimePrint(
+                        "  {d} {s}\n",
+                        .{ index, name },
+                    )
                 );
             }
             for (info.field_types)
@@ -1076,9 +1127,12 @@ fn collect_layout(
             for (info.field_names, 0..)
                 |name, index|
             {
-                text.* = text.* ++ std.fmt.comptimePrint(
-                    "  {d} {s}\n",
-                    .{ index, name },
+                text.* = (
+                    text.*
+                    ++ std.fmt.comptimePrint(
+                        "  {d} {s}\n",
+                        .{ index, name },
+                    )
                 );
             }
         },
@@ -1092,11 +1146,13 @@ fn stable_name(
     comptime name: []const u8,
 ) []const u8
 {
-    comptime
-    {
+    comptime {
         @setEvalBranchQuota(100_000);
         const markers = [_][]const u8{
-            "__struct_", "__union_", "__enum_", "__opaque_",
+            "__struct_",
+            "__union_",
+            "__enum_",
+            "__opaque_",
         };
         var result: []const u8 = "";
         var index: usize = 0;
@@ -1116,7 +1172,10 @@ fn stable_name(
             {
                 result = result ++ marker;
                 index += marker.len;
-                while (index < name.len and std.ascii.isDigit(name[index]))
+                while (
+                    index < name.len
+                    and std.ascii.isDigit(name[index])
+                )
                 {
                     index += 1;
                 }
@@ -1468,9 +1527,11 @@ test "tlb_reflect: root_field_varint finds a field without parsing"
 
     const minimal = try encode(allocator, TestDoc{ .version = 1 }, NoRules{});
     defer allocator.free(minimal);
-    try std.testing.expect(std.meta.isError(
-        root_field_varint(TestDoc, minimal[0 .. minimal.len - 1], "color"),
-    ));
+    try std.testing.expect(
+        std.meta.isError(
+            root_field_varint(TestDoc, minimal[0..minimal.len - 1], "color"),
+        ),
+    );
 }
 
 /// File views, as the TLA rules have them: an ordinate-like wrapper is a
@@ -1586,12 +1647,16 @@ test "tlb_reflect: every truncation and byte flip fails cleanly"
     {
         var scratch: std.heap.ArenaAllocator = .init(allocator);
         defer scratch.deinit();
-        try std.testing.expect(std.meta.isError(parse_with(
-            TestDoc,
-            scratch.allocator(),
-            bytes[0..len],
-            NoRules{},
-        )));
+        try std.testing.expect(
+            std.meta.isError(
+                parse_with(
+                    TestDoc,
+                    scratch.allocator(),
+                    bytes[0..len],
+                    NoRules{},
+                ),
+            ),
+        );
     }
 
     // flips: either a clean error or a document; never a crash or a leak
@@ -1606,12 +1671,15 @@ test "tlb_reflect: every truncation and byte flip fails cleanly"
             copy[index] = bytes[index] ^ mask;
             var scratch: std.heap.ArenaAllocator = .init(allocator);
             defer scratch.deinit();
-            _ = parse_with(
-                TestDoc,
-                scratch.allocator(),
-                copy,
-                NoRules{},
-            ) catch {};
+            _ = (
+                parse_with(
+                    TestDoc,
+                    scratch.allocator(),
+                    copy,
+                    NoRules{},
+                )
+                catch {}
+            );
         }
         copy[index] = bytes[index];
     }
@@ -1623,11 +1691,19 @@ test "tlb_reflect: hostile counts do not allocate"
 
     // `shapes` (index 8, length-delimited) claiming 2^32 items in a few bytes
     const hostile = [_]u8{
+        // zig fmt: off
         9, // block length
-        0, 1, // version = 1
-        8 << 2 | 2, 5, // shapes: block of 5 bytes
-        0x80, 0x80, 0x80, 0x80, 0x10, // count 2^32
+        0,
+        1, // version = 1
+        8 << 2 | 2,
+        5, // shapes: block of 5 bytes
+        0x80,
+        0x80,
+        0x80,
+        0x80,
+        0x10, // count 2^32
     };
+    // zig fmt: on
     // std.testing.allocator fails the test on any leak, and a hostile count
     // that was believed would fail the allocation
     var arena: std.heap.ArenaAllocator = .init(allocator);
@@ -1751,12 +1827,15 @@ test "tlb_reflect: owned metadata survives the arena and leaks nothing"
     {
         var arena: std.heap.ArenaAllocator = .init(allocator);
         defer arena.deinit();
-        _ = parse_with(
-            TestDoc,
-            arena.allocator(),
-            bytes[0..len],
-            rules,
-        ) catch continue;
+        _ = (
+            parse_with(
+                TestDoc,
+                arena.allocator(),
+                bytes[0..len],
+                rules,
+            )
+            catch continue
+        );
         return error.TruncatedDocumentParsed;
     }
 }
@@ -1764,14 +1843,22 @@ test "tlb_reflect: owned metadata survives the arena and leaks nothing"
 test "tlb_reflect: layout lists every reachable type with field indices"
 {
     const text = comptime layout(TestDoc, NoRules);
-    try std.testing.expect(std.mem.indexOf(u8, text, "  0 version varint") != null);
+    try std.testing.expect(
+        std.mem.indexOf(u8, text, "  0 version varint") != null,
+    );
     try std.testing.expectEqualStrings(
         "a__struct_b__union_",
         comptime stable_name("a__struct_123b__union_9"),
     );
-    try std.testing.expect(std.mem.indexOf(u8, text, "  1 name bytes") != null);
-    try std.testing.expect(std.mem.indexOf(u8, text, "  4 ratio fixed64") != null);
-    try std.testing.expect(std.mem.indexOf(u8, text, "  13 meta bytes") != null);
+    try std.testing.expect(
+        std.mem.indexOf(u8, text, "  1 name bytes") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, text, "  4 ratio fixed64") != null,
+    );
+    try std.testing.expect(
+        std.mem.indexOf(u8, text, "  13 meta bytes") != null,
+    );
     // reachable types are described once
     try std.testing.expect(std.mem.indexOf(u8, text, "TestShape") != null);
     try std.testing.expect(std.mem.indexOf(u8, text, "  2 named") != null);

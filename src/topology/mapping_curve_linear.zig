@@ -145,9 +145,11 @@ pub const MappingCurveLinearMonotonic = struct {
         for (new_curves, result_mappings)
             |src_crv, *dst_mapping|
         {
-            dst_mapping.* = MappingCurveLinearMonotonic.init_knots(
-                src_crv.knots,
-            ).mapping();
+            dst_mapping.* = (
+                MappingCurveLinearMonotonic.init_knots(
+                    src_crv.knots,
+                ).mapping()
+            );
         }
 
         return result_mappings;
@@ -183,9 +185,11 @@ pub const MappingCurveLinearMonotonic = struct {
             {
                 const new_knot = curve.ControlPoint{
                     .in = input_ord,
-                    .out = try self.input_to_output_curve.output_at_input(
-                        input_ord,
-                    ).ordinate(),
+                    .out = (
+                        try self.input_to_output_curve.output_at_input(
+                            input_ord,
+                        ).ordinate()
+                    ),
                 };
 
                 try left_knots.appendSlice(
@@ -224,12 +228,14 @@ pub const MappingCurveLinearMonotonic = struct {
 
 test "MappingCurveLinearMonotonic: init_knots"
 {
-    const mcl = MappingCurveLinearMonotonic.init_knots(
-        &.{
-            .init(.{ .in = 0, .out = 0 }),
-            .init(.{ .in = 10, .out = 10 }),
-        },
-    ).mapping();
+    const mcl = (
+        MappingCurveLinearMonotonic.init_knots(
+            &.{
+                .init(.{ .in = 0, .out = 0 }),
+                .init(.{ .in = 10, .out = 10 }),
+            },
+        ).mapping()
+    );
 
     try opentime.expectOrdinateEqual(
         2,
@@ -320,25 +326,30 @@ test "Linear.Monotonic: shrink_to_output_interval"
 {
     const allocator = std.testing.allocator;
 
-    const mcl = MappingCurveLinearMonotonic.init_knots(
-        &.{
-            .init(.{ .in = 0, .out = 0 }),
-            .init(.{ .in = 10, .out = 10 }),
-            .init(.{ .in = 20, .out = 30 }),
-        },
-    ).mapping();
+    const mcl = (
+        MappingCurveLinearMonotonic.init_knots(
+            &.{
+                .init(.{ .in = 0, .out = 0 }),
+                .init(.{ .in = 10, .out = 10 }),
+                .init(.{ .in = 20, .out = 30 }),
+            },
+        ).mapping()
+    );
 
     const result = (
-        try mcl.shrink_to_output_interval(
-            allocator,
-            opentime.ContinuousInterval.init(
-                .{
-                    .start = 5,
-                    .end = 25,
-                },
-            ),
+        (
+            try mcl.shrink_to_output_interval(
+                allocator,
+                opentime.ContinuousInterval.init(
+                    .{
+                        .start = 5,
+                        .end = 25,
+                    },
+                ),
+            )
         )
-    ) orelse return error.InvalidBounds;
+        orelse return error.InvalidBounds
+    );
 
     defer result.deinit(allocator);
 
@@ -403,7 +414,8 @@ test "MappingCurveLinearMonotonic: split_at_input_points"
                 .init(11),
             },
         );
-        defer {
+        defer
+        {
             for (split_curves)
                 |crv|
             {
@@ -421,7 +433,8 @@ test "MappingCurveLinearMonotonic: split_at_input_points"
                 .init(11),
             },
         );
-        defer {
+        defer
+        {
             for (split_mappings)
                 |m|
             {
