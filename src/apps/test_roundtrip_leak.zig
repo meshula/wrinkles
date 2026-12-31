@@ -1,7 +1,7 @@
 //! Round trip leak test
 
 const std = @import("std");
-const serialization = @import("opentimelineio").serialization;
+const otio = @import("opentimelineio");
 
 /// Read `path` (in its format) and write it as TLA text.
 fn as_tla_text(
@@ -10,7 +10,7 @@ fn as_tla_text(
     path: []const u8,
 ) ![]u8
 {
-    var handle = try serialization.read_from_file(allocator, io, path, .{});
+    var handle = try otio.serialization.read_from_file(allocator, io, path, .{});
     defer handle.deinit(allocator);
     if (handle != .timeline)
     {
@@ -19,7 +19,7 @@ fn as_tla_text(
 
     var buffer: std.Io.Writer.Allocating = .init(allocator);
     defer buffer.deinit();
-    try serialization.write_to_writer(
+    try otio.serialization.write_to_writer(
         allocator,
         handle,
         &buffer.writer,

@@ -11,7 +11,7 @@
 
 const std = @import("std");
 const libsamplerate = @import("libsamplerate");
-const kissfft = @import("kissfft").c;
+const kissfft = @import("kissfft");
 const wav = @import("wav");
 
 const curve = @import("curve");
@@ -728,7 +728,7 @@ test "sampling: c lib interface test"
     try std.testing.expectEqual(libsamplerate.SRC_SINC_BEST_QUALITY, 0);
 
     // kiss_fft
-    const cpx = kissfft.kiss_fft_cpx{ .r = 1, .i = 1 };
+    const cpx = kissfft.c.kiss_fft_cpx{ .r = 1, .i = 1 };
     try std.testing.expectEqual(cpx.r, 1);
 }
 

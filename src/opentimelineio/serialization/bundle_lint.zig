@@ -754,7 +754,7 @@ const Archive = struct {
 // ----------------------------------------------------------------------------
 
 const test_output = @import("test_output");
-const ZipBuilder = @import("zip_builder.zig").ZipBuilder;
+const zip_builder = @import("zip_builder.zig");
 
 /// Test helper: lint `bytes` as a bundle of `bundle_format`.
 fn lint_bytes(
@@ -824,7 +824,7 @@ const LONG_PATH: [1024]u8 = blk: {
     break :blk bytes;
 };
 
-const TestEntry = ZipBuilder.Entry;
+const TestEntry = zip_builder.ZipBuilder.Entry;
 const V: TestEntry = .{ .name = "version.txt", .data = "1.0.0" };
 const C: TestEntry = .{ .name = "content.tla", .data = "content" };
 const M: TestEntry = .{ .name = "media/a.png", .data = "png" };
@@ -836,7 +836,7 @@ fn test_archive(
     archive_comment: []const u8,
 ) ![]u8
 {
-    var builder: ZipBuilder = .init(allocator);
+    var builder: zip_builder.ZipBuilder = .init(allocator);
     defer builder.deinit();
     builder.archive_comment = archive_comment;
     for (entries)
@@ -1162,7 +1162,7 @@ test "bundle_lint: ZIP64 structures are reported"
 {
     const allocator = std.testing.allocator;
 
-    var builder: ZipBuilder = .init(allocator);
+    var builder: zip_builder.ZipBuilder = .init(allocator);
     defer builder.deinit();
     _ = try builder.add(V);
     _ = try builder.add(C);
@@ -1295,7 +1295,7 @@ test "bundle_lint: entries that share data are not checked again"
 {
     const allocator = std.testing.allocator;
 
-    var builder: ZipBuilder = .init(allocator);
+    var builder: zip_builder.ZipBuilder = .init(allocator);
     defer builder.deinit();
     _ = try builder.add(V);
     _ = try builder.add(C);
@@ -1341,7 +1341,7 @@ test "bundle_lint: offsets outside the file are reported, never followed"
     for ([_]u64{ 0x8000_0000_0000_0000, 0xFFFF_FFFF_FFFF_FFF0 })
         |record_offset|
     {
-        var builder: ZipBuilder = .init(allocator);
+        var builder: zip_builder.ZipBuilder = .init(allocator);
         defer builder.deinit();
         _ = try builder.add(V);
         _ = try builder.add(C);

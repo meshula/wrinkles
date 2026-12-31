@@ -18,7 +18,7 @@ const bundle_lint = @import("bundle_lint.zig");
 const bundle_utils = @import("bundle_utils.zig");
 const format_m = @import("format.zig");
 const schema = @import("../schema.zig");
-const ZipBuilder = @import("zip_builder.zig").ZipBuilder;
+const zip_builder = @import("zip_builder.zig");
 
 const Code = bundle_lint.Code;
 
@@ -59,7 +59,7 @@ const LONG_COMPONENT: [256]u8 = @splat('a');
 /// (its `data` is replaced).
 const SpecEntry = struct {
     source: Source,
-    entry: ZipBuilder.Entry,
+    entry: zip_builder.ZipBuilder.Entry,
 };
 
 /// How a case's archive is made.
@@ -117,7 +117,7 @@ const MEDIA: SpecEntry = .{
 
 /// A media entry with the entry's other fields as given.
 fn media(
-    comptime entry: ZipBuilder.Entry,
+    comptime entry: zip_builder.ZipBuilder.Entry,
 ) SpecEntry
 {
     return .{ .source = .media, .entry = entry };
@@ -724,7 +724,7 @@ fn build_with(
 {
     switch (case.shape) {
         .entries => |spec| {
-            var builder: ZipBuilder = .init(allocator);
+            var builder: zip_builder.ZipBuilder = .init(allocator);
             defer builder.deinit();
             builder.archive_comment = spec.archive_comment;
             for (spec.entries)
@@ -753,7 +753,7 @@ fn build_with(
             return bytes;
         },
         .overlapping => {
-            var builder: ZipBuilder = .init(allocator);
+            var builder: zip_builder.ZipBuilder = .init(allocator);
             defer builder.deinit();
             _ = try builder.add(
                 .{
@@ -780,7 +780,7 @@ fn build_with(
             return try builder.finish(allocator);
         },
         .zip64 => |zip64| {
-            var builder: ZipBuilder = .init(allocator);
+            var builder: zip_builder.ZipBuilder = .init(allocator);
             defer builder.deinit();
             _ = try builder.add(
                 .{

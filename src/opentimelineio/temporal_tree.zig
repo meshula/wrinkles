@@ -1025,7 +1025,7 @@ test "track child after gap - use presentation space to compute offset"
     };
     var cl = schema.Clip{
         .name = "target_clip",
-        .maybe_bounds_s = @import("test_structures.zig").T_INT_1_TO_9,
+        .maybe_bounds_s = test_data_m.T_INT_1_TO_9,
         .media = .null_picture,
     };
     const cl_ref = references.CompositionItemHandle.init(&cl);

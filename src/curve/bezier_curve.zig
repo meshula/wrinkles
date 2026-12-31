@@ -50,7 +50,7 @@ pub const math = @import("bezier_math.zig");
 const linear_curve = @import("linear_curve.zig");
 const control_point = @import("control_point.zig");
 
-const epsilon = @import("epsilon.zig").epsilon;
+const epsilon_m = @import("epsilon.zig");
 
 /// Type of the `u` parameter of the Bezier curve, follows
 /// `opentime.Ordinate.InnerType`.
@@ -666,7 +666,7 @@ pub const Bezier = struct {
         ) ?[2]Segment
         {
             if (
-                unorm < epsilon
+                unorm < epsilon_m.epsilon
                 or unorm >= 1
             )
             {
@@ -1709,7 +1709,7 @@ pub const Bezier = struct {
                     {
                         if (
                             opentime.abs(splits[s_i] - possible_split)
-                            < epsilon
+                            < epsilon_m.epsilon
                         )
                         {
                             duplicate = true;
