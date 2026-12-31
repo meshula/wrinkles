@@ -31,8 +31,10 @@ pub export fn otio_fetch_allocator_new_arena(
     const page_alloc = std.heap.page_allocator;
 
     // Allocate the arena struct on the heap
-    const arena_ptr = page_alloc.create(std.heap.ArenaAllocator)
-    catch return ERR_ARENA;
+    const arena_ptr = (
+        page_alloc.create(std.heap.ArenaAllocator)
+        catch return ERR_ARENA
+    );
 
     // Initialize the arena in-place on the heap
     arena_ptr.* = std.heap.ArenaAllocator.init(page_alloc);
@@ -41,10 +43,14 @@ pub export fn otio_fetch_allocator_new_arena(
     const allocator = arena_ptr.allocator();
 
     // Allocate the Allocator wrapper and vtable using the arena
-    const alloc_ptr = allocator.create(std.mem.Allocator)
-    catch return ERR_ARENA;
-    const vtable = allocator.create(std.mem.Allocator.VTable)
-    catch return ERR_ARENA;
+    const alloc_ptr = (
+        allocator.create(std.mem.Allocator)
+        catch return ERR_ARENA
+    );
+    const vtable = (
+        allocator.create(std.mem.Allocator.VTable)
+        catch return ERR_ARENA
+    );
 
     // Copy the vtable (these are function pointers to static code)
     vtable.* = allocator.vtable.*;
@@ -89,19 +95,21 @@ pub export fn otio_read_from_file(
     var threaded: std.Io.Threaded = .init_single_threaded;
     const io = threaded.io();
 
-    const result = otio.read_from_file(
-        allocator,
-        io,
-        filepath,
-        .{},
-    )
-    catch |err| {
-        std.log.err(
-            "couldn't read file: '{s}', error: {any}\n",
-            .{ filepath, err },
-        );
-        return ERR_REF;
-    };
+    const result = (
+        otio.read_from_file(
+            allocator,
+            io,
+            filepath,
+            .{},
+        )
+        catch |err| {
+            std.log.err(
+                "couldn't read file: '{s}', error: {any}\n",
+                .{ filepath, err },
+            );
+            return ERR_REF;
+        }
+    );
 
     return .{
         .kind = c.otio_ct_timeline,
@@ -126,14 +134,16 @@ pub export fn otio_write_to_file(
     }
 
     const filepath: []const u8 = std.mem.span(filepath_c);
-    const allocator = fetch_allocator(allocator_c)
-    catch |err| {
-        std.log.err(
-            "otio_write_to_file: couldn't fetch allocator: {any}\n",
-            .{err},
-        );
-        return -1;
-    };
+    const allocator = (
+        fetch_allocator(allocator_c)
+        catch |err| {
+            std.log.err(
+                "otio_write_to_file: couldn't fetch allocator: {any}\n",
+                .{err},
+            );
+            return -1;
+        }
+    );
 
     // Get the timeline pointer
     const timeline = ptrCast(
@@ -243,10 +253,12 @@ pub export fn otio_child_count_cvr(
     input: c.otio_CompositionItemHandle,
 ) c_int
 {
-    const ref: otio.CompositionItemHandle = init_CompositionItemHandle(input)
-    catch {
-        return -1;
-    };
+    const ref: otio.CompositionItemHandle = (
+        init_CompositionItemHandle(input)
+        catch {
+            return -1;
+        }
+    );
 
     return switch (ref) {
         .timeline => |tl| @intCast(tl.tracks.children.len),
@@ -260,10 +272,12 @@ pub export fn otio_fetch_child_cvr_ind(
     c_index: c_int,
 ) c.otio_CompositionItemHandle
 {
-    const ref: otio.CompositionItemHandle = init_CompositionItemHandle(input)
-    catch {
-        return ERR_REF;
-    };
+    const ref: otio.CompositionItemHandle = (
+        init_CompositionItemHandle(input)
+        catch {
+            return ERR_REF;
+        }
+    );
 
     const index: usize = @intCast(c_index);
 
@@ -289,19 +303,23 @@ pub export fn otio_build_projection_op_map_to_media_tp_cvr(
 {
     const allocator = fetch_allocator(allocator_c) catch return ERR_PO_MAP;
 
-    const result = allocator.create(otio.TemporalProjectionBuilder)
-    catch return ERR_PO_MAP;
+    const result = (
+        allocator.create(otio.TemporalProjectionBuilder)
+        catch return ERR_PO_MAP
+    );
 
     const src = init_CompositionItemHandle(source) catch return ERR_PO_MAP;
 
-    result.* = otio.TemporalProjectionBuilder.init_from(
-        allocator,
-        src.space_node(.presentation),
-    )
-    catch |err| {
-        std.log.err("Couldn't build map: {any}\n", .{err});
-        return ERR_PO_MAP;
-    };
+    result.* = (
+        otio.TemporalProjectionBuilder.init_from(
+            allocator,
+            src.space_node(.presentation),
+        )
+        catch |err| {
+            std.log.err("Couldn't build map: {any}\n", .{err});
+            return ERR_PO_MAP;
+        }
+    );
 
     return .{ .ref = result };
 }
@@ -325,18 +343,20 @@ pub export fn otio_fetch_cvr_type_str(
 
     const buf_slice = buf[0..len];
 
-    _ = std.fmt.bufPrintSentinel(
-        buf_slice,
-        "{s}",
-        .{space},
-        0,
-    )
-    catch |err| {
-        std.log.err("error printing to buffer: {any}\n", .{err});
-        std.log.err("input buffer: '{s}'", .{buf_slice});
+    _ = (
+        std.fmt.bufPrintSentinel(
+            buf_slice,
+            "{s}",
+            .{space},
+            0,
+        )
+        catch |err| {
+            std.log.err("error printing to buffer: {any}\n", .{err});
+            std.log.err("input buffer: '{s}'", .{buf_slice});
 
-        return -1;
-    };
+            return -1;
+        }
+    );
 
     return 0;
 }
@@ -353,18 +373,20 @@ pub export fn otio_fetch_cvr_name_str(
 
     const item_name = ref.name();
 
-    _ = std.fmt.bufPrintSentinel(
-        buf_slice,
-        "{?s}",
-        .{item_name},
-        0,
-    )
-    catch |err| {
-        std.log.err("error printing to buffer: {any}\n", .{err});
-        std.log.err("input buffer: '{s}'", .{buf_slice});
+    _ = (
+        std.fmt.bufPrintSentinel(
+            buf_slice,
+            "{?s}",
+            .{item_name},
+            0,
+        )
+        catch |err| {
+            std.log.err("error printing to buffer: {any}\n", .{err});
+            std.log.err("input buffer: '{s}'", .{buf_slice});
 
-        return -1;
-    };
+            return -1;
+        }
+    );
 
     return 0;
 }
@@ -447,11 +469,13 @@ pub export fn otio_po_map_fetch_op(
     const po = allocator.create(otio.ProjectionOperator) catch return 1;
 
     // @TODO: Error Codes
-    po.* = po_map.projection_operator_to_index(
-        allocator,
-        destination_index,
-    )
-    catch return 1;
+    po.* = (
+        po_map.projection_operator_to_index(
+            allocator,
+            destination_index,
+        )
+        catch return 1
+    );
 
     result.ref = @constCast(@ptrCast(po));
 
@@ -490,10 +514,12 @@ pub export fn otio_po_fetch_topology(
     result: *c.otio_Topology,
 ) c_int
 {
-    return otio_po_fetch_topology_erroring(in_po_c, result)
-    catch {
-        return -1;
-    };
+    return (
+        otio_po_fetch_topology_erroring(in_po_c, result)
+        catch {
+            return -1;
+        }
+    );
 }
 
 fn otio_po_fetch_destination_erroring(
@@ -510,10 +536,12 @@ pub export fn otio_po_fetch_destination(
     in_po_c: c.otio_ProjectionOperator,
 ) c.otio_CompositionItemHandle
 {
-    return otio_po_fetch_destination_erroring(in_po_c)
-    catch {
-        return ERR_REF;
-    };
+    return (
+        otio_po_fetch_destination_erroring(in_po_c)
+        catch {
+            return ERR_REF;
+        }
+    );
 }
 
 fn otio_po_fetch_source_erroring(
@@ -530,10 +558,12 @@ pub export fn otio_po_fetch_source(
     in_po_c: c.otio_ProjectionOperator,
 ) c.otio_CompositionItemHandle
 {
-    return otio_po_fetch_source_erroring(in_po_c)
-    catch {
-        return ERR_REF;
-    };
+    return (
+        otio_po_fetch_source_erroring(in_po_c)
+        catch {
+            return ERR_REF;
+        }
+    );
 }
 
 pub export fn otio_po_project_ordinate_cc(
@@ -582,8 +612,10 @@ pub export fn otio_po_project_range_cc(
         .end = opentime.Ordinate.init(end_f32),
     };
 
-    const result_topo = po.project_range_cc(allocator, input_range)
-    catch return -1;
+    const result_topo = (
+        po.project_range_cc(allocator, input_range)
+        catch return -1
+    );
     const bounds = result_topo.output_bounds() orelse return -1;
 
     output_start.* = bounds.start.as(f64);
@@ -610,21 +642,17 @@ pub export fn otio_timeline_deinit(
     );
 
     switch (root) {
-        inline .timeline,
-        .stack,
-        .track,
-        => |t| 
-            (
-                // @TODO: remove the need for constCast
-                //        constCast becuase CompositionItemHandle is a const*
-                //        wrapper
-                @constCast(t).deinit(
-                    fetch_allocator(allocator_c)
-                    catch @panic(
-                        "Couldn't find allocator",
-                    ),
-                )
-            ),
+        inline .timeline, .stack, .track => |t| (
+            // @TODO: remove the need for constCast
+            //        constCast becuase CompositionItemHandle is a const*
+            //        wrapper
+            @constCast(t).deinit(
+                fetch_allocator(allocator_c)
+                catch @panic(
+                    "Couldn't find allocator",
+                ),
+            )
+        ),
         inline else => {},
     }
 }
@@ -640,11 +668,13 @@ pub export fn otio_fetch_topology(
     const ref = init_CompositionItemHandle(ref_c) catch return ERR_TOPO;
     const allocator = fetch_allocator(allocator_c) catch return ERR_TOPO;
 
-    const result = allocator.create(topology.Topology)
-    catch |err| {
-        std.log.err("problem building topo: {any}\n", .{err});
-        return ERR_TOPO;
-    };
+    const result = (
+        allocator.create(topology.Topology)
+        catch |err| {
+            std.log.err("problem building topo: {any}\n", .{err});
+            return ERR_TOPO;
+        }
+    );
 
     result.* = ref.spanning_topology(allocator) catch return ERR_TOPO;
 
@@ -758,16 +788,18 @@ pub export fn otio_fetch_discrete_info(
     result: *c.otio_DiscreteDatasourceIndexGenerator,
 ) c_int
 {
-    return otio_fetch_discrete_info_erroring(
-        ref_c,
-        space,
-        domain,
-        result,
-    )
-    catch {
-        // std.log.err("couldn't fetch discrete info: {any}\n", .{err});
-        return -1;
-    };
+    return (
+        otio_fetch_discrete_info_erroring(
+            ref_c,
+            space,
+            domain,
+            result,
+        )
+        catch {
+            // std.log.err("couldn't fetch discrete info: {any}\n", .{err});
+            return -1;
+        }
+    );
 }
 
 fn domain_from_c(
@@ -808,16 +840,21 @@ pub export fn otio_fetch_continuous_ordinate_to_discrete_index(
     domain: c.otio_Domain,
 ) i64
 {
-    return otio_fetch_continuous_ordinate_to_discrete_index_erroring(
-        ref_c,
-        val,
-        space_c,
-        domain,
-    )
-    catch |err| {
-        std.log.err("Error fetching the continuous value: {any}\n", .{err});
-        return 0;
-    };
+    return (
+        otio_fetch_continuous_ordinate_to_discrete_index_erroring(
+            ref_c,
+            val,
+            space_c,
+            domain,
+        )
+        catch |err| {
+            std.log.err(
+                "Error fetching the continuous value: {any}\n",
+                .{err},
+            );
+            return 0;
+        }
+    );
 }
 
 // Extended C API for C++ binding
@@ -945,13 +982,15 @@ pub export fn otio_transition_kind(
     const buf_slice = buf[0..len];
     const kind_str = transition.kind;
 
-    _ = std.fmt.bufPrintSentinel(
-        buf_slice,
-        "{s}",
-        .{kind_str},
-        0,
-    )
-    catch return -1;
+    _ = (
+        std.fmt.bufPrintSentinel(
+            buf_slice,
+            "{s}",
+            .{kind_str},
+            0,
+        )
+        catch return -1
+    );
 
     return @intCast(kind_str.len);
 }

@@ -128,11 +128,14 @@ pub fn read_from_file(
         while (try checker.next())
             |entry|
         {
-            const name = entry.getFilename(
-                &file_reader,
-                &name_buf,
-                .{},
-            ) catch |err| return archive_error(&file_reader, err);
+            const name = (
+                entry.getFilename(
+                    &file_reader,
+                    &name_buf,
+                    .{},
+                )
+                catch |err| return archive_error(&file_reader, err)
+            );
             try checker.check(entry, name);
 
             if (std.mem.eql(u8, name, utils.BUNDLE_VERSION_FILE))
@@ -156,9 +159,12 @@ pub fn read_from_file(
         }
     }
 
-    const version_entry = maybe_version orelse {
-        return TlzError.InvalidVersion;
-    };
+    const version_entry = (
+        maybe_version
+        orelse {
+            return TlzError.InvalidVersion;
+        }
+    );
 
     // the API defines that the version string has a maximum size in bytes.
     // a version entry can be less than the maximum (ie 1.0.0), and this check
@@ -175,7 +181,8 @@ pub fn read_from_file(
 
     var version_buf: [MAX_VERSION_BYTES]u8 = undefined;
     var version_writer: std.Io.Writer = .fixed(&version_buf);
-    version_entry.extractTo(&file_reader, &version_writer) catch |err| {
+    version_entry.extractTo(&file_reader, &version_writer)
+    catch |err| {
         return archive_error(&file_reader, err);
     };
     try check_bundle_version(version_writer.buffered());
@@ -184,15 +191,19 @@ pub fn read_from_file(
     {
         return TlzError.NoContentFile;
     }
-    const content_entry = maybe_content orelse {
-        return TlzError.NoContentFile;
-    };
+    const content_entry = (
+        maybe_content
+        orelse {
+            return TlzError.NoContentFile;
+        }
+    );
 
     // bounded: the checker limited the declared size, and `extractTo`
     // writes exactly that many bytes
     var content: std.Io.Writer.Allocating = .init(allocator);
     defer content.deinit();
-    content_entry.extractTo(&file_reader, &content.writer) catch |err| {
+    content_entry.extractTo(&file_reader, &content.writer)
+    catch |err| {
         return switch (err) {
             // the only way writing to memory fails
             error.WriteFailed => error.OutOfMemory,
@@ -216,7 +227,8 @@ pub fn read_from_file(
     {
         const dir = try std.Io.Dir.cwd().openDir(io, extract_path, .{});
         defer dir.close(io);
-        zip.extract(dir, &file_reader, .{}) catch |err| {
+        zip.extract(dir, &file_reader, .{})
+        catch |err| {
             return archive_error(&file_reader, err);
         };
     }
@@ -260,8 +272,7 @@ pub fn name_problem(
         return "backslash";
     }
     const path = (
-        if (name[name.len - 1] == '/') name[0 .. name.len - 1]
-        else name
+        if (name[name.len - 1] == '/') name[0..name.len - 1] else name
     );
     var components = std.mem.splitScalar(u8, path, '/');
     while (components.next())
@@ -297,7 +308,7 @@ pub fn offsets_in_bounds(
 ) bool
 {
     return (
-        entry.file_offset <= file_size -| @sizeOf(zip.LocalFileHeader)
+        (entry.file_offset <= file_size -| @sizeOf(zip.LocalFileHeader))
         and (
             entry.header_zip_offset
             <= file_size -| @sizeOf(zip.CentralDirectoryFileHeader)
@@ -314,9 +325,12 @@ pub fn check_zip64_locator(
     file_size: u64,
 ) !void
 {
-    const end_record = zip.EndRecord.findFile(file_reader) catch |err| {
-        return archive_error(file_reader, err);
-    };
+    const end_record = (
+        zip.EndRecord.findFile(file_reader)
+        catch |err| {
+            return archive_error(file_reader, err);
+        }
+    );
     if (!end_record.need_zip64())
     {
         return;
@@ -330,16 +344,20 @@ pub fn check_zip64_locator(
     {
         return TlzError.InvalidTlzArchive;
     }
-    file_reader.seekTo(file_size - locator_end) catch |err| {
+    file_reader.seekTo(file_size - locator_end)
+    catch |err| {
         return archive_error(file_reader, err);
     };
-    const locator = file_reader.interface.takeStruct(
-        zip.EndLocator64,
-        .little,
-    ) catch |err| return archive_error(file_reader, err);
+    const locator = (
+        file_reader.interface.takeStruct(
+            zip.EndLocator64,
+            .little,
+        )
+        catch |err| return archive_error(file_reader, err)
+    );
     if (
         locator.record_file_offset > file_size
-        or file_size - locator.record_file_offset < @sizeOf(zip.EndRecord64)
+        or (file_size - locator.record_file_offset < @sizeOf(zip.EndRecord64))
     )
     {
         return TlzError.InvalidTlzArchive;
@@ -376,29 +394,39 @@ pub const EntryChecker = struct {
         check_collisions: bool,
     ) !EntryChecker
     {
-        const file_size = file_reader.getSize() catch |err| {
-            return archive_error(file_reader, err);
-        };
+        const file_size = (
+            file_reader.getSize()
+            catch |err| {
+                return archive_error(file_reader, err);
+            }
+        );
         try check_zip64_locator(file_reader, file_size);
-        const iter = zip.Iterator.init(file_reader) catch |err| {
-            return archive_error(file_reader, err);
-        };
-        const end_record = zip.EndRecord.findFile(file_reader) catch |err| {
-            return archive_error(file_reader, err);
-        };
+        const iter = (
+            zip.Iterator.init(file_reader)
+            catch |err| {
+                return archive_error(file_reader, err);
+            }
+        );
+        const end_record = (
+            zip.EndRecord.findFile(file_reader)
+            catch |err| {
+                return archive_error(file_reader, err);
+            }
+        );
 
         // `std.zip` does not check that the central directory ends before
         // the end record (which `findFile` found at the end of the file)
         const end_record_offset = (
-            file_size
-            - @sizeOf(zip.EndRecord)
-            - end_record.comment_len
+            file_size - @sizeOf(zip.EndRecord) - end_record.comment_len
         );
-        const cd_end = std.math.add(
-            u64,
-            iter.cd_zip_offset,
-            iter.cd_size,
-        ) catch return TlzError.InvalidTlzArchive;
+        const cd_end = (
+            std.math.add(
+                u64,
+                iter.cd_zip_offset,
+                iter.cd_size,
+            )
+            catch return TlzError.InvalidTlzArchive
+        );
         if (cd_end > end_record_offset)
         {
             return TlzError.InvalidTlzArchive;
@@ -430,30 +458,39 @@ pub const EntryChecker = struct {
         // header, so check them first
         if (self.iter.cd_record_index < self.iter.cd_record_count)
         {
-            const offset = std.math.add(
-                u64,
-                self.iter.cd_zip_offset,
-                self.iter.cd_record_offset,
-            ) catch {
-                self.last_error_name = "central directory offset overflows";
-                return TlzError.InvalidTlzArchive;
-            };
+            const offset = (
+                std.math.add(
+                    u64,
+                    self.iter.cd_zip_offset,
+                    self.iter.cd_record_offset,
+                )
+                catch {
+                    self.last_error_name = (
+                        "central directory offset overflows"
+                    );
+                    return TlzError.InvalidTlzArchive;
+                }
+            );
             if (offset > self.file_size)
             {
                 self.last_error_name = "central directory entry past the end";
                 return TlzError.InvalidTlzArchive;
             }
-            self.file_reader.seekTo(offset) catch |err| {
+            self.file_reader.seekTo(offset)
+            catch |err| {
                 self.last_error_name = @errorName(err);
                 return archive_error(self.file_reader, err);
             };
-            const header = self.file_reader.interface.takeStruct(
-                zip.CentralDirectoryFileHeader,
-                .little,
-            ) catch |err| {
-                self.last_error_name = @errorName(err);
-                return archive_error(self.file_reader, err);
-            };
+            const header = (
+                self.file_reader.interface.takeStruct(
+                    zip.CentralDirectoryFileHeader,
+                    .little,
+                )
+                catch |err| {
+                    self.last_error_name = @errorName(err);
+                    return archive_error(self.file_reader, err);
+                }
+            );
             const header_len = (
                 @as(u32, @sizeOf(zip.CentralDirectoryFileHeader))
                 + header.filename_len
@@ -466,10 +503,13 @@ pub const EntryChecker = struct {
                 return TlzError.InvalidTlzArchive;
             }
         }
-        return self.iter.next() catch |err| {
-            self.last_error_name = @errorName(err);
-            return archive_error(self.file_reader, err);
-        };
+        return (
+            self.iter.next()
+            catch |err| {
+                self.last_error_name = @errorName(err);
+                return archive_error(self.file_reader, err);
+            }
+        );
     }
 
     /// Check an entry and its name (see `name_problem`).
@@ -502,13 +542,9 @@ pub const EntryChecker = struct {
             return TlzError.InvalidTlzArchive;
         }
         const is_directory = name[name.len - 1] == '/';
-        const path = if (is_directory) name[0 .. name.len - 1] else name;
+        const path = if (is_directory) name[0..name.len - 1] else name;
 
-        const names = if (self.maybe_names)
-            |*names|
-            names
-        else
-            return;
+        const names = if (self.maybe_names) |*names| names else return;
         // ASCII case-insensitively, as macOS and Windows compare names
         const arena = self.arena.allocator();
         const key = try std.ascii.allocLowerString(arena, path);
@@ -519,7 +555,10 @@ pub const EntryChecker = struct {
             |slash|
         {
             const parent = try names.getOrPut(arena, key[0..slash]);
-            if (parent.found_existing and parent.value_ptr.* == .file)
+            if (
+                parent.found_existing
+                and parent.value_ptr.* == .file
+            )
             {
                 return TlzError.InvalidTlzArchive;
             }
@@ -532,7 +571,10 @@ pub const EntryChecker = struct {
         const slot = try names.getOrPut(arena, key);
         if (
             slot.found_existing
-            and (kind == .file or slot.value_ptr.* == .file)
+            and (
+                kind == .file
+                or slot.value_ptr.* == .file
+            )
         )
         {
             return TlzError.InvalidTlzArchive;
@@ -620,15 +662,21 @@ fn check_bundle_version(
     for ([_][]const u8{ major, minor, patch })
         |part|
     {
-        if (part.len == 0 or std.mem.findNone(u8, part, "0123456789") != null)
+        if (
+            part.len == 0
+            or std.mem.findNone(u8, part, "0123456789") != null
+        )
         {
             return TlzError.InvalidVersion;
         }
     }
     // a major version too large for a u32 is still another major version
-    const major_number = std.fmt.parseInt(u32, major, 10) catch {
-        return TlzError.UnsupportedVersion;
-    };
+    const major_number = (
+        std.fmt.parseInt(u32, major, 10)
+        catch {
+            return TlzError.UnsupportedVersion;
+        }
+    );
     if (major_number != SUPPORTED_BUNDLE_MAJOR_VERSION)
     {
         return TlzError.UnsupportedVersion;
@@ -928,10 +976,12 @@ const MediaCollector = struct {
                 if (file_exists)
                 {
                     // Read the file
-                    const file = try std.Io.Dir.cwd().openFile(
-                        self.io,
-                        disk_path,
-                        .{},
+                    const file = (
+                        try std.Io.Dir.cwd().openFile(
+                            self.io,
+                            disk_path,
+                            .{},
+                        )
                     );
                     defer file.close(self.io);
 
@@ -1195,10 +1245,11 @@ fn first_clip_uri(
 ) ?[]const u8
 {
     const children: []const adapter.CompositionItemHandle = switch (handle) {
-        .clip => |clip| return switch (clip.media.data_reference) {
-            .uri => |uri| uri.target_uri,
-            else => null,
-        },
+        .clip => |clip|
+            return switch (clip.media.data_reference) {
+                .uri => |uri| uri.target_uri,
+                else => null,
+            },
         .track => |track| track.children,
         .stack => |stack| stack.children,
         .timeline => |timeline| timeline.tracks.children,
@@ -1326,9 +1377,8 @@ test "tlz_bundle: version.txt values"
             "1.0.0\x00",
             "\xef\xbb\xbf1.0.0",
             too_long,
-        }
-    )
-        |text|
+        },
+    ) |text|
     {
         try std.testing.expectError(
             TlzError.InvalidVersion,
@@ -1387,10 +1437,10 @@ fn test_archive_bytes(
         var collection: schema.Collection = .{ .name = "versioned" };
         const content_format = content_entry_format(content_name).?;
         const handle: adapter.CompositionItemHandle = (
-            if (adapter.descriptor(content_format).is_collection)
-                .init(&collection)
-            else
-                .init(&timeline)
+            if (adapter.descriptor(content_format).is_collection) .init(
+                &collection,
+            )
+            else .init(&timeline)
         );
         var content: std.Io.Writer.Allocating = .init(arena_alloc);
         try adapter.write_handle(
@@ -1508,9 +1558,8 @@ test "tlz_bundle: reading checks version.txt before anything else"
             // the version is checked before the content
             .{ "1.0.0", null, .tlz, TlzError.NoContentFile },
             .{ "1.0.0", TLCA, .tlz, TlzError.NoContentFile },
-        }
-    )
-        |case|
+        },
+    ) |case|
     {
         try write_test_bundle(allocator, path, case[0], case[1]);
         try std.testing.expectError(
@@ -1549,8 +1598,7 @@ fn expect_read_failure(
         unexpected.deinit(allocator);
         return error.TestExpectedError;
     }
-    else
-        |err|
+    else |err|
     {
         return err;
     }
@@ -1580,9 +1628,8 @@ test "tlz_bundle: unsafe entry names are rejected before extracting"
             "/tmp/wrinkles_bundle_escaped.txt",
             "media\\escaped.txt",
             "",
-        }
-    )
-        |name|
+        },
+    ) |name|
     {
         const bytes = try test_archive_bytes(
             allocator,
@@ -1642,7 +1689,7 @@ fn expect_damaged_archives_invalid(
     };
 
     const end_record_len = @sizeOf(zip.EndRecord);
-    const end_record = bytes[bytes.len - end_record_len ..];
+    const end_record = bytes[bytes.len - end_record_len..];
     var damaged: std.ArrayList(u8) = .empty;
     defer damaged.deinit(allocator);
 
@@ -1659,7 +1706,7 @@ fn expect_damaged_archives_invalid(
             const cut = i - bytes.len + 1;
             try damaged.appendSlice(
                 allocator,
-                bytes[0 .. bytes.len - end_record_len - cut],
+                bytes[0..bytes.len - end_record_len - cut],
             );
             try damaged.appendSlice(allocator, end_record);
         }
@@ -1780,11 +1827,14 @@ fn checked_entries(
     while (try checker.next())
         |entry|
     {
-        const name = entry.getFilename(
-            &file_reader,
-            &name_buf,
-            .{},
-        ) catch |err| return archive_error(&file_reader, err);
+        const name = (
+            entry.getFilename(
+                &file_reader,
+                &name_buf,
+                .{},
+            )
+            catch |err| return archive_error(&file_reader, err)
+        );
         try checker.check(entry, name);
         count += 1;
     }
@@ -1944,9 +1994,8 @@ test "tlz_bundle: declared sizes are limited"
                 .{ .name = "a", .data = &data, .encrypted = true },
                 TlzError.InvalidTlzArchive,
             },
-        }
-    )
-        |case|
+        },
+    ) |case|
     {
         var raw: RawZip = .init(allocator);
         defer raw.deinit();
@@ -1963,7 +2012,10 @@ test "tlz_bundle: declared sizes are limited"
         }
         else
         {
-            try std.testing.expectEqual(1, checked_entries(path, bytes, false));
+            try std.testing.expectEqual(
+                1,
+                checked_entries(path, bytes, false),
+            );
         }
     }
 
@@ -1992,7 +2044,10 @@ test "tlz_bundle: declared sizes are limited"
         defer allocator.free(bytes);
         if (count == 1)
         {
-            try std.testing.expectEqual(1, checked_entries(path, bytes, false));
+            try std.testing.expectEqual(
+                1,
+                checked_entries(path, bytes, false),
+            );
         }
         else
         {
@@ -2112,9 +2167,12 @@ test "tlz_bundle: names that would fail extraction are rejected first"
     );
 
     const long_name: [std.fs.max_path_bytes]u8 = @splat('n');
-    const long_component = "media/" ++ @as(
-        [std.fs.max_name_bytes + 1]u8,
-        @splat('c'),
+    const long_component = (
+        "media/"
+        ++ @as(
+            [std.fs.max_name_bytes + 1]u8,
+            @splat('c'),
+        )
     );
     const Names = []const []const u8;
     for (
@@ -2130,9 +2188,8 @@ test "tlz_bundle: names that would fail extraction are rejected first"
             &.{ "media/a", "media/a/b" },
             &.{ "media/a/b", "media/a" },
             &.{ "media/a", "media/a/" },
-        }
-    )
-        |names|
+        },
+    ) |names|
     {
         var extra: [2]ZipEntry = undefined;
         for (names, 0..)

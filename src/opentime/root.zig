@@ -117,7 +117,7 @@ pub fn deinit_slice(
     allocator.free(slice_to_deinit);
 }
 
-test 
+test
 {
     _ = lerp_math;
     _ = ordinate;

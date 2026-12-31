@@ -4,7 +4,7 @@
 //! Includes:
 //! * `TemporalTree`: a specialization of `treecode.BinaryTree` over
 //!    `references.SpaceReference`
-//! * `build_temporal_tree`: that builds the `TemporalTree` under a given 
+//! * `build_temporal_tree`: that builds the `TemporalTree` under a given
 //!    `references.SpaceReference`
 
 const std = @import("std");
@@ -93,9 +93,11 @@ fn walk_child_spaces(
             {
                 opentime.dbg_print(
                     @src(),
-                    "\n ERROR SPACE ALREADY PRESENT[{d}] code: {f} "
-                    ++ "other_code: {f} "
-                    ++ "adding child space: '{s}.{s}.{d}'\n",
+                    (
+                        "\n ERROR SPACE ALREADY PRESENT[{d}] code: {f} "
+                        ++ "other_code: {f} adding child space: "
+                        ++ "'{s}.{s}.{d}'\n"
+                    ),
                     .{
                         index,
                         child_wrapper_space_code_ptr,
@@ -111,11 +113,8 @@ fn walk_child_spaces(
             opentime.dbg_print(
                 @src(),
                 (
-                    (
-                        "[{d}] code: {f} hash: {d} arrptr: {*} adding child "
-                        ++ "space:"
-                    )
-                    ++ " '{s}.{s}.{d}'\n"
+                    "[{d}] code: {f} hash: {d} arrptr: {*} adding child "
+                    ++ "space: '{s}.{s}.{d}'\n"
                 ),
                 .{
                     index,
@@ -214,11 +213,8 @@ fn walk_internal_spaces(
             opentime.dbg_print(
                 @src(),
                 (
-                    (
-                        "[{d}] code: {f} hash: {d} arrptr: {*} adding local "
-                        ++ "space: "
-                    )
-                    ++ "'{s}.{s}'"
+                    "[{d}] code: {f} hash: {d} arrptr: {*} adding local "
+                    ++ "space: '{s}.{s}'"
                 ),
                 .{
                     index,

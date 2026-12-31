@@ -54,7 +54,8 @@ pub fn main(
     // Use the General Purpose Allocator with safety checks
     var gpa = std.heap.DebugAllocator(.{}){};
 
-    defer {
+    defer
+    {
         const check = gpa.deinit();
         if (check == .leak)
         {
@@ -134,12 +135,14 @@ pub fn main(
             continue;
         };
 
-        const match = testRoundtrip(allocator, io, pair.tla, pair.tlb)
-        catch |err| {
-            std.debug.print("  {s}... ERROR: {}\n", .{ pair.tla, err });
-            failed += 1;
-            continue;
-        };
+        const match = (
+            testRoundtrip(allocator, io, pair.tla, pair.tlb)
+            catch |err| {
+                std.debug.print("  {s}... ERROR: {}\n", .{ pair.tla, err });
+                failed += 1;
+                continue;
+            }
+        );
 
         if (match)
         {

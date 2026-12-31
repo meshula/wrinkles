@@ -137,18 +137,23 @@ fn parse_args(
         }
         else if (std.mem.startsWith(u8, arg, TARGET_VERSION_FLAG))
         {
-            maybe_target_version = std.fmt.parseInt(
-                u32,
-                arg[TARGET_VERSION_FLAG.len..],
-                10,
-            )
-            catch usage("Invalid --target-version value.");
+            maybe_target_version = (
+                std.fmt.parseInt(
+                    u32,
+                    arg[TARGET_VERSION_FLAG.len..],
+                    10,
+                )
+                catch usage("Invalid --target-version value.")
+            );
         }
         else if (string.eql_latin_s8(arg, "--list-target-versions"))
         {
             list_target_versions = true;
         }
-        else if (arg.len > 0 and arg[0] == '-')
+        else if (
+            arg.len > 0
+            and arg[0] == '-'
+        )
         {
             // Unknown flag
             usage("Unknown option.");
@@ -296,8 +301,10 @@ fn print_target_versions(
 
     const versioning = serialization.versioning;
     try w.print(
-        "Current schema version: {d}\n"
-        ++ "Writable schema versions (--target-version=N):\n",
+        (
+            "Current schema version: {d}\n"
+            ++ "Writable schema versions (--target-version=N):\n"
+        ),
         .{versioning.CURRENT_SCHEMA_VERSION},
     );
     inline for (
@@ -322,9 +329,11 @@ fn print_target_versions(
         try w.writeByte('\n');
     }
     try w.writeAll(
-        "Older versions are written as TLA/TLCA text only (including "
-        ++ "bundles with TLA\ncontent); TLB/TLCB always write the current "
-        ++ "version.\n",
+        (
+            "Older versions are written as TLA/TLCA text only (including "
+            ++ "bundles with TLA\n"
+            ++ "content); TLB/TLCB always write the current version.\n"
+        ),
     );
     try w.flush();
 }
@@ -378,16 +387,18 @@ pub fn main(
         std.process.exit(1);
     }
 
-    const input_format = serialization.FileFormat.from_path(
-        state.input_path,
-    )
-    catch |err| {
-        std.log.err(
-            "Unsupported input file {s}: {t}",
-            .{ state.input_path, err },
-        );
-        std.process.exit(1);
-    };
+    const input_format = (
+        serialization.FileFormat.from_path(
+            state.input_path,
+        )
+        catch |err| {
+            std.log.err(
+                "Unsupported input file {s}: {t}",
+                .{ state.input_path, err },
+            );
+            std.process.exit(1);
+        }
+    );
     const is_collection = (
         serialization.descriptor(input_format).is_collection
     );
@@ -412,9 +423,9 @@ pub fn main(
     if (is_collection != output_desc.is_collection)
     {
         std.log.err(
-            "Cannot convert between timeline and collection formats. "
-            ++ (
-                "Use timeline formats (.tla, .tlb, .tlz) or collection "
+            (
+                "Cannot convert between timeline and collection formats. Use "
+                ++ "timeline formats (.tla, .tlb, .tlz) or collection "
                 ++ "formats (.tlca, .tlcb, .tlcz)."
             ),
             .{},
@@ -452,8 +463,8 @@ pub fn main(
             std.log.err(
                 (
                     "Cannot write {s} schema version {d}; writable versions: "
-                    ++ "{any}"
-                ) ++ " (see --list-target-versions)",
+                    ++ "{any} (see --list-target-versions)"
+                ),
                 .{
                     if (is_collection) "collection" else "timeline",
                     target,
@@ -472,40 +483,47 @@ pub fn main(
         .bundle_options = .{
             .content_format = state.bundle_format,
             .media_policy = state.media_policy,
-            .media_base_dir = std.fs.path.dirname(state.input_path) orelse ".",
+            .media_base_dir = (
+                std.fs.path.dirname(state.input_path)
+                orelse "."
+            ),
         },
     };
 
     // Every input format reads to the same schema representation.
     var diagnostics: serialization.ParseDiagnostics = .{};
-    const root = serialization.read_from_file(
-        allocator,
-        io,
-        state.input_path,
-        .{
-            .content_filter = (
-                if (state.metadata_mode == .no_metadata) .all_except_metadata
-                else .all
-            ),
-            .maybe_diagnostics = &diagnostics,
-        },
-    )
-    catch |err| {
-        if (diagnostics.line > 0)
-        {
-            std.log.err(
-                "{s}:{d}:{d}: {t}",
-                .{
-                    state.input_path,
-                    diagnostics.line,
-                    diagnostics.column,
-                    err,
-                },
-            );
-            std.process.exit(1);
+    const root = (
+        serialization.read_from_file(
+            allocator,
+            io,
+            state.input_path,
+            .{
+                .content_filter = (
+                    if (state.metadata_mode == .no_metadata) (
+                        .all_except_metadata
+                    )
+                    else .all
+                ),
+                .maybe_diagnostics = &diagnostics,
+            },
+        )
+        catch |err| {
+            if (diagnostics.line > 0)
+            {
+                std.log.err(
+                    "{s}:{d}:{d}: {t}",
+                    .{
+                        state.input_path,
+                        diagnostics.line,
+                        diagnostics.column,
+                        err,
+                    },
+                );
+                std.process.exit(1);
+            }
+            return err;
         }
-        return err;
-    };
+    );
 
     read_prog.end();
 

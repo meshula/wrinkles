@@ -274,17 +274,21 @@ pub fn from_timecode(
     }
 
     // Parse components
-    const hours = parse_two_digits(input[0..2]) orelse return (
-        error.invalid_timecode_string
+    const hours = (
+        parse_two_digits(input[0..2])
+        orelse return (error.invalid_timecode_string)
     );
-    const minutes = parse_two_digits(input[3..5]) orelse return (
-        error.invalid_timecode_string
+    const minutes = (
+        parse_two_digits(input[3..5])
+        orelse return (error.invalid_timecode_string)
     );
-    const seconds = parse_two_digits(input[6..8]) orelse return (
-        error.invalid_timecode_string
+    const seconds = (
+        parse_two_digits(input[6..8])
+        orelse return (error.invalid_timecode_string)
     );
-    const frames = parse_two_digits(input[9..11]) orelse return (
-        error.invalid_timecode_string
+    const frames = (
+        parse_two_digits(input[9..11])
+        orelse return (error.invalid_timecode_string)
     );
 
     // Verify separators

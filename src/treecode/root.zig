@@ -16,7 +16,7 @@ pub const path_exists = treecode.path_exists;
 pub const binary_tree = @import("binary_tree.zig");
 pub const BinaryTree = binary_tree.BinaryTree;
 
-test 
+test
 {
     _ = treecode;
     _ = binary_tree;

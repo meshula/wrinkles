@@ -254,60 +254,73 @@ fn parse_content(
     errdefer rules.resolver.deinit();
 
     var diagnostics: tla_text.Diagnostics = .{};
-    const document = tla_text.parse_with(
-        Document,
-        scratch,
-        source,
-        &diagnostics,
-        &rules,
-    )
-    catch |err| retry: {
-        // a map written after the clips that use it: read it first
-        if (skip or err != error.UnknownMetadataHash or rules.map_seen)
-        {
-            report_position(maybe_diagnostics, diagnostics);
-            return err;
-        }
-        const maybe_span = tla_text.root_field_span(
-            scratch,
-            source,
-            "metadata_map",
-            &diagnostics,
-        )
-        catch |span_err| {
-            report_position(maybe_diagnostics, diagnostics);
-            return span_err;
-        };
-        // no map: the first failure is the one to report
-        const span = maybe_span orelse {
-            report_position(maybe_diagnostics, diagnostics);
-            return err;
-        };
-        rules.resolver.maybe_map = tla_text.parse_span(
-            std.json.ObjectMap,
-            scratch,
-            source,
-            span,
-            allocator,
-            &diagnostics,
-        )
-        catch |map_err| {
-            report_position(maybe_diagnostics, diagnostics);
-            return map_err;
-        };
-        rules.map_seen = true;
-        break :retry tla_text.parse_with(
+    const document = (
+        tla_text.parse_with(
             Document,
             scratch,
             source,
             &diagnostics,
             &rules,
         )
-        catch |retry_err| {
-            report_position(maybe_diagnostics, diagnostics);
-            return retry_err;
-        };
-    };
+        catch |err| retry: {
+            // a map written after the clips that use it: read it first
+            if (
+                skip
+                or err != error.UnknownMetadataHash
+                or rules.map_seen
+            )
+            {
+                report_position(maybe_diagnostics, diagnostics);
+                return err;
+            }
+            const maybe_span = (
+                tla_text.root_field_span(
+                    scratch,
+                    source,
+                    "metadata_map",
+                    &diagnostics,
+                )
+                catch |span_err| {
+                    report_position(maybe_diagnostics, diagnostics);
+                    return span_err;
+                }
+            );
+            // no map: the first failure is the one to report
+            const span = (
+                maybe_span
+                orelse {
+                    report_position(maybe_diagnostics, diagnostics);
+                    return err;
+                }
+            );
+            rules.resolver.maybe_map = (
+                tla_text.parse_span(
+                    std.json.ObjectMap,
+                    scratch,
+                    source,
+                    span,
+                    allocator,
+                    &diagnostics,
+                )
+                catch |map_err| {
+                    report_position(maybe_diagnostics, diagnostics);
+                    return map_err;
+                }
+            );
+            rules.map_seen = true;
+            break :retry tla_text.parse_with(
+                Document,
+                scratch,
+                source,
+                &diagnostics,
+                &rules,
+            )
+            catch |retry_err| {
+                report_position(maybe_diagnostics, diagnostics);
+                return retry_err;
+            };
+        }
+    );
     errdefer reflect.free_json(Document, allocator, document);
 
     const own = try rules.resolver.take_unreferenced();
@@ -354,52 +367,58 @@ fn read_document(
         .@"1",
         0,
     );
-    const current_source = upgrade_text(
-        versioning.TextUpgrades,
-        versioning.CURRENT_SCHEMA_VERSION,
-        scratch,
-        source,
-        if (Content == *Collection) versioning.OLDEST_COLLECTION_VERSION
-        else versioning.OLDEST_TIMELINE_VERSION,
-    )
-    catch |err| {
-        // a syntax error before or in `.schema_version` ends the search
-        // for it: find where
-        if (options.maybe_diagnostics)
-            |out|
-        {
-            var diagnostics: tla_text.Diagnostics = .{};
-            _ = tla_text.root_field_span(
-                scratch,
-                source,
-                "schema_version",
-                &diagnostics,
-            )
-            catch blk: {
-                report_position(out, diagnostics);
-                break :blk null;
-            };
+    const current_source = (
+        upgrade_text(
+            versioning.TextUpgrades,
+            versioning.CURRENT_SCHEMA_VERSION,
+            scratch,
+            source,
+            if (Content == *Collection) versioning.OLDEST_COLLECTION_VERSION
+            else versioning.OLDEST_TIMELINE_VERSION,
+        )
+        catch |err| {
+            // a syntax error before or in `.schema_version` ends the search
+            // for it: find where
+            if (options.maybe_diagnostics)
+                |out|
+            {
+                var diagnostics: tla_text.Diagnostics = .{};
+                _ = (
+                    tla_text.root_field_span(
+                        scratch,
+                        source,
+                        "schema_version",
+                        &diagnostics,
+                    )
+                    catch blk: {
+                        report_position(out, diagnostics);
+                        break :blk null;
+                    }
+                );
+            }
+            return err;
         }
-        return err;
-    };
+    );
 
     const content = switch (options.content_filter) {
-        .all => try parse_content(
-            Content,
-            false,
-            allocator,
-            scratch,
-            current_source,
-            options.maybe_diagnostics,
-        ),
-        .all_except_metadata => try parse_content(
-            Content,
-            true,
-            allocator,
-            scratch,
-            current_source,
-            options.maybe_diagnostics,
-        ),
+        .all =>
+            try parse_content(
+                Content,
+                false,
+                allocator,
+                scratch,
+                current_source,
+                options.maybe_diagnostics,
+            ),
+        .all_except_metadata =>
+            try parse_content(
+                Content,
+                true,
+                allocator,
+                scratch,
+                current_source,
+                options.maybe_diagnostics,
+            ),
     };
     errdefer reflect.free_json(Content, allocator, content);
 
@@ -452,7 +471,7 @@ fn with_schema_version(
     return try std.fmt.allocPrintSentinel(
         scratch,
         "{s}{d}{s}",
-        .{ source[0..start], version, source[start + span.len ..] },
+        .{ source[0..start], version, source[start + span.len..] },
         0,
     );
 }
@@ -510,7 +529,6 @@ fn downgrade_text(
     try versioning.downgrade_with(Downgrades, scratch, &doc, target);
     return try with_schema_version(scratch, doc.bytes, target);
 }
-
 
 // ----------------------------------------------------------------------------
 // Codec interface (see adapter.zig)
@@ -617,11 +635,13 @@ fn test_read_file(
     path: []const u8,
 ) !CodecData(Codec)
 {
-    const bytes = try std.Io.Dir.cwd().readFileAlloc(
-        io,
-        path,
-        allocator,
-        .unlimited,
+    const bytes = (
+        try std.Io.Dir.cwd().readFileAlloc(
+            io,
+            path,
+            allocator,
+            .unlimited,
+        )
     );
     defer allocator.free(bytes);
     return try test_decode(Codec, allocator, bytes);
@@ -646,14 +666,16 @@ fn expect_all_modes_round_trip(
         |mode|
     {
         const first = try test_encode(Codec, allocator, content, mode);
-        const loaded = test_decode(Codec, allocator, first)
-        catch |err| {
-            std.debug.print(
-                "(metadata mode: {t}) unable to read:\n{s}\n",
-                .{ mode, first },
-            );
-            return err;
-        };
+        const loaded = (
+            test_decode(Codec, allocator, first)
+            catch |err| {
+                std.debug.print(
+                    "(metadata mode: {t}) unable to read:\n{s}\n",
+                    .{ mode, first },
+                );
+                return err;
+            }
+        );
         const second = try test_encode(Codec, allocator, loaded, mode);
         std.testing.expectEqualStrings(first, second)
         catch |err| {
@@ -859,16 +881,20 @@ test "tla: fixtures round-trip in every metadata mode"
         defer arena.deinit();
         const allocator = arena.allocator();
 
-        const tl = test_read_file(TimelineCodec, allocator, io, path)
-        catch |err| {
-            std.debug.print("unable to read {s}: {t}\n", .{ path, err });
-            return err;
-        };
-        _ = expect_all_modes_round_trip(allocator, tl)
-        catch |err| {
-            std.debug.print("(fixture: {s})\n", .{path});
-            return err;
-        };
+        const tl = (
+            test_read_file(TimelineCodec, allocator, io, path)
+            catch |err| {
+                std.debug.print("unable to read {s}: {t}\n", .{ path, err });
+                return err;
+            }
+        );
+        _ = (
+            expect_all_modes_round_trip(allocator, tl)
+            catch |err| {
+                std.debug.print("(fixture: {s})\n", .{path});
+                return err;
+            }
+        );
     }
 }
 
@@ -886,8 +912,9 @@ test "tlca: every collection item kind round-trips in every mode"
         text,
     );
     try expect_all_names_serialized(TimelineFile(std.json.ObjectMap), text);
-    inline for (.{ "clip", "gap", "track", "stack", "warp", "transition", "timeline" })
-        |tag|
+    inline for (
+        .{ "clip", "gap", "track", "stack", "warp", "transition", "timeline" },
+    ) |tag|
     {
         try std.testing.expect(contains_ident(text, "." ++ tag ++ "("));
     }
@@ -896,7 +923,12 @@ test "tlca: every collection item kind round-trips in every mode"
     const loaded = try test_decode(
         CollectionCodec,
         allocator,
-        try test_encode(CollectionCodec, allocator, collection, .hash_reference),
+        try test_encode(
+            CollectionCodec,
+            allocator,
+            collection,
+            .hash_reference,
+        ),
     );
     try std.testing.expect(
         loaded.maybe_metadata_json.?.object.get("collection") != null,
@@ -922,21 +954,25 @@ test "tlca: fixtures round-trip in every metadata mode"
         defer arena.deinit();
         const allocator = arena.allocator();
 
-        const collection = test_read_file(
-            CollectionCodec,
-            allocator,
-            io,
-            path,
-        )
-        catch |err| {
-            std.debug.print("unable to read {s}: {t}\n", .{ path, err });
-            return err;
-        };
-        _ = expect_all_modes_round_trip(allocator, collection)
-        catch |err| {
-            std.debug.print("(fixture: {s})\n", .{path});
-            return err;
-        };
+        const collection = (
+            test_read_file(
+                CollectionCodec,
+                allocator,
+                io,
+                path,
+            )
+            catch |err| {
+                std.debug.print("unable to read {s}: {t}\n", .{ path, err });
+                return err;
+            }
+        );
+        _ = (
+            expect_all_modes_round_trip(allocator, collection)
+            catch |err| {
+                std.debug.print("(fixture: {s})\n", .{path});
+                return err;
+            }
+        );
     }
 }
 
@@ -1015,7 +1051,7 @@ test "tla: all_except_metadata skips the metadata map"
         \\    .{{ .name = "m1", .marked_range = [0, 1], .color = .green }},
         \\],
         \\
-    ,
+        ,
         .{versioning.CURRENT_SCHEMA_VERSION},
     );
 
@@ -1028,7 +1064,10 @@ test "tla: all_except_metadata skips the metadata map"
     try std.testing.expectEqualStrings("WithMetadata", no_md.name);
     try std.testing.expect(no_md.metadata_map == null);
     try std.testing.expectEqual(1, no_md.markers.len);
-    try std.testing.expectEqual(schema.MarkerColor.green, no_md.markers[0].color);
+    try std.testing.expectEqual(
+        schema.MarkerColor.green,
+        no_md.markers[0].color,
+    );
 
     // a full read rejects the non-metadata values that skipping tolerates
     try std.testing.expectError(
@@ -1044,7 +1083,12 @@ test "tla: every metadata mode keeps markers"
     const allocator = arena.allocator();
 
     const tl = try fixtures.coverage_timeline(allocator);
-    const hashed = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+    const hashed = try test_encode(
+        TimelineCodec,
+        allocator,
+        tl,
+        .hash_reference,
+    );
     const expected = std.mem.count(u8, hashed, ".marked_range");
     try std.testing.expect(expected > 0);
 
@@ -1069,17 +1113,27 @@ test "tla: inline metadata reads back like hash references"
         |Codec|
     {
         const original = (
-            if (Codec == TimelineCodec) try fixtures.coverage_timeline(allocator)
+            if (Codec == TimelineCodec) try fixtures.coverage_timeline(
+                allocator,
+            )
             else try fixtures.coverage_collection(allocator)
         );
-        const hashed = try test_encode(Codec, allocator, original, .hash_reference);
+        const hashed = try test_encode(
+            Codec,
+            allocator,
+            original,
+            .hash_reference,
+        );
         const inlined = try test_encode(
             Codec,
             allocator,
             original,
             .inline_metadata,
         );
-        try std.testing.expectEqual(0, std.mem.count(u8, inlined, "metadata_hash"));
+        try std.testing.expectEqual(
+            0,
+            std.mem.count(u8, inlined, "metadata_hash"),
+        );
         try std.testing.expect(std.mem.count(u8, inlined, ".metadata = ") > 0);
 
         // read back inline, the metadata is written by hash as before
@@ -1104,18 +1158,22 @@ test "tla: inline clip metadata with content filters and conflicts"
         .hash_reference,
     );
     const hash_start = std.mem.indexOf(u8, original, ".metadata_hash = ").?;
-    const hash_end = std.mem.indexOfScalarPos(u8, original, hash_start, ',').?;
-    const hash_line = original[hash_start .. hash_end + 1];
+    const hash_end = (
+        std.mem.indexOfScalarPos(u8, original, hash_start, ',').?
+    );
+    const hash_line = original[hash_start..hash_end + 1];
     const inline_line = ".metadata = { \"note\": \"inline\" },";
 
     // the first clip's metadata, inline
     const inline_source = try std.mem.concat(
         allocator,
         u8,
-        &.{ original[0..hash_start], inline_line, original[hash_end + 1 ..] },
+        &.{ original[0..hash_start], inline_line, original[hash_end + 1..] },
     );
     const tl = try test_decode(TimelineCodec, allocator, inline_source);
-    const clip = tl.tracks.children[0].stack.children[0].track.children[0].clip;
+    const clip = (
+        tl.tracks.children[0].stack.children[0].track.children[0].clip
+    );
     try std.testing.expectEqualStrings(
         "inline",
         clip.maybe_metadata_json.?.object.get("note").?.string,
@@ -1140,7 +1198,7 @@ test "tla: inline clip metadata with content filters and conflicts"
             original[0..hash_start],
             hash_line,
             inline_line,
-            original[hash_end + 1 ..],
+            original[hash_end + 1..],
         },
     );
     inline for (.{ .all, .all_except_metadata })
@@ -1167,7 +1225,12 @@ test "tla: inline clip metadata with content filters and conflicts"
     );
     try std.testing.expectError(
         error.UnknownMetadataHash,
-        test_decode_with(TimelineCodec, std.testing.allocator, unknown_source, .{}),
+        test_decode_with(
+            TimelineCodec,
+            std.testing.allocator,
+            unknown_source,
+            .{},
+        ),
     );
 }
 
@@ -1178,11 +1241,18 @@ test "tla: a metadata map after the clips is still read"
     const allocator = arena.allocator();
 
     const tl = try fixtures.coverage_timeline(allocator);
-    const original = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+    const original = try test_encode(
+        TimelineCodec,
+        allocator,
+        tl,
+        .hash_reference,
+    );
 
     // move the `.metadata_map = {...},` field to the end
     const start = std.mem.indexOf(u8, original, ".metadata_map = ").?;
-    const end = std.mem.indexOfPos(u8, original, start, "\n}").? + "\n},\n".len;
+    const end = (
+        std.mem.indexOfPos(u8, original, start, "\n}").? + "\n},\n".len
+    );
     const moved = try std.mem.concat(
         allocator,
         u8,
@@ -1266,7 +1336,10 @@ test "tla: text steps upgrade older documents before parsing"
     ;
 
     const upgraded = try upgrade_text(FakeTextUpgrades, 2, allocator, v1, 1);
-    try std.testing.expectEqual(2, try text_schema_version(allocator, upgraded));
+    try std.testing.expectEqual(
+        2,
+        try text_schema_version(allocator, upgraded),
+    );
     try std.testing.expect(
         std.mem.indexOf(u8, upgraded, ".marker_color = \"red\"") != null,
     );
@@ -1309,7 +1382,12 @@ test "tla: the current version reads and writes without text steps"
     const allocator = arena.allocator();
 
     const tl = try fixtures.coverage_timeline(allocator);
-    const text = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+    const text = try test_encode(
+        TimelineCodec,
+        allocator,
+        tl,
+        .hash_reference,
+    );
     try std.testing.expect(
         std.mem.startsWith(
             u8,
@@ -1353,7 +1431,7 @@ test "tla: a document failing after its metadata was handed out leaks nothing"
         &.{
             original[0..at],
             ".color = .chartreuse",
-            original[at + ".color = .blue".len ..],
+            original[at + ".color = .blue".len..],
         },
     );
     try std.testing.expectError(
@@ -1369,7 +1447,8 @@ fn line_and_column(
 ) struct { usize, usize }
 {
     const line_start = (
-        if (std.mem.findScalarLast(u8, source[0..offset], '\n')) |newline|
+        if (std.mem.findScalarLast(u8, source[0..offset], '\n'))
+            |newline|
             newline + 1
         else
             0
@@ -1401,7 +1480,7 @@ test "tla: a parse failure reports where it is"
         &.{
             original[0..color_at],
             ".color = .chartreuse",
-            original[color_at + ".color = .blue".len ..],
+            original[color_at + ".color = .blue".len..],
         },
     );
     const tag_line, const tag_column = line_and_column(bad_tag, color_at);
@@ -1550,8 +1629,9 @@ test "tla: failures outside the main parse report where they are"
 
     // the map written after the clips (so it is read on a second pass)
     const map_start = std.mem.indexOf(u8, original, ".metadata_map = ").?;
-    const map_end = std.mem.indexOfPos(u8, original, map_start, "\n}").?
-        + "\n},\n".len;
+    const map_end = (
+        std.mem.indexOfPos(u8, original, map_start, "\n}").? + "\n},\n".len
+    );
     const moved = try std.mem.concat(
         allocator,
         u8,
@@ -1586,8 +1666,9 @@ test "tla: failures outside the main parse report where they are"
     // ... with a value that is not a map
     {
         const value_at = moved_map_start + ".metadata_map = ".len;
-        const value_end = std.mem.indexOfPos(u8, moved, value_at, "\n}").?
-            + "\n}".len;
+        const value_end = (
+            std.mem.indexOfPos(u8, moved, value_at, "\n}").? + "\n}".len
+        );
         const not_a_map = try std.mem.concat(
             allocator,
             u8,

@@ -35,7 +35,8 @@ pub const Topology = struct {
     ) !Topology
     {
         const mono_crvs = (try crv.split_at_critical_points(allocator));
-        defer {
+        defer
+        {
             for (mono_crvs)
                 |mc|
             {
@@ -332,10 +333,13 @@ pub const Topology = struct {
     {
         const ib = (self.input_bounds() orelse return .empty);
 
-        var new_bounds = opentime.interval.intersect(
-            new_input_bounds,
-            ib,
-        ) orelse return .empty;
+        var new_bounds = (
+            opentime.interval.intersect(
+                new_input_bounds,
+                ib,
+            )
+            orelse return .empty
+        );
 
         if (
             new_bounds.start.lteq(ib.start)
@@ -439,7 +443,8 @@ pub const Topology = struct {
                 allocator,
                 split_mapping_left[1],
             );
-            defer {
+            defer
+            {
                 split_mapping_left[0].deinit(allocator);
             }
 
@@ -474,7 +479,8 @@ pub const Topology = struct {
                 allocator,
                 split_mapping_right[0],
             );
-            defer {
+            defer
+            {
                 split_mapping_right[1].deinit(allocator);
             }
         }
@@ -540,10 +546,13 @@ pub const Topology = struct {
                     continue;
                 }
 
-                const shrunk_m = try m.shrink_to_output_interval(
-                    allocator,
-                    target_output_range,
-                ) orelse return error.InvalidMapping;
+                const shrunk_m = (
+                    try m.shrink_to_output_interval(
+                        allocator,
+                        target_output_range,
+                    )
+                    orelse return error.InvalidMapping
+                );
                 defer shrunk_m.deinit(allocator);
 
                 // mapping should be correct, bounds should exist
@@ -779,7 +788,8 @@ pub const Topology = struct {
                         )
                         {
                             const in_pt = (
-                                try m.project_instantaneous_cc_inv(out_pt).ordinate()
+                                try m.project_instantaneous_cc_inv(out_pt)
+                                    .ordinate()
                             );
 
                             if (
@@ -1142,7 +1152,8 @@ test "Topology trim_in_input_space"
                     tm.mappings[0].input_bounds()
                     orelse return error.InvalidBounds
                 ).duration(),
-                (tm.input_bounds() orelse return error.InvalidBounds).duration(),
+                (tm.input_bounds() orelse return error.InvalidBounds)
+                    .duration(),
             );
 
             try std.testing.expectEqual(
@@ -1232,10 +1243,13 @@ pub fn join(
     }
 
     // first trim both to the intersection range
-    const b_range = opentime.interval.intersect(
-        a2b_output_bounds,
-        b2c.input_bounds() orelse return .empty,
-    ) orelse return .empty;
+    const b_range = (
+        opentime.interval.intersect(
+            a2b_output_bounds,
+            b2c.input_bounds() orelse return .empty,
+        )
+        orelse return .empty
+    );
 
     const a2b_trimmed_in_b = try a2b.trim_in_output_space(
         allocator,
@@ -1653,7 +1667,8 @@ test "Topology: trim_in_output_space"
         );
         defer trimmed.deinit(allocator);
 
-        errdefer {
+        errdefer
+        {
             opentime.dbg_print(
                 @src(),
                 (
@@ -1776,10 +1791,13 @@ test "Topology: trim_in_output_space (slides)"
     const a2b = slides_test_data.a2b;
     const b2c = slides_test_data.b2c;
 
-    const b_range = opentime.interval.intersect(
-        a2b.output_bounds().?,
-        b2c.input_bounds().?,
-    ) orelse return error.OutOfBounds;
+    const b_range = (
+        opentime.interval.intersect(
+            a2b.output_bounds().?,
+            b2c.input_bounds().?,
+        )
+        orelse return error.OutOfBounds
+    );
 
     const a2b_trimmed = (
         try a2b.trim_in_output_space(
@@ -2023,7 +2041,8 @@ test "Topology: project_instantaneous_cc and project_instantaneous_cc_inv"
         for (t.test_pts_fwd)
             |pt|
         {
-            errdefer {
+            errdefer
+            {
                 opentime.dbg_print(
                     @src(),
                     "error with test: {s} pt: {f}",
@@ -2135,7 +2154,8 @@ test "Topology: join affine with ident"
     try opentime.expectOrdinateEqual(
         4,
         (
-            try result.project_instantaneous_cc(opentime.Ordinate.init(3)).ordinate()
+            try result.project_instantaneous_cc(opentime.Ordinate.init(3))
+                .ordinate()
         ),
     );
 }

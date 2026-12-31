@@ -81,15 +81,12 @@ pub const Code = enum {
     ) []const u8
     {
         return switch (self) {
-            .archive_unreadable => (
-                "the file has no readable ZIP structure"
-            ),
+            .archive_unreadable => ("the file has no readable ZIP structure"),
             .zip64 => "ZIP64 structures are used",
             .archive_comment => "the archive has a comment",
             .bad_entry_name => (
-                "an entry name is unsafe or unusable (absolute, "
-                ++ "backslash, NUL byte, an empty, '.' or '..' component, "
-                ++ "too long)"
+                "an entry name is unsafe or unusable (absolute, backslash, "
+                ++ "NUL byte, an empty, '.' or '..' component, too long)"
             ),
             .directory_entry => "an entry is a directory",
             .unexpected_entry => (
@@ -114,8 +111,7 @@ pub const Code = enum {
                 ++ "collection)"
             ),
             .entry_order => (
-                "the entries are not in the order version.txt, content, "
-                ++ "media"
+                "the entries are not in the order version.txt, content, media"
             ),
             .compressed_entry => "an entry is compressed",
             .encrypted_entry => "an entry is encrypted",
@@ -125,8 +121,8 @@ pub const Code = enum {
             .crc_mismatch => "an entry's data does not match its CRC32",
             .entry_data_unreadable => (
                 "an entry's data cannot be read (truncated, or its local "
-                ++ "header is outside the file or disagrees with the "
-                ++ "central directory)"
+                ++ "header is outside the file or disagrees with the central "
+                ++ "directory)"
             ),
             .overlapping_entries => (
                 "entries share data (their declared sizes add up to more "
@@ -171,7 +167,10 @@ pub const Report = struct {
         self: Report,
     ) bool
     {
-        return self.problems.len == 0 and self.reader.maybe_error_name == null;
+        return (
+            self.problems.len == 0
+            and self.reader.maybe_error_name == null
+        );
     }
 
     pub fn deinit(
@@ -226,20 +225,22 @@ fn ask_reader(
 ) !Report.ReaderVerdict
 {
     var diagnostics: format_m.ParseDiagnostics = .{};
-    var handle = bundle.read_from_file(
-        allocator,
-        io,
-        filepath,
-        bundle_format,
-        .{ .maybe_diagnostics = &diagnostics },
-    )
-    catch |err| {
-        return .{
-            .maybe_error_name = try scratch.dupe(u8, @errorName(err)),
-            .line = diagnostics.line,
-            .column = diagnostics.column,
-        };
-    };
+    var handle = (
+        bundle.read_from_file(
+            allocator,
+            io,
+            filepath,
+            bundle_format,
+            .{ .maybe_diagnostics = &diagnostics },
+        )
+        catch |err| {
+            return .{
+                .maybe_error_name = try scratch.dupe(u8, @errorName(err)),
+                .line = diagnostics.line,
+                .column = diagnostics.column,
+            };
+        }
+    );
     handle.deinit(allocator);
     return .{};
 }
@@ -259,10 +260,11 @@ fn content_names(
         bundle_utils.BUNDLE_CONTENT_TLCB,
     };
     return (
-        if (adapter.descriptor(bundle_format).is_collection)
-            .{ .right = collection, .other = timeline }
-        else
-            .{ .right = timeline, .other = collection }
+        if (adapter.descriptor(bundle_format).is_collection) .{
+            .right = collection,
+            .other = timeline,
+        }
+        else .{ .right = timeline, .other = collection }
     );
 }
 
@@ -304,19 +306,26 @@ fn check_archive(
 
     // the end record: the archive's own properties, and the raw reason if
     // there is no readable structure
-    bundle.check_zip64_locator(&file_reader, archive.file_size) catch {
+    bundle.check_zip64_locator(&file_reader, archive.file_size)
+    catch {
         return archive.add(
             .archive_unreadable,
             "",
             "no end record, or a ZIP64 locator outside the file",
         );
     };
-    _ = zip.Iterator.init(&file_reader) catch |err| {
-        return archive.add(.archive_unreadable, "", @errorName(err));
-    };
-    const end_record = zip.EndRecord.findFile(&file_reader) catch |err| {
-        return archive.add(.archive_unreadable, "", @errorName(err));
-    };
+    _ = (
+        zip.Iterator.init(&file_reader)
+        catch |err| {
+            return archive.add(.archive_unreadable, "", @errorName(err));
+        }
+    );
+    const end_record = (
+        zip.EndRecord.findFile(&file_reader)
+        catch |err| {
+            return archive.add(.archive_unreadable, "", @errorName(err));
+        }
+    );
     if (end_record.comment_len != 0)
     {
         try archive.add(.archive_comment, "", "");
@@ -326,57 +335,67 @@ fn check_archive(
         try archive.add(.zip64, "", "");
     }
 
-    var checker = bundle.EntryChecker.init(
-        scratch,
-        &file_reader,
-        false,
-    )
-    catch {
-        return archive.add(
-            .archive_unreadable,
-            "",
-            "the central directory is truncated or overlaps the end record",
-        );
-    };
+    var checker = (
+        bundle.EntryChecker.init(
+            scratch,
+            &file_reader,
+            false,
+        )
+        catch {
+            return archive.add(
+                .archive_unreadable,
+                "",
+                (
+                    "the central directory is truncated or overlaps the end "
+                    ++ "record"
+                ),
+            );
+        }
+    );
     defer checker.deinit();
 
     while (true)
     {
         const index_before = checker.iter.cd_record_index;
-        const maybe_entry = checker.next() catch |err| {
-            if (err != error.InvalidTlzArchive)
-            {
-                return err;
+        const maybe_entry = (
+            checker.next()
+            catch |err| {
+                if (err != error.InvalidTlzArchive)
+                {
+                    return err;
+                }
+                const name = checker.last_error_name;
+                // the entries are all read, but the central directory's size
+                // is not what they take up
+                if (
+                    std.mem.eql(u8, name, "ZipCdOversized")
+                    or std.mem.eql(u8, name, "ZipCdUndersized")
+                )
+                {
+                    try archive.add(.archive_unreadable, "", name);
+                    break;
+                }
+                const label = (
+                    try archive.entry_label(archive.entry_count + 1)
+                );
+                if (std.mem.eql(u8, name, "ZipEncryptionUnsupported"))
+                {
+                    try archive.add(.encrypted_entry, label, "");
+                }
+                else
+                {
+                    try archive.add(.archive_unreadable, label, name);
+                }
+                archive.entry_count += 1;
+                // after a failure that did not move on, there is nothing more
+                // to read
+                if (checker.iter.cd_record_index == index_before)
+                {
+                    return;
+                }
+                continue;
             }
-            const name = checker.last_error_name;
-            // the entries are all read, but the central directory's size
-            // is not what they take up
-            if (
-                std.mem.eql(u8, name, "ZipCdOversized")
-                or std.mem.eql(u8, name, "ZipCdUndersized")
-            )
-            {
-                try archive.add(.archive_unreadable, "", name);
-                break;
-            }
-            const label = try archive.entry_label(archive.entry_count + 1);
-            if (std.mem.eql(u8, name, "ZipEncryptionUnsupported"))
-            {
-                try archive.add(.encrypted_entry, label, "");
-            }
-            else
-            {
-                try archive.add(.archive_unreadable, label, name);
-            }
-            archive.entry_count += 1;
-            // after a failure that did not move on, there is nothing more
-            // to read
-            if (checker.iter.cd_record_index == index_before)
-            {
-                return;
-            }
-            continue;
-        };
+        );
         const entry = maybe_entry orelse break;
         archive.entry_count += 1;
         try archive.check_entry(entry);
@@ -482,14 +501,16 @@ const Archive = struct {
             self.file_reader.seekTo(
                 entry.header_zip_offset
                 + @sizeOf(zip.CentralDirectoryFileHeader),
-            ) catch |err| {
+            )
+            catch |err| {
                 return self.add(
                     .entry_data_unreadable,
                     label,
                     @errorName(err),
                 );
             };
-            self.file_reader.interface.readSliceAll(raw_name) catch |err| {
+            self.file_reader.interface.readSliceAll(raw_name)
+            catch |err| {
                 return self.add(
                     .entry_data_unreadable,
                     label,
@@ -535,9 +556,9 @@ const Archive = struct {
                 try self.add(.wrong_content_kind, entry_name, "");
             },
             .media => {
-                const media_name = entry_name[
-                    (bundle_utils.BUNDLE_DIR_NAME ++ "/").len ..
-                ];
+                const media_name = entry_name[(
+                    bundle_utils.BUNDLE_DIR_NAME ++ "/"
+                ).len..];
                 if (std.mem.findScalar(u8, media_name, '/') != null)
                 {
                     try self.add(.media_subdirectory, entry_name, "");
@@ -567,29 +588,36 @@ const Archive = struct {
     ) !void
     {
         // the headers' own fields
-        const central = self.read_struct(
-            zip.CentralDirectoryFileHeader,
-            entry.header_zip_offset,
+        const central = (
+            self.read_struct(
+                zip.CentralDirectoryFileHeader,
+                entry.header_zip_offset,
+            )
+            catch |err| {
+                return self.add(
+                    .entry_data_unreadable,
+                    entry_name,
+                    @errorName(err),
+                );
+            }
+        );
+        const local = (
+            self.read_struct(
+                zip.LocalFileHeader,
+                entry.file_offset,
+            )
+            catch |err| {
+                return self.add(
+                    .entry_data_unreadable,
+                    entry_name,
+                    @errorName(err),
+                );
+            }
+        );
+        if (
+            central.extra_len != 0
+            or local.extra_len != 0
         )
-        catch |err| {
-            return self.add(
-                .entry_data_unreadable,
-                entry_name,
-                @errorName(err),
-            );
-        };
-        const local = self.read_struct(
-            zip.LocalFileHeader,
-            entry.file_offset,
-        )
-        catch |err| {
-            return self.add(
-                .entry_data_unreadable,
-                entry_name,
-                @errorName(err),
-            );
-        };
-        if (central.extra_len != 0 or local.extra_len != 0)
         {
             try self.add(.extra_field, entry_name, "");
         }
@@ -639,7 +667,8 @@ const Archive = struct {
             .init(),
             &hash_buf,
         );
-        entry.extractTo(self.file_reader, &hashing.writer) catch |err| {
+        entry.extractTo(self.file_reader, &hashing.writer)
+        catch |err| {
             return self.add(
                 .entry_data_unreadable,
                 entry_name,
@@ -699,7 +728,10 @@ const Archive = struct {
         }
         const version_ok = (self.maybe_version_index orelse 0) == 0;
         const content_ok = (self.maybe_content_index orelse 1) == 1;
-        if (!version_ok or !content_ok)
+        if (
+            !version_ok
+            or !content_ok
+        )
         {
             try self.add(
                 .entry_order,
@@ -1088,7 +1120,8 @@ test "bundle_lint: each rule is reported"
         defer allocator.free(bytes);
         var report = try lint_bytes(allocator, bytes, case.format);
         defer report.deinit();
-        expect_codes(report, case.expected) catch |err| {
+        expect_codes(report, case.expected)
+        catch |err| {
             std.debug.print("case {d}\n", .{index});
             return err;
         };
@@ -1243,9 +1276,8 @@ test "bundle_lint: names are checked like the reader checks them"
             .{ "media/" ++ A255, &.{} },
             .{ "media/a b.png", &.{} },
             .{ LONG_PATH[0..1023], &.{.unexpected_entry} },
-        }
-    )
-        |case|
+        },
+    ) |case|
     {
         const bytes = try test_archive(
             allocator,

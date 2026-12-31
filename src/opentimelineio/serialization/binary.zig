@@ -166,14 +166,20 @@ fn DocType(
     comptime Content: type,
 ) type
 {
-    return if (Content == *Collection) CollectionDoc else TimelineDoc;
+    return (
+        if (Content == *Collection) CollectionDoc
+        else TimelineDoc
+    );
 }
 
 fn magic_of(
     comptime Content: type,
 ) [4]u8
 {
-    return if (Content == *Collection) TLCB_MAGIC else TLB_MAGIC;
+    return (
+        if (Content == *Collection) TLCB_MAGIC
+        else TLB_MAGIC
+    );
 }
 
 // ----------------------------------------------------------------------------
@@ -363,35 +369,40 @@ fn read_document(
 
     // the version is read before the rest, so a document from the future
     // is reported as such, not as a parse error
-    const version = std.math.cast(
-        u32,
-        (
-            try tlb_reflect.root_field_varint(
-                DocType(Content),
-                document,
-                "schema_version",
-            )
-        ) orelse return error.InvalidData,
-    ) orelse return error.InvalidData;
+    const version = (
+        std.math.cast(
+            u32,
+            (
+                try tlb_reflect.root_field_varint(
+                    DocType(Content),
+                    document,
+                    "schema_version",
+                )
+            ) orelse return error.InvalidData,
+        )
+        orelse return error.InvalidData
+    );
     try check_readable_version(version);
 
     const content = switch (content_filter) {
-        .all => try parse_content(
-            Content,
-            false,
-            allocator,
-            scratch,
-            document,
-            maybe_metadata,
-        ),
-        .all_except_metadata => try parse_content(
-            Content,
-            true,
-            allocator,
-            scratch,
-            document,
-            maybe_metadata,
-        ),
+        .all =>
+            try parse_content(
+                Content,
+                false,
+                allocator,
+                scratch,
+                document,
+                maybe_metadata,
+            ),
+        .all_except_metadata =>
+            try parse_content(
+                Content,
+                true,
+                allocator,
+                scratch,
+                document,
+                maybe_metadata,
+            ),
     };
     errdefer reflect.free_json(Content, allocator, content);
 
@@ -591,8 +602,18 @@ test "tlb: every type, field and variant round-trips losslessly"
         inline for (.{ .hash_reference, .no_metadata, .inline_metadata })
             |mode|
         {
-            const binary_data = try test_encode(case[0], allocator, case[2], mode);
-            const back = try test_decode(case[0], allocator, binary_data, .all);
+            const binary_data = try test_encode(
+                case[0],
+                allocator,
+                case[2],
+                mode,
+            );
+            const back = try test_decode(
+                case[0],
+                allocator,
+                binary_data,
+                .all,
+            );
             try std.testing.expectEqualStrings(
                 try test_encode(case[1], allocator, case[2], mode),
                 try test_encode(case[1], allocator, back, mode),
@@ -626,12 +647,27 @@ test "tlb: writing is deterministic and re-writing a read is stable"
     const allocator = arena.allocator();
 
     const tl = try fixtures.coverage_timeline(allocator);
-    const first = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
-    const second = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+    const first = try test_encode(
+        TimelineCodec,
+        allocator,
+        tl,
+        .hash_reference,
+    );
+    const second = try test_encode(
+        TimelineCodec,
+        allocator,
+        tl,
+        .hash_reference,
+    );
     try std.testing.expectEqualSlices(u8, first, second);
 
     const back = try test_decode(TimelineCodec, allocator, first, .all);
-    const again = try test_encode(TimelineCodec, allocator, back, .hash_reference);
+    const again = try test_encode(
+        TimelineCodec,
+        allocator,
+        back,
+        .hash_reference,
+    );
     try std.testing.expectEqualSlices(u8, first, again);
 }
 
@@ -686,7 +722,12 @@ test "tlb: metadata is a separate segment after the timeline"
     const allocator = arena.allocator();
 
     const tl = try fixtures.coverage_timeline(allocator);
-    const data = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+    const data = try test_encode(
+        TimelineCodec,
+        allocator,
+        tl,
+        .hash_reference,
+    );
     const header = try read_header(data, TLB_MAGIC);
     try std.testing.expect(header.metadata_offset > TLB_HEADER_SIZE);
     try std.testing.expect(header.metadata_offset < data.len);
@@ -725,7 +766,12 @@ test "tlb: skipping metadata never reads the metadata segment"
     const allocator = arena.allocator();
 
     const tl = try fixtures.coverage_timeline(allocator);
-    const data = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+    const data = try test_encode(
+        TimelineCodec,
+        allocator,
+        tl,
+        .hash_reference,
+    );
     const offset: usize = @intCast(
         (try read_header(data, TLB_MAGIC)).metadata_offset,
     );
@@ -986,7 +1032,9 @@ fn expect_fixtures_match_tla(
 ) !void
 {
     const io = std.testing.io;
-    var dir = try std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true });
+    var dir = (
+        try std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true })
+    );
     defer dir.close(io);
 
     var count: usize = 0;
@@ -994,7 +1042,10 @@ fn expect_fixtures_match_tla(
     while (try iter.next(io))
         |entry|
     {
-        if (entry.kind != .file or !std.mem.endsWith(u8, entry.name, ".tlb"))
+        if (
+            entry.kind != .file
+            or !std.mem.endsWith(u8, entry.name, ".tlb")
+        )
         {
             continue;
         }
@@ -1002,17 +1053,43 @@ fn expect_fixtures_match_tla(
         defer arena.deinit();
         const allocator = arena.allocator();
 
-        const base = entry.name[0 .. entry.name.len - ".tlb".len];
-        const tla_name = try std.fmt.allocPrint(allocator, "{s}.tla", .{base});
-        const tla = try dir.readFileAlloc(io, tla_name, allocator, .unlimited);
-        const tlb_data = try dir.readFileAlloc(io, entry.name, allocator, .unlimited);
+        const base = entry.name[0..entry.name.len - ".tlb".len];
+        const tla_name = (
+            try std.fmt.allocPrint(allocator, "{s}.tla", .{base})
+        );
+        const tla = (
+            try dir.readFileAlloc(io, tla_name, allocator, .unlimited)
+        );
+        const tlb_data = try dir.readFileAlloc(
+            io,
+            entry.name,
+            allocator,
+            .unlimited,
+        );
 
         var reader: std.Io.Reader = .fixed(tla);
-        const from_tla = (try ascii.TimelineCodec.read(allocator, &reader, .{})).content;
-        const from_tlb = try test_decode(TimelineCodec, allocator, tlb_data, .all);
+        const from_tla = (
+            try ascii.TimelineCodec.read(allocator, &reader, .{})
+        ).content;
+        const from_tlb = try test_decode(
+            TimelineCodec,
+            allocator,
+            tlb_data,
+            .all,
+        );
         std.testing.expectEqualStrings(
-            try test_encode(ascii.TimelineCodec, allocator, from_tla, .hash_reference),
-            try test_encode(ascii.TimelineCodec, allocator, from_tlb, .hash_reference),
+            try test_encode(
+                ascii.TimelineCodec,
+                allocator,
+                from_tla,
+                .hash_reference,
+            ),
+            try test_encode(
+                ascii.TimelineCodec,
+                allocator,
+                from_tlb,
+                .hash_reference,
+            ),
         )
         catch |err| {
             std.debug.print("(fixture: {s}/{s})\n", .{ dir_path, entry.name });
@@ -1042,9 +1119,19 @@ test "tlb: a document failing after its metadata was handed out leaks nothing"
     // the same structure, but a metadata segment without the markers'
     // metadata: clips take their entries, then a marker's key is missing
     const tl = try fixtures.coverage_timeline(allocator);
-    const data = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+    const data = try test_encode(
+        TimelineCodec,
+        allocator,
+        tl,
+        .hash_reference,
+    );
     tl.markers[0].maybe_metadata_json = null;
-    const other = try test_encode(TimelineCodec, allocator, tl, .hash_reference);
+    const other = try test_encode(
+        TimelineCodec,
+        allocator,
+        tl,
+        .hash_reference,
+    );
 
     const offset: usize = @intCast(
         (try read_header(data, TLB_MAGIC)).metadata_offset,

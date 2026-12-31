@@ -101,8 +101,14 @@ test "bounds: discrete bounds round-trip through the partition"
     );
 
     const file = (try to_file(interval, sig, .automatic)).?;
-    try std.testing.expectEqual(@as(sampling.sample_index_t, 24), file.discrete[1]);
-    try std.testing.expectEqual(schema.BoundsWritePolicy.discrete, policy_of(file));
+    try std.testing.expectEqual(
+        @as(sampling.sample_index_t, 24),
+        file.discrete[1],
+    );
+    try std.testing.expectEqual(
+        schema.BoundsWritePolicy.discrete,
+        policy_of(file),
+    );
 
     const back = (try from_file(file, sig)).?;
     try std.testing.expectEqual(@as(f64, 1), back.end.as(f64));

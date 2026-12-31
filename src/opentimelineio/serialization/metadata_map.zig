@@ -69,7 +69,10 @@ pub const Collector = struct {
         self: Collector,
     ) ?std.json.ObjectMap
     {
-        return if (self.map.count() > 0) self.map else null;
+        return (
+            if (self.map.count() > 0) self.map
+            else null
+        );
     }
 };
 
@@ -107,7 +110,10 @@ pub const Resolver = struct {
         maybe_inline: ?std.json.Value,
     ) ResolveError!?std.json.Value
     {
-        if (maybe_hash != null and maybe_inline != null)
+        if (
+            maybe_hash != null
+            and maybe_inline != null
+        )
         {
             return error.ConflictingClipMetadata;
         }
@@ -118,9 +124,12 @@ pub const Resolver = struct {
         }
         const hash = maybe_hash orelse return null;
         const map = self.maybe_map orelse return error.UnknownMetadataHash;
-        const entry = map.getEntry(hash) orelse {
-            return error.UnknownMetadataHash;
-        };
+        const entry = (
+            map.getEntry(hash)
+            orelse {
+                return error.UnknownMetadataHash;
+            }
+        );
         const slot = try self.taken.getOrPut(self.scratch, entry.key_ptr.*);
         if (slot.found_existing)
         {
@@ -139,7 +148,10 @@ pub const Resolver = struct {
     {
         var map = self.maybe_map orelse return null;
         var own: std.json.ObjectMap = .empty;
-        try own.ensureTotalCapacity(self.allocator, map.count() - self.taken.count());
+        try own.ensureTotalCapacity(
+            self.allocator,
+            map.count() - self.taken.count(),
+        );
 
         var iter = map.iterator();
         while (iter.next())
@@ -238,7 +250,10 @@ test "metadata_map: collect, resolve and recover the root's own entries"
 
     // the map as a reader would own it
     const owned_map = (
-        try json_metadata.clone(allocator, .{ .object = collector.result().? })
+        try json_metadata.clone(
+            allocator,
+            .{ .object = collector.result().? },
+        )
     ).object;
 
     var resolver: Resolver = .{

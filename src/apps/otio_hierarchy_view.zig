@@ -128,24 +128,26 @@ pub fn main(
     for (parsed_args.files)
         |filepath|
     {
-        var handle = otio.read_from_file(
-            allocator,
-            io,
-            filepath,
-            .{
-                .content_filter = (
-                    if (parsed_args.show_metadata) .all
-                    else .all_except_metadata
-                ),
-            },
-        )
-        catch |err| {
-            std.log.err(
-                "Failed to read file '{s}': {t}",
-                .{ filepath, err },
-            );
-            continue;
-        };
+        var handle = (
+            otio.read_from_file(
+                allocator,
+                io,
+                filepath,
+                .{
+                    .content_filter = (
+                        if (parsed_args.show_metadata) .all
+                        else .all_except_metadata
+                    ),
+                },
+            )
+            catch |err| {
+                std.log.err(
+                    "Failed to read file '{s}': {t}",
+                    .{ filepath, err },
+                );
+                continue;
+            }
+        );
         defer handle.deinit(allocator);
 
         // prefixes for nested lines are allocated per file
@@ -163,18 +165,20 @@ pub fn main(
             },
         );
         switch (handle) {
-            .timeline => |timeline| try otio.hierarchy_text_render.render_timeline(
-                out,
-                arena.allocator(),
-                timeline,
-                options,
-            ),
-            .collection => |collection| try otio.hierarchy_text_render.render_collection(
-                out,
-                arena.allocator(),
-                collection,
-                options,
-            ),
+            .timeline => |timeline|
+                try otio.hierarchy_text_render.render_timeline(
+                    out,
+                    arena.allocator(),
+                    timeline,
+                    options,
+                ),
+            .collection => |collection|
+                try otio.hierarchy_text_render.render_collection(
+                    out,
+                    arena.allocator(),
+                    collection,
+                    options,
+                ),
             else => unreachable,
         }
         try out.writeAll("\n");

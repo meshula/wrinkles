@@ -111,16 +111,14 @@ pub fn DualOfNumberType(
         ) @This()
         {
             return switch (is_dual_type((@TypeOf(rhs)))) {
-                true =>
-                    .{
-                        .r = self.r + rhs.r,
-                        .i = self.i + rhs.i,
-                    },
-                else =>
-                    .{
-                        .r = self.r + rhs,
-                        .i = self.i,
-                    },
+                true => .{
+                    .r = self.r + rhs.r,
+                    .i = self.i + rhs.i,
+                },
+                else => .{
+                    .r = self.r + rhs,
+                    .i = self.i,
+                },
             };
         }
 
@@ -130,16 +128,14 @@ pub fn DualOfNumberType(
         ) @This()
         {
             return switch (is_dual_type(@TypeOf(rhs))) {
-                true =>
-                    .{
-                        .r = self.r - rhs.r,
-                        .i = self.i - rhs.i,
-                    },
-                else =>
-                    .{
-                        .r = self.r - rhs,
-                        .i = self.i,
-                    },
+                true => .{
+                    .r = self.r - rhs.r,
+                    .i = self.i - rhs.i,
+                },
+                else => .{
+                    .r = self.r - rhs,
+                    .i = self.i,
+                },
             };
         }
 
@@ -149,16 +145,14 @@ pub fn DualOfNumberType(
         ) @This()
         {
             return switch (is_dual_type(@TypeOf(rhs))) {
-                true =>
-                    .{
-                        .r = self.r * rhs.r,
-                        .i = self.r * rhs.i + self.i * rhs.r,
-                    },
-                else =>
-                    .{
-                        .r = self.r * rhs,
-                        .i = self.i * rhs,
-                    },
+                true => .{
+                    .r = self.r * rhs.r,
+                    .i = self.r * rhs.i + self.i * rhs.r,
+                },
+                else => .{
+                    .r = self.r * rhs,
+                    .i = self.i * rhs,
+                },
             };
         }
 
@@ -184,17 +178,14 @@ pub fn DualOfNumberType(
         ) @This()
         {
             return switch (is_dual_type(@TypeOf(rhs))) {
-                true =>
-                    .{
-                        .r = self.r / rhs.r,
-                        .i = (rhs.r * self.i - self.r * rhs.i)
-                        / (rhs.r * rhs.r),
-                    },
-                else =>
-                    .{
-                        .r = self.r / rhs,
-                        .i = (self.i) / (rhs),
-                    },
+                true => .{
+                    .r = self.r / rhs.r,
+                    .i = (rhs.r * self.i - self.r * rhs.i) / (rhs.r * rhs.r),
+                },
+                else => .{
+                    .r = self.r / rhs,
+                    .i = (self.i) / (rhs),
+                },
             };
         }
 
@@ -309,16 +300,14 @@ pub fn DualOfStruct(
         {
             return switch (@TypeOf(r)) {
                 @This() => r,
-                inner_type =>
-                    .{
-                        .r = r,
-                        .i = .zero,
-                    },
-                else =>
-                    .{
-                        .r = inner_type.init(r),
-                        .i = .zero,
-                    },
+                inner_type => .{
+                    .r = r,
+                    .i = .zero,
+                },
+                else => .{
+                    .r = inner_type.init(r),
+                    .i = .zero,
+                },
             };
         }
 
@@ -398,16 +387,14 @@ pub fn DualOfStruct(
         ) DualType
         {
             return switch (is_dual_type(@TypeOf(rhs))) {
-                true =>
-                    .{
-                        .r = self.r.mul(rhs.r),
-                        .i = (self.r.mul(rhs.i)).add(self.i.mul(rhs.r)),
-                    },
-                else =>
-                    .{
-                        .r = self.r.mul(rhs),
-                        .i = self.i.mul(rhs),
-                    },
+                true => .{
+                    .r = self.r.mul(rhs.r),
+                    .i = (self.r.mul(rhs.i)).add(self.i.mul(rhs.r)),
+                },
+                else => .{
+                    .r = self.r.mul(rhs),
+                    .i = self.i.mul(rhs),
+                },
             };
         }
 
@@ -417,18 +404,16 @@ pub fn DualOfStruct(
         ) @This()
         {
             return switch (is_dual_type(@TypeOf(rhs))) {
-                true =>
-                    .{
-                        .r = self.r.div(rhs.r),
-                        .i = ((rhs.r.mul(self.i)).sub(self.r.mul(rhs.i))).div(
-                            rhs.r.mul(rhs.r),
-                        ),
-                    },
-                else =>
-                    .{
-                        .r = self.r.div(rhs),
-                        .i = self.i.div(rhs),
-                    },
+                true => .{
+                    .r = self.r.div(rhs.r),
+                    .i = ((rhs.r.mul(self.i)).sub(self.r.mul(rhs.i))).div(
+                        rhs.r.mul(rhs.r),
+                    ),
+                },
+                else => .{
+                    .r = self.r.div(rhs),
+                    .i = self.i.div(rhs),
+                },
             };
         }
 
@@ -488,9 +473,11 @@ pub fn DualOfStruct(
                 // XXX: Easier right now to route through f64 than build an
                 //      acos out on opentime.Ordinate
                 .r = InnerType.init(std.math.acos(self.r.as(InnerType))),
-                .i = (self.i.neg()).div(
-                    comath_wrapper.eval("- (r * r) + 1", .{ .r = self.r }),
-                ).sqrt(),
+                .i = (
+                    (self.i.neg()).div(
+                        comath_wrapper.eval("- (r * r) + 1", .{ .r = self.r }),
+                    ).sqrt()
+                ),
             };
         }
 
@@ -555,11 +542,10 @@ pub fn DualOfStruct(
         ) bool
         {
             return switch (@TypeOf(rhs)) {
-                DualType =>
-                    (
-                        self.r.lt(epsilon.add(rhs.r))
-                        and self.r.gt((epsilon.neg().add(rhs.r)))
-                    ),
+                DualType => (
+                    self.r.lt(epsilon.add(rhs.r))
+                    and self.r.gt((epsilon.neg().add(rhs.r)))
+                ),
                 else => self.r.eql(rhs),
             };
         }
@@ -668,8 +654,9 @@ test "Dual: dual test polymorphic"
 
         errdefer std.debug.print(
             (
-                "{d}: Failed for type: {s}, \nrecieved: {any}\nexpected: "
-                ++ "{any}\n\n"
+                "{d}: Failed for type: {s}, \n"
+                ++ "recieved: {any}\n"
+                ++ "expected: {any}\n\n"
             ),
             .{ i, @typeName(@TypeOf(td.x)), value, td.expect },
         );

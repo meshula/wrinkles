@@ -218,12 +218,14 @@ pub fn _findU(
             "ONE - (x2 / (x2 - x1))",
             .{ .ONE = opentime.Ordinate.one, .x2 = x2, .x1 = x1 },
         );
-        const x3 = _bezier0(
-            _u3,
-            p1,
-            p2,
-            p3,
-        ).sub(x);
+        const x3 = (
+            _bezier0(
+                _u3,
+                p1,
+                p2,
+                p3,
+            ).sub(x)
+        );
 
         if (x3.eql(0))
         {
@@ -547,12 +549,14 @@ pub fn findU_dual3(
             "ONE - (x2 / (x2 - x1))",
             .{ .ONE = opentime.Dual_Ord.one_zero, .x2 = x2, .x1 = x1 },
         );
-        const x3 = _bezier0_dual(
-            _u3,
-            p1.r,
-            p2.r,
-            p3.r,
-        ).sub(x);
+        const x3 = (
+            _bezier0_dual(
+                _u3,
+                p1.r,
+                p2.r,
+                p3.r,
+            ).sub(x)
+        );
 
         if (x3.eql(0))
         {

@@ -111,8 +111,10 @@ pub fn hash_key(
     hash_value(&hasher, value);
 
     var result: [16]u8 = undefined;
-    _ = std.fmt.bufPrint(&result, "{x:0>16}", .{hasher.final()})
-    catch unreachable;
+    _ = (
+        std.fmt.bufPrint(&result, "{x:0>16}", .{hasher.final()})
+        catch unreachable
+    );
     return result;
 }
 
@@ -206,17 +208,29 @@ test "json_metadata: hash_key distinguishes content, not representation"
             text: []const u8,
         ) !std.json.Value
         {
-            return try std.json.parseFromSliceLeaky(std.json.Value, a, text, .{});
+            return try std.json.parseFromSliceLeaky(
+                std.json.Value,
+                a,
+                text,
+                .{},
+            );
         }
     }.f;
 
     const a = try parse(allocator, "{\"k\": [1, \"x\", 2.5, null, true]}");
     const same = try parse(allocator, "{ \"k\" : [1,\"x\",2.5,null,true] }");
-    const string_one = try parse(allocator, "{\"k\": [\"1\", \"x\", 2.5, null, true]}");
+    const string_one = try parse(
+        allocator,
+        "{\"k\": [\"1\", \"x\", 2.5, null, true]}",
+    );
     const split = try parse(allocator, "{\"ab\": \"c\"}");
     const shifted = try parse(allocator, "{\"a\": \"bc\"}");
 
     try std.testing.expectEqualStrings(&hash_key(a), &hash_key(same));
-    try std.testing.expect(!std.mem.eql(u8, &hash_key(a), &hash_key(string_one)));
-    try std.testing.expect(!std.mem.eql(u8, &hash_key(split), &hash_key(shifted)));
+    try std.testing.expect(
+        !std.mem.eql(u8, &hash_key(a), &hash_key(string_one)),
+    );
+    try std.testing.expect(
+        !std.mem.eql(u8, &hash_key(split), &hash_key(shifted)),
+    );
 }

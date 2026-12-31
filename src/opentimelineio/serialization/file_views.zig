@@ -195,7 +195,10 @@ pub fn WriteRulesFor(
                     value.start.as(f64),
                     value.end.as(f64),
                 },
-                curve.ControlPoint => .{ value.in.as(f64), value.out.as(f64) },
+                curve.ControlPoint => .{
+                    value.in.as(f64),
+                    value.out.as(f64),
+                },
                 MediaReference => .{
                     .data_reference = value.data_reference,
                     .bounds_s = try bounds_m.to_file(
@@ -428,7 +431,10 @@ pub fn ReadRulesFor(
         {
             if (skip)
             {
-                if (maybe_hash != null and maybe_inline != null)
+                if (
+                    maybe_hash != null
+                    and maybe_inline != null
+                )
                 {
                     return error.ConflictingClipMetadata;
                 }
@@ -436,9 +442,12 @@ pub fn ReadRulesFor(
             }
             else
             {
-                const hash = maybe_hash orelse {
-                    return try self.resolver.resolve(null, maybe_inline);
-                };
+                const hash = (
+                    maybe_hash
+                    orelse {
+                        return try self.resolver.resolve(null, maybe_inline);
+                    }
+                );
                 if (Hash == u64)
                 {
                     const key = metadata_map.hash_to_key(hash);

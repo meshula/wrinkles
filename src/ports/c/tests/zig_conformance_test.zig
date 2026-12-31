@@ -1,10 +1,10 @@
 // zig_conformance_test.zig
 //
 // Canonical Zig test fixture linking the authoritative Zig temporal modules
-// (opentime/curve/topology) and the C17 Wrinkles C port. It compares observable
-// behavior between the two implementations; intentional recorded divergences
-// (the Zig MappingAffine inverse bug and C flat-interval inverse extension) are
-// tested as explicit C behavior rather than copied into Zig.
+// (opentime/curve/topology) and the C17 Wrinkles C port. It compares
+// observable behavior between the two implementations; intentional recorded
+// divergences (the Zig MappingAffine inverse bug and C flat-interval inverse
+// extension) are tested as explicit C behavior rather than copied into Zig.
 
 const std = @import("std");
 
@@ -14,52 +14,85 @@ const topology = @import("topology");
 
 const c = @import("c_wrinkles");
 
-fn zigOrd(v: f64) opentime.Ordinate {
+fn zigOrd(
+    v: f64,
+) opentime.Ordinate
+{
     return opentime.Ordinate.init(v);
 }
 
-fn cOrd(v: f64) c.Ordinate {
+fn cOrd(
+    v: f64,
+) c.Ordinate
+{
     return c.ordinate_init(v);
 }
 
-fn cInterval(start: f64, end: f64) c.ContinuousInterval {
+fn cInterval(
+    start: f64,
+    end: f64,
+) c.ContinuousInterval
+{
     return c.continuous_interval_init(.{ .start = start, .end = end });
 }
 
-fn cControlPoint(in_val: f64, out_val: f64) c.ControlPoint {
+fn cControlPoint(
+    in_val: f64,
+    out_val: f64,
+) c.ControlPoint
+{
     return c.control_point_init(in_val, out_val);
 }
 
-fn expectClose(expected: f64, actual: f64) !void {
+fn expectClose(
+    expected: f64,
+    actual: f64,
+) !void
+{
     try std.testing.expect(@abs(expected - actual) <= 1e-9);
 }
 
-fn cResultOrd(r: c.ProjectionResult, out: *c.Ordinate) bool {
+fn cResultOrd(
+    r: c.ProjectionResult,
+    out: *c.Ordinate,
+) bool
+{
     return c.projection_result_ordinate(r, out);
 }
 
-fn compareForward(c_topo: *c.Topology,
-                  z_topo: topology.Topology,
-                  x: f64) !void {
+fn compareForward(
+    c_topo: *c.Topology,
+    z_topo: topology.Topology,
+    x: f64,
+) !void
+{
     const zr = z_topo.project_instantaneous_cc(zigOrd(x));
     const cr = c.topology_project(c_topo, cOrd(x));
     var co: c.Ordinate = undefined;
-    if (cResultOrd(cr, &co)) {
+    if (cResultOrd(cr, &co))
+    {
         switch (zr) {
             .success_ordinate => |o| try expectClose(o.v, co.v),
             else => return error.ZigExpectationOrdinateMismatch,
         }
-    } else if (c.projection_result_is_out_of_bounds(cr)) {
+    }
+    else if (c.projection_result_is_out_of_bounds(cr))
+    {
         try std.testing.expect(zr == .out_of_bounds);
-    } else {
+    }
+    else
+    {
         return error.UnexpectedCProjectionResult;
     }
 }
 
-fn compareInversePoints(c_topo: *c.Topology,
-                        z_topo: topology.Topology,
-                        y: f64,
-                        alloc: c.WrAllocator) !void {
+fn compareInversePoints(
+    c_topo: *c.Topology,
+    z_topo: topology.Topology,
+    y: f64,
+    alloc: c.WrAllocator,
+) !void
+{
     const z_inv = try z_topo.project_instantaneous_cc_inv(
         std.testing.allocator,
         zigOrd(y),
@@ -73,11 +106,16 @@ fn compareInversePoints(c_topo: *c.Topology,
     const status = c.topology_project_inverse(c_topo, cOrd(y), &list, alloc);
     try std.testing.expect(status == c.WR_STATUS_OK);
     try std.testing.expectEqual(z_inv.len, list.count);
-    for (list.entries[0..list.count]) |entry| {
+    for (list.entries[0..list.count])
+        |entry|
+    {
         try std.testing.expect(!entry.is_interval);
         var found = false;
-        for (z_inv) |zo| {
-            if (@abs(zo.v - entry.ordinate.v) <= 1e-9) {
+        for (z_inv)
+            |zo|
+        {
+            if (@abs(zo.v - entry.ordinate.v) <= 1e-9)
+            {
                 found = true;
                 break;
             }
@@ -86,7 +124,8 @@ fn compareInversePoints(c_topo: *c.Topology,
     }
 }
 
-test "C and Zig agree on ordinate/interval/transform primitives" {
+test "C and Zig agree on ordinate/interval/transform primitives"
+{
     const a = 2.0;
     const b = 10.0;
     const v = 6.0;
@@ -113,21 +152,30 @@ test "C and Zig agree on ordinate/interval/transform primitives" {
     const z_inv = z_xf.inverted();
     const c_inv = c.affine_transform_1d_inverted(c_xf);
     const z_back = z_inv.applied_to_ordinate(zigOrd(14.0));
-    const c_back = c.affine_transform_1d_applied_to_ordinate(c_inv, cOrd(14.0));
+    const c_back = c.affine_transform_1d_applied_to_ordinate(
+        c_inv,
+        cOrd(14.0),
+    );
     try expectClose(z_back.v, c_back.v);
 }
 
-test "C and Zig agree on affine forward projection; C inverse is corrected" {
+test "C and Zig agree on affine forward projection; C inverse is corrected"
+{
     const alloc = c.wr_allocator_default();
 
     const z_aff = topology.MappingAffine{
-        .input_bounds_val = opentime.ContinuousInterval.init(.{ .start = 3.0, .end = 6.0 }),
+        .input_bounds_val = opentime.ContinuousInterval.init(
+            .{ .start = 3.0, .end = 6.0 },
+        ),
         .input_to_output_xform = .{
             .offset = zigOrd(2.0),
             .scale = zigOrd(4.0),
         },
     };
-    var z_topo = try topology.Topology.init_affine(std.testing.allocator, z_aff);
+    var z_topo = try topology.Topology.init_affine(
+        std.testing.allocator,
+        z_aff,
+    );
     defer z_topo.deinit(std.testing.allocator);
 
     const c_aff = c.topology_affine_create(
@@ -139,11 +187,14 @@ test "C and Zig agree on affine forward projection; C inverse is corrected" {
     defer c.topology_destroy(c_aff, alloc);
 
     const samples = [_]f64{ 3.0, 3.5, 4.25, 5.9 };
-    for (samples) |x| {
+    for (samples)
+        |x|
+    {
         try compareForward(c_aff.?, z_topo, x);
     }
 
-    // C mapping/topology inverse implements the mathematically correct inverse.
+    // C mapping/topology inverse implements the mathematically correct
+    // inverse.
     // (Zig MappingAffine.project_instantaneous_cc_inv currently applies the
     // forward transform; recorded as an intentional conformance divergence.)
     var fwd: c.Ordinate = undefined;
@@ -161,14 +212,18 @@ test "C and Zig agree on affine forward projection; C inverse is corrected" {
     try expectClose(3.0, list.entries[0].ordinate.v);
 }
 
-test "C and Zig agree on linear fold topology forward and inverse" {
+test "C and Zig agree on linear fold topology forward and inverse"
+{
     const alloc = c.wr_allocator_default();
     const z_knots = [_]curve.ControlPoint{
         curve.ControlPoint.init(.{ .in = 0.0, .out = 0.0 }),
         curve.ControlPoint.init(.{ .in = 2.0, .out = 4.0 }),
         curve.ControlPoint.init(.{ .in = 4.0, .out = 0.0 }),
     };
-    var z_topo = try topology.Topology.init_linear_knots(std.testing.allocator, &z_knots);
+    var z_topo = try topology.Topology.init_linear_knots(
+        std.testing.allocator,
+        &z_knots,
+    );
     defer z_topo.deinit(std.testing.allocator);
 
     const c_knots = [_]c.ControlPoint{
@@ -181,17 +236,22 @@ test "C and Zig agree on linear fold topology forward and inverse" {
     defer c.topology_destroy(c_topo, alloc);
 
     const xs = [_]f64{ 0.25, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 3.9 };
-    for (xs) |x| {
+    for (xs)
+        |x|
+    {
         try compareForward(c_topo.?, z_topo, x);
     }
 
     const ys = [_]f64{ 0.5, 1.0, 2.0, 3.0, 3.5 };
-    for (ys) |y| {
+    for (ys)
+        |y|
+    {
         try compareInversePoints(c_topo.?, z_topo, y, alloc);
     }
 }
 
-test "C and Zig agree on linear plateau forward and non-flat inverse" {
+test "C and Zig agree on linear plateau forward and non-flat inverse"
+{
     const alloc = c.wr_allocator_default();
     const z_knots = [_]curve.ControlPoint{
         curve.ControlPoint.init(.{ .in = 0.0, .out = 0.0 }),
@@ -199,7 +259,10 @@ test "C and Zig agree on linear plateau forward and non-flat inverse" {
         curve.ControlPoint.init(.{ .in = 4.0, .out = 4.0 }),
         curve.ControlPoint.init(.{ .in = 6.0, .out = 0.0 }),
     };
-    var z_topo = try topology.Topology.init_linear_knots(std.testing.allocator, &z_knots);
+    var z_topo = try topology.Topology.init_linear_knots(
+        std.testing.allocator,
+        &z_knots,
+    );
     defer z_topo.deinit(std.testing.allocator);
 
     const c_knots = [_]c.ControlPoint{
@@ -213,13 +276,17 @@ test "C and Zig agree on linear plateau forward and non-flat inverse" {
     defer c.topology_destroy(c_topo, alloc);
 
     const xs = [_]f64{ 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 4.5, 5.0, 5.5 };
-    for (xs) |x| {
+    for (xs)
+        |x|
+    {
         try compareForward(c_topo.?, z_topo, x);
     }
 
     // Non-flat output preimages agree with Zig.
     const ys = [_]f64{ 0.5, 2.0, 3.5 };
-    for (ys) |y| {
+    for (ys)
+        |y|
+    {
         try compareInversePoints(c_topo.?, z_topo, y, alloc);
     }
 
@@ -228,7 +295,12 @@ test "C and Zig agree on linear plateau forward and non-flat inverse" {
     var list: c.ProjectionEntryList = undefined;
     c.projection_entry_list_init(&list);
     defer c.projection_entry_list_free(&list, alloc);
-    const status = c.topology_project_inverse(c_topo.?, cOrd(4.0), &list, alloc);
+    const status = c.topology_project_inverse(
+        c_topo.?,
+        cOrd(4.0),
+        &list,
+        alloc,
+    );
     try std.testing.expect(status == c.WR_STATUS_OK);
     try std.testing.expectEqual(@as(usize, 1), list.count);
     try std.testing.expect(list.entries[0].is_interval);
@@ -236,7 +308,8 @@ test "C and Zig agree on linear plateau forward and non-flat inverse" {
     try expectClose(4.0, list.entries[0].interval.end.v);
 }
 
-test "C and Zig agree on topology join forward and inverse" {
+test "C and Zig agree on topology join forward and inverse"
+{
     const alloc = c.wr_allocator_default();
 
     const z_id_knots = [_]curve.ControlPoint{
@@ -248,12 +321,21 @@ test "C and Zig agree on topology join forward and inverse" {
         curve.ControlPoint.init(.{ .in = 2.0, .out = 4.0 }),
         curve.ControlPoint.init(.{ .in = 4.0, .out = 0.0 }),
     };
-    var z_id = try topology.Topology.init_linear_knots(std.testing.allocator, &z_id_knots);
+    var z_id = try topology.Topology.init_linear_knots(
+        std.testing.allocator,
+        &z_id_knots,
+    );
     defer z_id.deinit(std.testing.allocator);
-    var z_fold = try topology.Topology.init_linear_knots(std.testing.allocator, &z_fold_knots);
+    var z_fold = try topology.Topology.init_linear_knots(
+        std.testing.allocator,
+        &z_fold_knots,
+    );
     defer z_fold.deinit(std.testing.allocator);
 
-    var z_join = try topology.join(std.testing.allocator, .{ .a2b = z_id, .b2c = z_fold });
+    var z_join = try topology.join(
+        std.testing.allocator,
+        .{ .a2b = z_id, .b2c = z_fold },
+    );
     defer z_join.deinit(std.testing.allocator);
 
     const c_id_knots = [_]c.ControlPoint{
@@ -266,8 +348,17 @@ test "C and Zig agree on topology join forward and inverse" {
         cControlPoint(4.0, 0.0),
     };
     const c_id = c.topology_linear_create(alloc, &c_id_knots, c_id_knots.len);
-    const c_fold = c.topology_linear_create(alloc, &c_fold_knots, c_fold_knots.len);
-    try std.testing.expect(c_id != null and c_fold != null);
+    const c_fold = c.topology_linear_create(
+        alloc,
+        &c_fold_knots,
+        c_fold_knots.len,
+    );
+    try std.testing.expect(
+        (
+            c_id != null
+            and c_fold != null
+        ),
+    );
     defer c.topology_destroy(c_id, alloc);
     defer c.topology_destroy(c_fold, alloc);
 
@@ -278,11 +369,15 @@ test "C and Zig agree on topology join forward and inverse" {
     defer c.topology_destroy(c_join, alloc);
 
     const xs = [_]f64{ 0.25, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 3.9 };
-    for (xs) |x| {
+    for (xs)
+        |x|
+    {
         try compareForward(c_join.?, z_join, x);
     }
     const ys = [_]f64{ 0.5, 1.0, 2.0, 3.0, 3.5 };
-    for (ys) |y| {
+    for (ys)
+        |y|
+    {
         try compareInversePoints(c_join.?, z_join, y, alloc);
     }
 }

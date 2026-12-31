@@ -59,7 +59,7 @@ pub fn ProjectionBuilder(
         pub const ProjectionBuilderType = @This();
 
         /// Alias to the `treecode.BinaryTree` specialization for
-        /// `SpaceReferenceType` 
+        /// `SpaceReferenceType`
         pub const TreeType = treecode.BinaryTree(SpaceReferenceType);
 
         /// index of the root node
@@ -185,7 +185,6 @@ pub fn ProjectionBuilder(
                 }
 
                 if (
-                    
                     // only looking for terminal scopes (gaps, clips)
                     (
                         maybe_children[0] != null
@@ -286,7 +285,8 @@ pub fn ProjectionBuilder(
                 allocator_arena,
                 sorted_vertices.len,
             );
-            defer {
+            defer
+            {
                 for (cut_points.items(.indices), cut_points.items(.kind))
                     |indices, kinds|
                 {
@@ -809,8 +809,10 @@ pub fn ProjectionBuilder(
             {
                 opentime.dbg_print(
                     @src(),
-                    "starting walk from: {f} to: {f}\n"
-                    ++ "starting projection: {f}\n",
+                    (
+                        "starting walk from: {f} to: {f}\n"
+                        ++ "starting projection: {f}\n"
+                    ),
                     .{
                         space_nodes.get(path[0]),
                         space_nodes.get(sorted_endpoints.destination),
@@ -866,21 +868,24 @@ pub fn ProjectionBuilder(
                 }
 
                 const current_to_next = (
-                    try space_nodes.items(.item)[current].transform_step_toward(
-                        allocator_arena,
-                        space_nodes.items(.space)[current],
-                        space_nodes.get(next),
-                        next_step,
-                    )
+                    try space_nodes.items(.item)[current]
+                        .transform_step_toward(
+                            allocator_arena,
+                            space_nodes.items(.space)[current],
+                            space_nodes.get(next),
+                            next_step,
+                        )
                 );
 
                 if (GRAPH_CONSTRUCTION_TRACE_MESSAGES)
                 {
                     opentime.dbg_print(
                         @src(),
-                        "    joining!\n"
-                        ++ "    a2b {f}/root_to_current: {f}\n"
-                        ++ "    b2c {f}/current_to_next: {f}\n",
+                        (
+                            "    joining!\n"
+                            ++ "    a2b {f}/root_to_current: {f}\n"
+                            ++ "    b2c {f}/current_to_next: {f}\n"
+                        ),
                         .{
                             space_nodes.get(current),
                             root_to_current,
@@ -910,9 +915,11 @@ pub fn ProjectionBuilder(
 
                     opentime.dbg_print(
                         @src(),
-                        "    root_to_next (next root to current!): {f}\n"
-                        ++ "    composed transform ranges {f}: {f},"
-                        ++ " {f}: {f}\n",
+                        (
+                            "    root_to_next (next root to current!): {f}\n"
+                            ++ "    composed transform ranges {f}: {f}, {f}: "
+                            ++ "{f}\n"
+                        ),
                         .{
                             root_to_next,
                             space_nodes.get(source_index),

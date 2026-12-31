@@ -78,7 +78,10 @@ fn parse_args(
         {
             only_files = true;
         }
-        else if (std.mem.eql(u8, arg, "-h") or std.mem.eql(u8, arg, "--help"))
+        else if (
+            std.mem.eql(u8, arg, "-h")
+            or std.mem.eql(u8, arg, "--help")
+        )
         {
             usage("", 0);
         }
@@ -86,7 +89,10 @@ fn parse_args(
         {
             parsed.json = true;
         }
-        else if (std.mem.eql(u8, arg, "-q") or std.mem.eql(u8, arg, "--quiet"))
+        else if (
+            std.mem.eql(u8, arg, "-q")
+            or std.mem.eql(u8, arg, "--quiet")
+        )
         {
             parsed.quiet = true;
         }
@@ -152,12 +158,16 @@ fn printable(
         );
         const valid = (
             sequence_len > 0
-            and index + sequence_len <= bytes.len
+            and (index + sequence_len <= bytes.len)
             and std.unicode.utf8ValidateSlice(
                 bytes[index..][0..sequence_len],
             )
         );
-        if (!valid or byte < 0x20 or byte == 0x7f)
+        if (
+            !valid
+            or byte < 0x20
+            or byte == 0x7f
+        )
         {
             try out.writer.print("\\x{x:0>2}", .{byte});
             index += 1;
@@ -177,9 +187,12 @@ fn bundle_format_of(
     filepath: []const u8,
 ) ?serialization.FileFormat
 {
-    const format = serialization.FileFormat.from_path(filepath) catch {
-        return null;
-    };
+    const format = (
+        serialization.FileFormat.from_path(filepath)
+        catch {
+            return null;
+        }
+    );
     return switch (format) {
         .tlz, .tlcz => format,
         else => null,
@@ -323,43 +336,51 @@ pub fn main(
         |filepath|
     {
         const shown_path = try printable(scratch, filepath);
-        const bundle_format = bundle_format_of(filepath) orelse {
-            std.log.err(
-                "{s}: not a bundle (expected a .tlz or .tlcz file)",
-                .{shown_path},
-            );
-            worst = 2;
-            try results.append(
-                scratch,
-                .{
-                    .file = shown_path,
-                    .conforming = false,
-                    .read_error = "not a bundle (expected .tlz or .tlcz)",
-                },
-            );
-            continue;
-        };
-        var report = bundle_lint.lint_file(
-            allocator,
-            io,
-            filepath,
-            bundle_format,
-        )
-        catch |err| {
-            std.log.err("{s}: cannot read: {t}", .{ shown_path, err });
-            worst = 2;
-            try results.append(
-                scratch,
-                .{
-                    .file = shown_path,
-                    .conforming = false,
-                    .read_error = @errorName(err),
-                },
-            );
-            continue;
-        };
+        const bundle_format = (
+            bundle_format_of(filepath)
+            orelse {
+                std.log.err(
+                    "{s}: not a bundle (expected a .tlz or .tlcz file)",
+                    .{shown_path},
+                );
+                worst = 2;
+                try results.append(
+                    scratch,
+                    .{
+                        .file = shown_path,
+                        .conforming = false,
+                        .read_error = "not a bundle (expected .tlz or .tlcz)",
+                    },
+                );
+                continue;
+            }
+        );
+        var report = (
+            bundle_lint.lint_file(
+                allocator,
+                io,
+                filepath,
+                bundle_format,
+            )
+            catch |err| {
+                std.log.err("{s}: cannot read: {t}", .{ shown_path, err });
+                worst = 2;
+                try results.append(
+                    scratch,
+                    .{
+                        .file = shown_path,
+                        .conforming = false,
+                        .read_error = @errorName(err),
+                    },
+                );
+                continue;
+            }
+        );
         defer report.deinit();
-        if (!report.is_conforming() and worst < 1)
+        if (
+            !report.is_conforming()
+            and worst < 1
+        )
         {
             worst = 1;
         }
@@ -381,7 +402,10 @@ pub fn main(
         }
     }
 
-    if (args.json and !args.quiet)
+    if (
+        args.json
+        and !args.quiet
+    )
     {
         try std.json.Stringify.value(
             results.items,
@@ -420,7 +444,10 @@ test "otio-lint-tlz: printable escapes what could confuse a reader"
     for (
         [_]Case{
             .{ "plain/text.png", "plain/text.png" },
-            .{ "caf\xc3\xa9 \xf0\x9f\x98\x80", "caf\xc3\xa9 \xf0\x9f\x98\x80" },
+            .{
+                "caf\xc3\xa9 \xf0\x9f\x98\x80",
+                "caf\xc3\xa9 \xf0\x9f\x98\x80",
+            },
             .{ "a\nb", "a\\x0ab" },
             .{ "x: conforming\n", "x: conforming\\x0a" },
             .{ "\x1b[31mred", "\\x1b[31mred" },
@@ -428,9 +455,8 @@ test "otio-lint-tlz: printable escapes what could confuse a reader"
             .{ "bad \xff\xfe", "bad \\xff\\xfe" },
             .{ "cut \xe2\x80", "cut \\xe2\\x80" },
             .{ "", "" },
-        }
-    )
-        |case|
+        },
+    ) |case|
     {
         const shown = try printable(allocator, case[0]);
         defer allocator.free(shown);
@@ -452,7 +478,10 @@ test "otio-lint-tlz: the JSON does not point into the report"
         var report = try bundle_lint.lint_file(
             allocator,
             io,
-            "test_files/tlz_conformance/reader_rejects_other_major_version.tlz",
+            (
+                "test_files/tlz_conformance/reader_rejects_other_major_versio"
+                ++ "n.tlz"
+            ),
             .tlz,
         );
         // freed before the JSON is used, as in `main`

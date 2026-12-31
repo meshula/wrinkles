@@ -8,7 +8,7 @@ const interval = @import("interval.zig");
 const ContinuousInterval = interval.ContinuousInterval;
 
 /// Represents a homogenous-coordinates transform matrix of the form:
-/// 
+///
 /// ```
 ///     | Scale | Offset |
 ///     |   0   |   1    | (Implicit)
@@ -247,8 +247,10 @@ test "AffineTransform1D: invert test"
 
     const pt = ordinate.Ordinate.init(10);
 
-    const result = xform.inverted().applied_to_ordinate(
-        xform.applied_to_ordinate(pt),
+    const result = (
+        xform.inverted().applied_to_ordinate(
+            xform.applied_to_ordinate(pt),
+        )
     );
 
     try std.testing.expectEqual(pt, result);

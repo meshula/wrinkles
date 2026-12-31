@@ -145,19 +145,12 @@ fn OrdinateOf(
                 OrdinateType => .{ .v = self.v + rhs.v },
                 else =>
                     switch (@typeInfo(@TypeOf(rhs))) {
-                        .float,
-                        .comptime_float,
-                        => 
-                            .{
-                                .v = self.v + @as(InnerType, @floatCast(rhs)),
-                            },
-                        .int,
-                        .comptime_int,
-                        => 
-                            .{
-                                .v = self.v
-                                + @as(InnerType, @floatFromInt(rhs)),
-                            },
+                        .float, .comptime_float => .{
+                            .v = self.v + @as(InnerType, @floatCast(rhs)),
+                        },
+                        .int, .comptime_int => .{
+                            .v = self.v + @as(InnerType, @floatFromInt(rhs)),
+                        },
                         else => type_error(rhs),
                     },
             };
@@ -174,19 +167,12 @@ fn OrdinateOf(
                 OrdinateType => .{ .v = self.v - rhs.v },
                 else =>
                     switch (@typeInfo(@TypeOf(rhs))) {
-                        .float,
-                        .comptime_float,
-                        => 
-                            .{
-                                .v = self.v - @as(InnerType, @floatCast(rhs)),
-                            },
-                        .int,
-                        .comptime_int,
-                        => 
-                            .{
-                                .v = self.v
-                                - @as(InnerType, @floatFromInt(rhs)),
-                            },
+                        .float, .comptime_float => .{
+                            .v = self.v - @as(InnerType, @floatCast(rhs)),
+                        },
+                        .int, .comptime_int => .{
+                            .v = self.v - @as(InnerType, @floatFromInt(rhs)),
+                        },
                         else => type_error(rhs),
                     },
             };
@@ -203,19 +189,12 @@ fn OrdinateOf(
                 OrdinateType => .{ .v = self.v * rhs.v },
                 else =>
                     switch (@typeInfo(@TypeOf(rhs))) {
-                        .float,
-                        .comptime_float,
-                        => 
-                            .{
-                                .v = self.v * @as(InnerType, @floatCast(rhs)),
-                            },
-                        .int,
-                        .comptime_int,
-                        => 
-                            .{
-                                .v = self.v
-                                * @as(InnerType, @floatFromInt(rhs)),
-                            },
+                        .float, .comptime_float => .{
+                            .v = self.v * @as(InnerType, @floatCast(rhs)),
+                        },
+                        .int, .comptime_int => .{
+                            .v = self.v * @as(InnerType, @floatFromInt(rhs)),
+                        },
                         else => type_error(rhs),
                     },
             };
@@ -232,19 +211,12 @@ fn OrdinateOf(
                 OrdinateType => .{ .v = self.v / rhs.v },
                 else =>
                     switch (@typeInfo(@TypeOf(rhs))) {
-                        .float,
-                        .comptime_float,
-                        => 
-                            .{
-                                .v = self.v / @as(InnerType, @floatCast(rhs)),
-                            },
-                        .int,
-                        .comptime_int,
-                        => 
-                            .{
-                                .v = self.v
-                                / @as(InnerType, @floatFromInt(rhs)),
-                            },
+                        .float, .comptime_float => .{
+                            .v = self.v / @as(InnerType, @floatCast(rhs)),
+                        },
+                        .int, .comptime_int => .{
+                            .v = self.v / @as(InnerType, @floatFromInt(rhs)),
+                        },
                         else => type_error(rhs),
                     },
             };
@@ -271,11 +243,9 @@ fn OrdinateOf(
                 OrdinateType => .{ .v = @min(self.v, rhs.v) },
                 else =>
                     switch (@typeInfo(@TypeOf(rhs))) {
-                        .float,
-                        .comptime_float,
-                        .int,
-                        .comptime_int,
-                        => .{ .v = @min(self.v, rhs) },
+                        .float, .comptime_float, .int, .comptime_int => .{
+                            .v = @min(self.v, rhs),
+                        },
                         else => type_error(rhs),
                     },
             };
@@ -291,11 +261,9 @@ fn OrdinateOf(
                 OrdinateType => .{ .v = @max(self.v, rhs.v) },
                 else =>
                     switch (@typeInfo(@TypeOf(rhs))) {
-                        .float,
-                        .comptime_float,
-                        .int,
-                        .comptime_int,
-                        => .{ .v = @max(self.v, rhs) },
+                        .float, .comptime_float, .int, .comptime_int => .{
+                            .v = @max(self.v, rhs),
+                        },
                         else => type_error(rhs),
                     },
             };
@@ -330,22 +298,16 @@ fn OrdinateOf(
         ) bool
         {
             return switch (@TypeOf(rhs)) {
-                OrdinateType =>
-                    (
-                        (self.v < rhs.v + epsilon.v)
-                        and (self.v > rhs.v - epsilon.v)
-                    ),
+                OrdinateType => (
+                    (self.v < rhs.v + epsilon.v)
+                    and (self.v > rhs.v - epsilon.v)
+                ),
                 else =>
                     switch (@typeInfo(@TypeOf(rhs))) {
-                        .float,
-                        .comptime_float,
-                        .int,
-                        .comptime_int,
-                        => 
-                            (
-                                (self.v < rhs.v + epsilon.v)
-                                and (self.v > rhs.v - epsilon.v)
-                            ),
+                        .float, .comptime_float, .int, .comptime_int => (
+                            (self.v < rhs.v + epsilon.v)
+                            and (self.v > rhs.v - epsilon.v)
+                        ),
                         else => type_error(rhs),
                     },
             };
@@ -472,11 +434,9 @@ pub fn expectOrdinateEqual(
         Ordinate => expected_in,
         else =>
             switch (@typeInfo(@TypeOf(expected_in))) {
-                .comptime_int,
-                .int,
-                .comptime_float,
-                .float,
-                => (Ordinate.init(expected_in)),
+                .comptime_int, .int, .comptime_float, .float => (
+                    Ordinate.init(expected_in)
+                ),
                 else =>
                     @compileError(
                         (
@@ -507,14 +467,14 @@ pub fn expectOrdinateEqual(
         switch (@typeInfo(f_type)) {
             .int,
             .comptime_int,
-            => 
+            =>
                 try std.testing.expectEqual(
                     @field(expected, f_name),
                     @field(measured, f_name),
                 ),
             .float,
             .comptime_float,
-            => 
+            =>
                 try std.testing.expectApproxEqAbs(
                     @field(expected, f_name),
                     @field(measured, f_name),
@@ -1023,8 +983,9 @@ test "Base Ordinate: Binary Function Tests"
                     ++ "."
                     ++ op
                     ++ (
-                        ": iteration: {any}\nexpected: {any}\nmeasured: "
-                        ++ "{any}\n"
+                        ": iteration: {any}\n"
+                        ++ "expected: {any}\n"
+                        ++ "measured: {any}\n"
                     ),
                     .{ t, expected, measured },
                 );
@@ -1085,7 +1046,7 @@ test "Base Ordinate: as"
             try switch (@typeInfo(target_type)) {
                 .float,
                 .comptime_float,
-                => 
+                =>
                     std.testing.expectApproxEqAbs(
                         @as(target_type, @floatCast(t)),
                         ord.as(target_type),
@@ -1093,7 +1054,7 @@ test "Base Ordinate: as"
                     ),
                 .int,
                 .comptime_int,
-                => 
+                =>
                     std.testing.expectEqual(
                         @as(target_type, @intFromFloat(t)),
                         ord.as(target_type),
@@ -1148,7 +1109,10 @@ test "Ordinate: as float roundtrip test"
         const ord = Ordinate.init(v);
 
         errdefer std.debug.print(
-            "error with test: \n{d}: {f} sign: {d} {d} signbit: {any} {any}\n",
+            (
+                "error with test: \n"
+                ++ "{d}: {f} sign: {d} {d} signbit: {any} {any}\n"
+            ),
             .{
                 v,
                 ord,

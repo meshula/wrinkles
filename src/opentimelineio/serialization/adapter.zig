@@ -133,10 +133,7 @@ pub const FormatDescriptor = struct {
 /// Comptime format descriptors for each format
 const descriptors = struct {
     pub const tla: FormatDescriptor = .{
-        .description = (
-            "Timeline ASCII format (human-readable "
-            ++ "text)"
-        ),
+        .description = "Timeline ASCII format (human-readable text)",
         .is_collection = false,
         .is_bundle = false,
         .is_read_only = false,
@@ -144,10 +141,7 @@ const descriptors = struct {
     };
 
     pub const tlb: FormatDescriptor = .{
-        .description = (
-            "Timeline Binary format (compact, fast "
-            ++ "to read)"
-        ),
+        .description = "Timeline Binary format (compact, fast to read)",
         .is_collection = false,
         .is_bundle = false,
         .is_read_only = false,
@@ -155,10 +149,7 @@ const descriptors = struct {
     };
 
     pub const tlz: FormatDescriptor = .{
-        .description = (
-            "Timeline Bundle (ZIP archive with embedded "
-            ++ "media)"
-        ),
+        .description = "Timeline Bundle (ZIP archive with embedded media)",
         .is_collection = false,
         .is_bundle = true,
         .is_read_only = false,
@@ -182,10 +173,7 @@ const descriptors = struct {
     };
 
     pub const tlcz: FormatDescriptor = .{
-        .description = (
-            "Collection Bundle (ZIP archive with embedded "
-            ++ "media)"
-        ),
+        .description = "Collection Bundle (ZIP archive with embedded media)",
         .is_collection = true,
         .is_bundle = true,
         .is_read_only = false,
@@ -338,8 +326,11 @@ comptime {
             continue;
         }
 
-        const ns = codec_namespace(fmt) orelse @compileError(
-            tag ++ ": codec has no namespace for its root type",
+        const ns = (
+            codec_namespace(fmt)
+            orelse @compileError(
+                tag ++ ": codec has no namespace for its root type",
+            )
         );
         const Data = SchemaDocument(fmt);
 
@@ -425,7 +416,12 @@ fn check_write_version(
 {
     switch (format) {
         inline else => |fmt| {
-            if (comptime !descriptor(fmt).is_bundle and has_write(fmt))
+            if (
+                comptime (
+                    !descriptor(fmt).is_bundle
+                    and has_write(fmt)
+                )
+            )
             {
                 _ = try write_version(
                     fmt,
@@ -571,11 +567,17 @@ pub fn write_to_file(
         return error.FormatIsReadOnly;
     }
     const is_collection = handle == .collection;
-    if (desc.is_collection and !is_collection)
+    if (
+        desc.is_collection
+        and !is_collection
+    )
     {
         return error.NotATimelineFormat;
     }
-    if (!desc.is_collection and handle != .timeline)
+    if (
+        !desc.is_collection
+        and handle != .timeline
+    )
     {
         return error.NotACollectionFormat;
     }
@@ -913,9 +915,7 @@ test "adapter: read results own their metadata strings"
         );
 
         // Source bytes in `format`.
-        var loaded = (
-            try read_from_file(allocator, io, path, .{})
-        );
+        var loaded = (try read_from_file(allocator, io, path, .{}));
         defer loaded.deinit(allocator);
         const loaded_summary = try clip_metadata_summary(allocator, loaded);
         defer allocator.free(loaded_summary);
@@ -929,7 +929,12 @@ test "adapter: read results own their metadata strings"
 
         // Reference: read and re-encode while the source is still alive.
         var ref_reader: std.Io.Reader = .fixed(encoded.written());
-        var reference = try read_from_reader(allocator, &ref_reader, format, .{});
+        var reference = try read_from_reader(
+            allocator,
+            &ref_reader,
+            format,
+            .{},
+        );
         defer reference.deinit(allocator);
         const expected = try handle_as_text(allocator, reference);
         defer allocator.free(expected);
@@ -1124,12 +1129,9 @@ test "adapter: schema handle round trip preserves metadata"
         errdefer std.debug.print("failed for: {s}\n", .{path});
 
         // Reference: the file as read.
-        var direct = (
-            try read_from_file(allocator, io, path, .{})
-        );
+        var direct = (try read_from_file(allocator, io, path, .{}));
         defer direct.deinit(allocator);
-        const format: FileFormat = if (direct == .collection) .tlca
-        else .tla;
+        const format: FileFormat = if (direct == .collection) .tlca else .tla;
 
         // Through schema handles and back.
         var handle = try read_from_file(allocator, io, path, .{});
@@ -1156,11 +1158,13 @@ test "adapter: schema handle round trip preserves metadata"
         // Files whose keys are content hashes round-trip byte for byte.
         if (exact)
         {
-            const expected = try std.Io.Dir.cwd().readFileAlloc(
-                io,
-                path,
-                allocator,
-                .unlimited,
+            const expected = (
+                try std.Io.Dir.cwd().readFileAlloc(
+                    io,
+                    path,
+                    allocator,
+                    .unlimited,
+                )
             );
             defer allocator.free(expected);
             try std.testing.expectEqualStrings(expected, out.written());

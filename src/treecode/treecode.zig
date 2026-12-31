@@ -39,7 +39,7 @@ var MARKER_CODE = [_]TreecodeWord{MARKER};
 /// the final step in the path (MSB path bit) and the zeroes of the unused
 /// space in the integer is a single marker bit (`0b1`).
 ///
-/// `0b1011` => read as: 
+/// `0b1011` => read as:
 ///   * `0b1` marker bit (MSB/Left most non-zero bit), always a 1
 ///   * `011` path (read from right to left, LSB -> MSB, omitting the marker),
 ///           so in order from start to finish: 1, 1, 0 from the root node.
@@ -51,7 +51,7 @@ var MARKER_CODE = [_]TreecodeWord{MARKER};
 /// * `0`: left child
 /// * `1`: right child
 ///
-/// Going back to the previous example of `0b1011`: 
+/// Going back to the previous example of `0b1011`:
 /// * the path is `011`
 /// * or: right (`1`) right (`1`) left (`0`)
 ///
@@ -148,7 +148,7 @@ pub const Treecode = struct {
         allocator.free(self.words);
     }
 
-    /// Returns the number of bits used to encode the path. 
+    /// Returns the number of bits used to encode the path.
     ///
     /// In memory, this is the number of non-zero bits before the trailing
     /// zeros, omitting the marker bit.
@@ -267,7 +267,7 @@ pub const Treecode = struct {
     /// Self is a prefix of rhs if self is the same length or shorter than rhs
     /// and all of the bits in self's path are the same as the first bits of
     /// rhs.
-    /// 
+    ///
     /// IE:
     ///  * `0b1101` is a parent of `0b00101`
     ///  * `0b1101` is not a parent of `0b1010`
@@ -697,8 +697,10 @@ test "Treecode: is a prefix"
 
         errdefer std.debug.print(
             (
-                "Problem with loop: [{d}]\n  lhs: {f}\n rhs: {f}\n "
-                ++ "expected: {any}\n"
+                "Problem with loop: [{d}]\n"
+                ++ "  lhs: {f}\n"
+                ++ " rhs: {f}\n"
+                ++ " expected: {any}\n"
             ),
             .{ i, lhs, rhs, t[2] },
         );
@@ -970,8 +972,12 @@ test "treecode: append variable size"
         buf_known.insertAssumeCapacity(1, next_str);
 
         errdefer std.log.err(
-            "\niteration: {} \n  buf_tc:    {s}\n  buf_known: {s}\n"
-            ++ "  next: {b}\n\n",
+            (
+                "\niteration: {} \n"
+                ++ "  buf_tc:    {s}\n"
+                ++ "  buf_known: {s}\n"
+                ++ "  next: {b}\n\n"
+            ),
             .{ i, buf, buf_known.items, next },
         );
 
@@ -985,8 +991,12 @@ test "treecode: append variable size"
         );
 
         errdefer std.log.err(
-            "\niteration: {} \n  buf_tc:    {s} {s}\n"
-            ++ "  buf_known: {s} {s}\n  next: {b}\n\n",
+            (
+                "\niteration: {} \n"
+                ++ "  buf_tc:    {s} {s}\n"
+                ++ "  buf_known: {s} {s}\n"
+                ++ "  next: {b}\n\n"
+            ),
             .{
                 i,
                 buf[128..],

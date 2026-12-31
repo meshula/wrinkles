@@ -287,11 +287,10 @@ pub const Clip = struct {
             |bounds|
         {
             return switch (target_space) {
-                .presentation =>
-                    .{
-                        .start = .zero,
-                        .end = bounds.duration(),
-                    },
+                .presentation => .{
+                    .start = .zero,
+                    .end = bounds.duration(),
+                },
                 .media => bounds,
                 else => error.UnsupportedSpaceError,
             };
@@ -308,7 +307,8 @@ pub const Clip = struct {
     ) !topology_m.Topology
     {
         const media_bounds = (
-            self.maybe_bounds_s orelse self.media.maybe_bounds_s
+            self.maybe_bounds_s
+            orelse self.media.maybe_bounds_s
             orelse return error.NotImplementedFetchTopology
         );
 
@@ -425,7 +425,7 @@ test "Clip: presentation space/media space bounds"
     );
 }
 
-/// A duration of the temporal space for which no media is mapped.  
+/// A duration of the temporal space for which no media is mapped.
 ///
 /// Silent, Transparent.  Regions of the timeline for which there are no media
 /// mapped, ie only gaps are undefined as far as pixels/audio is concerned.
@@ -780,7 +780,7 @@ pub const Track = struct {
     ///
     ///  if called on child space child 1, will make a transform to child
     ///  space 1 from child space 0
-    /// 
+    ///
     pub fn transform_to_next_child(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -1382,14 +1382,16 @@ test "warp topology"
 
         const inverted = try wp_pres_to_child.inverted(allocator);
         const wp_child_to_pres = inverted[0];
-        defer {
+        defer
+        {
             wp_child_to_pres.deinit(allocator);
             allocator.free(inverted);
         }
 
         try std.testing.expectEqual(
             expected_input_bounds.end,
-            wp_child_to_pres.project_instantaneous_cc(child_bounds.start).ordinate(),
+            wp_child_to_pres.project_instantaneous_cc(child_bounds.start)
+                .ordinate(),
         );
     }
 }

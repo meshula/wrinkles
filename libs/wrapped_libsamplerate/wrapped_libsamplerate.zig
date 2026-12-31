@@ -25,20 +25,43 @@ pub extern fn src_new(
     @"error": ?*c_int,
 ) ?*SRC_STATE;
 
-pub extern fn src_delete(state: ?*SRC_STATE) ?*SRC_STATE;
+pub extern fn src_delete(
+    state: ?*SRC_STATE,
+) ?*SRC_STATE;
 
-pub extern fn src_process(state: ?*SRC_STATE, data: *SRC_DATA) c_int;
+pub extern fn src_process(
+    state: ?*SRC_STATE,
+    data: *SRC_DATA,
+) c_int;
 
-pub extern fn src_simple(data: *SRC_DATA, converter_type: c_int, channels: c_int) c_int;
+pub extern fn src_simple(
+    data: *SRC_DATA,
+    converter_type: c_int,
+    channels: c_int,
+) c_int;
 
-pub extern fn src_set_ratio(state: ?*SRC_STATE, new_ratio: f64) c_int;
+pub extern fn src_set_ratio(
+    state: ?*SRC_STATE,
+    new_ratio: f64,
+) c_int;
 
-pub extern fn src_reset(state: ?*SRC_STATE) c_int;
+pub extern fn src_reset(
+    state: ?*SRC_STATE,
+) c_int;
 
-pub extern fn src_error(state: ?*SRC_STATE) c_int;
+pub extern fn src_error(
+    state: ?*SRC_STATE,
+) c_int;
 
-pub extern fn src_strerror(@"error": c_int) [*:0]const u8;
+pub extern fn src_strerror(
+    @"error": c_int,
+) [*:0]const u8;
 
-pub extern fn src_get_name(converter_type: c_int) ?[*:0]const u8;
-pub extern fn src_get_description(converter_type: c_int) ?[*:0]const u8;
-pub extern fn src_get_version() [*:0]const u8;
+pub extern fn src_get_name(
+    converter_type: c_int,
+) ?[*:0]const u8;
+pub extern fn src_get_description(
+    converter_type: c_int,
+) ?[*:0]const u8;
+pub extern fn src_get_version(
+) [*:0]const u8;

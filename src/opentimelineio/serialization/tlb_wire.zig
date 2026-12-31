@@ -144,8 +144,8 @@ pub fn end_block(
         const buf = out.written();
         std.mem.copyBackwards(
             u8,
-            buf[start + prefix_len ..][0..body_len],
-            buf[start + 1 ..][0..body_len],
+            buf[start + prefix_len..][0..body_len],
+            buf[start + 1..][0..body_len],
         );
     }
     var prefix: std.Io.Writer = .fixed(
@@ -221,7 +221,10 @@ pub const Reader = struct {
             const byte = try self.read_byte();
             const payload: u64 = byte & 0x7f;
             // the 10th byte holds only the top bit of a 64 bit value
-            if (shift == 63 and payload > 1)
+            if (
+                shift == 63
+                and payload > 1
+            )
             {
                 return error.InvalidVarint;
             }
@@ -353,6 +356,7 @@ test "tlb_wire: varint round trips at every length boundary"
         std.math.maxInt(u64),
     };
     // zig fmt: on
+
     for (values)
         |value|
     {
@@ -383,8 +387,16 @@ test "tlb_wire: zigzag round trips and keeps small values short"
     try std.testing.expectEqual(@as(u64, 3), zigzag_encode(-2));
 
     const values = [_]i64{
-        0, 1, -1, 63, -64, 64, -65, 1001,
-        std.math.maxInt(i64), std.math.minInt(i64),
+        0,
+        1,
+        -1,
+        63,
+        -64,
+        64,
+        -65,
+        1001,
+        std.math.maxInt(i64),
+        std.math.minInt(i64),
     };
     for (values)
         |value|
@@ -406,8 +418,16 @@ test "tlb_wire: f64 round trips bit for bit (NaN, infinities, -0)"
 {
     const allocator = std.testing.allocator;
     const values = [_]f64{
-        0, -0.0, 1.0, -1.5, 1.0 / 3.0, 1e300, 5e-324,
-        std.math.inf(f64), -std.math.inf(f64), std.math.nan(f64),
+        0,
+        -0.0,
+        1.0,
+        -1.5,
+        1.0 / 3.0,
+        1e300,
+        5e-324,
+        std.math.inf(f64),
+        -std.math.inf(f64),
+        std.math.nan(f64),
     };
     for (values)
         |value|
@@ -435,8 +455,10 @@ test "tlb_wire: bytes and strings borrow from the input"
     const result = try reader.read_bytes();
     try std.testing.expectEqualStrings("hello \xff world", result);
     try std.testing.expect(
-        @intFromPtr(result.ptr) >= @intFromPtr(bytes.ptr)
-        and @intFromPtr(result.ptr) < @intFromPtr(bytes.ptr) + bytes.len
+        (
+            @intFromPtr(result.ptr) >= @intFromPtr(bytes.ptr)
+            and (@intFromPtr(result.ptr) < @intFromPtr(bytes.ptr) + bytes.len)
+        ),
     );
     try reader.expect_end();
 
@@ -494,6 +516,7 @@ test "tlb_wire: hostile lengths and counts are rejected before use"
         0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 'x',
     });
     // zig fmt: on
+
     try std.testing.expectError(error.LengthExceedsData, huge.read_bytes());
 
     // a list claiming a billion 8-byte items in a 4 byte buffer
@@ -525,6 +548,7 @@ test "tlb_wire: overlong and overflowing varints are rejected"
         0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01,
     });
     // zig fmt: on
+
     try std.testing.expectEqual(
         std.math.maxInt(u64),
         try max.read_varint(),
@@ -572,13 +596,14 @@ test "tlb_wire: blocks are bounded and nesting depth is limited"
     var failed = false;
     while (true)
     {
-        const inner = deep.read_block() catch
-            |err|
-        {
-            try std.testing.expectEqual(error.NestingTooDeep, err);
-            failed = true;
-            break;
-        };
+        const inner = (
+            deep.read_block()
+            catch |err| {
+                try std.testing.expectEqual(error.NestingTooDeep, err);
+                failed = true;
+                break;
+            }
+        );
         if (inner.data.len == 0)
         {
             break;

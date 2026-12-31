@@ -61,7 +61,7 @@ const GRAPH_CONSTRUCTION_TRACE_MESSAGES = (
 /// destination.  Allows continuous and discrete transformations.
 ///
 /// ### Projection Types
-/// 
+///
 /// * Root:
 ///   * instant
 ///     * project_instantaneous_cc -> ordinate -> ordinate
@@ -77,7 +77,7 @@ const GRAPH_CONSTRUCTION_TRACE_MESSAGES = (
 ///   * project_indices_dc -> index array -> topology
 ///   * project_indices_dd -> index array -> index array
 ///
-/// ### **Note** 
+/// ### **Note**
 ///
 /// In order for discrete transformations to be supported, the respective
 /// spaces must define discrete space partitions.  Otherwise only continuous
@@ -214,9 +214,10 @@ pub const ProjectionOperator = struct {
                 self.destination.space,
                 domain,
             )
-        ) orelse {
-            return error.NoDiscreteInfoForDestinationSpace;
-        };
+            orelse {
+                return error.NoDiscreteInfoForDestinationSpace;
+            }
+        );
         var index_buffer_destination_discrete: std.ArrayList(
             sampling.sample_index_t,
         ) = .empty;
@@ -244,8 +245,10 @@ pub const ProjectionOperator = struct {
         const increasing = bounds_to_walk.end.gt(bounds_to_walk.start);
 
         const increment = (
+            // zig fmt: off
             if (increasing) duration 
             else duration.neg()
+            // zig fmt: on
         );
 
         // walk across the continuous space at the sampling rate
@@ -268,11 +271,12 @@ pub const ProjectionOperator = struct {
             // ...project the continuous coordinate into the discrete space
             index_buffer_destination_discrete.appendAssumeCapacity(
                 (
-                    try self.destination.item.continuous_ordinate_to_discrete_index(
-                        out_ord,
-                        self.destination.space,
-                        domain,
-                    )
+                    try self.destination.item
+                        .continuous_ordinate_to_discrete_index(
+                            out_ord,
+                            self.destination.space,
+                            domain,
+                        )
                 ),
             );
         }
@@ -1067,7 +1071,8 @@ test "Projection: schema.Track 3 bounded clips identity xform"
             )
         );
 
-        errdefer {
+        errdefer
+        {
             std.log.err(
                 (
                     "[{d}] index: {d} track ordinate: {d} expected: {d} "
@@ -1269,7 +1274,8 @@ test "Single schema.Clip bezier transform"
                 allocator,
             )
         );
-        defer {
+        defer
+        {
             for (clip_media_to_output)
                 |t|
             {
@@ -1307,17 +1313,21 @@ test "Single schema.Clip bezier transform"
             {
                 // output time -> media time
                 const media_time = (
-                    try clip_presentation_to_media_proj.project_instantaneous_cc(
-                        output_time,
-                    ).ordinate()
+                    try clip_presentation_to_media_proj
+                        .project_instantaneous_cc(
+                            output_time,
+                        ).ordinate()
                 );
                 const clip_pres_to_media_topo = (
                     clip_presentation_to_media_proj.src_to_dst_topo
                 );
 
                 errdefer std.log.err(
-                    "\nERR1\n  output_time: {d} \n"
-                    ++ "  topology input_bounds: {any} \n",
+                    (
+                        "\nERR1\n"
+                        ++ "  output_time: {d} \n"
+                        ++ "  topology input_bounds: {any} \n"
+                    ),
                     .{
                         output_time,
                         clip_pres_to_media_topo.input_bounds().?,
@@ -1330,10 +1340,13 @@ test "Single schema.Clip bezier transform"
                 );
 
                 errdefer std.log.err(
-                    "\nERR\n  output_time: {d} \n"
-                    ++ "  computed_output_time: {d} \n"
-                    ++ " media_temporal_bounds: {any}\n"
-                    ++ "  output_bounds: {any} \n",
+                    (
+                        "\nERR\n"
+                        ++ "  output_time: {d} \n"
+                        ++ "  computed_output_time: {d} \n"
+                        ++ " media_temporal_bounds: {any}\n"
+                        ++ "  output_bounds: {any} \n"
+                    ),
                     .{
                         output_time,
                         computed_output_time,
@@ -1476,7 +1489,8 @@ test "otio projection: track with single clip"
                 .media,
             );
             const b = result_range_in_media.output_bounds().?;
-            errdefer {
+            errdefer
+            {
                 opentime.dbg_print(
                     @src(),
                     "clip trimmed range: [{d}, {d})\n",
@@ -1514,7 +1528,8 @@ test "otio projection: track with single clip"
             const r = tr_pres_to_cl_media.src_to_dst_topo.input_bounds().?;
             const b = tr_pres_to_cl_media.src_to_dst_topo.output_bounds().?;
 
-            errdefer {
+            errdefer
+            {
                 opentime.dbg_print(
                     @src(),
                     "track range (c): [{d}, {d})\n",
@@ -1696,7 +1711,8 @@ test "otio projection: track with single clip with transform"
                 .media,
             );
             const b = result_range_in_media.output_bounds().?;
-            errdefer {
+            errdefer
+            {
                 opentime.dbg_print(
                     @src(),
                     "clip trimmed range: [{d}, {d})\n",
@@ -1931,7 +1947,8 @@ test "Single clip, schema.Warp bulk"
         );
         defer xform.deinit(allocator);
 
-        errdefer {
+        errdefer
+        {
             opentime.dbg_print(@src(), "produced transform: {f}\n", .{xform});
         }
 
@@ -1971,11 +1988,14 @@ test "Single clip, schema.Warp bulk"
 
             errdefer opentime.dbg_print(
                 @src(),
-                "test data:\nprovided: {f}\n"
-                ++ "input:  [{d}, {d})\n"
-                ++ "output: [{d}, {d})\n"
-                ++ "test presentaiton pt: {d}\n"
-                ++ "TEST NAME: {s}\n",
+                (
+                    "test data:\n"
+                    ++ "provided: {f}\n"
+                    ++ "input:  [{d}, {d})\n"
+                    ++ "output: [{d}, {d})\n"
+                    ++ "test presentaiton pt: {d}\n"
+                    ++ "TEST NAME: {s}\n"
+                ),
                 .{
                     opentime.ContinuousInterval{
                         .start = start.in,
