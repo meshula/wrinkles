@@ -47,7 +47,7 @@ test "Dual: dual + float"
         },
     );
 
-    try ordinate.expectOrdinateEqual(ordinate.Ordinate.init(6), result.r);
+    try ordinate.expect_ordinate_equal(ordinate.Ordinate.init(6), result.r);
 }
 
 test "Dual: * float"
@@ -95,6 +95,7 @@ pub fn DualOfNumberType(
             return .{ .r = r, .i = 0 };
         }
 
+        /// Negate both the real and dual components.
         pub inline fn neg(
             self: @This(),
         ) @This()
@@ -105,6 +106,7 @@ pub fn DualOfNumberType(
             };
         }
 
+        /// Add the real and dual components independently.
         pub inline fn add(
             self: @This(),
             rhs: anytype,
@@ -122,6 +124,7 @@ pub fn DualOfNumberType(
             };
         }
 
+        /// Subtract the corresponding real and dual components.
         pub inline fn sub(
             self: @This(),
             rhs: anytype,
@@ -139,6 +142,7 @@ pub fn DualOfNumberType(
             };
         }
 
+        /// Multiply dual numbers using the product rule.
         pub inline fn mul(
             self: @This(),
             rhs: anytype,
@@ -156,6 +160,7 @@ pub fn DualOfNumberType(
             };
         }
 
+        /// Compare only the real components for strict ascending order.
         pub inline fn lt(
             self: @This(),
             rhs: @This(),
@@ -164,6 +169,7 @@ pub fn DualOfNumberType(
             return self.r < rhs.r;
         }
 
+        /// Compare only the real components for strict descending order.
         pub inline fn gt(
             self: @This(),
             rhs: @This(),
@@ -172,6 +178,7 @@ pub fn DualOfNumberType(
             return self.r > rhs.r;
         }
 
+        /// Divide dual numbers using the quotient rule.
         pub inline fn div(
             self: @This(),
             rhs: anytype,
@@ -200,6 +207,7 @@ pub fn DualOfNumberType(
             };
         }
 
+        /// Evaluate the cosine while propagating the dual component.
         pub inline fn cos(
             self: @This(),
         ) @This()
@@ -210,6 +218,7 @@ pub fn DualOfNumberType(
             };
         }
 
+        /// Evaluate the inverse cosine while propagating the dual component.
         pub inline fn acos(
             self: @This(),
         ) @This()
@@ -220,6 +229,7 @@ pub fn DualOfNumberType(
             };
         }
 
+        /// Raise the real component to y and scale the dual component.
         pub inline fn pow(
             self: @This(),
             y: @TypeOf(self.r),
@@ -235,6 +245,7 @@ pub fn DualOfNumberType(
             };
         }
 
+        /// Write the underlying type and both components of the dual number.
         pub fn format(
             self: @This(),
             writer: *std.Io.Writer,
@@ -329,6 +340,7 @@ pub fn DualOfStruct(
             };
         }
 
+        /// Add the operands component by component.
         pub inline fn add(
             self: @This(),
             rhs: anytype,
@@ -355,6 +367,7 @@ pub fn DualOfStruct(
             };
         }
 
+        /// Subtract the right operand from the left component by component.
         pub inline fn sub(
             self: @This(),
             rhs: anytype,
@@ -381,6 +394,8 @@ pub fn DualOfStruct(
             };
         }
 
+        /// Multiply the ordinates and propagate derivatives using the product
+        /// rule.
         pub inline fn mul(
             self: @This(),
             rhs: anytype,
@@ -398,6 +413,8 @@ pub fn DualOfStruct(
             };
         }
 
+        /// Divide the ordinates and propagate derivatives using the quotient
+        /// rule.
         pub inline fn div(
             self: @This(),
             rhs: anytype,
@@ -417,6 +434,7 @@ pub fn DualOfStruct(
             };
         }
 
+        /// Compute the square root and its dual component.
         pub inline fn sqrt(
             self: @This(),
         ) @This()
@@ -433,6 +451,7 @@ pub fn DualOfStruct(
             };
         }
 
+        /// Negate both components of the dual ordinate.
         pub inline fn neg(
             self: @This(),
         ) @This()
@@ -443,6 +462,7 @@ pub fn DualOfStruct(
             };
         }
 
+        /// Compute the cosine and propagate its derivative.
         pub inline fn cos(
             self: @This(),
         ) @This()
@@ -465,6 +485,7 @@ pub fn DualOfStruct(
             };
         }
 
+        /// Evaluate the inverse cosine for a dual ordinate.
         pub inline fn acos(
             self: @This(),
         ) @This()
@@ -481,6 +502,8 @@ pub fn DualOfStruct(
             };
         }
 
+        /// Raise the ordinate to a constant exponent and propagate its
+        /// derivative.
         pub inline fn pow(
             self: @This(),
             /// exponent
@@ -506,6 +529,7 @@ pub fn DualOfStruct(
             };
         }
 
+        /// Write the ordinate type and both components of the dual number.
         pub fn format(
             self: @This(),
             writer: *std.Io.Writer,
@@ -667,17 +691,18 @@ test "Dual: dual test polymorphic"
 
 test "Dual: Dual_Ord sqrt (3-4-5 triangle)"
 {
-    const d = Dual_Ord{
+    const d_test = Dual_Ord{
         .r = ordinate.Ordinate.init(3 * 3 + 4 * 4),
         .i = ordinate.Ordinate.one,
     };
 
-    try ordinate.expectOrdinateEqual(
+    try ordinate.expect_ordinate_equal(
         ordinate.Ordinate.init(5),
-        d.sqrt().r,
+        d_test.sqrt().r,
     );
 }
 
+/// Check whether T is a struct declaring the dual-number marker.
 pub inline fn is_dual_type(
     comptime T: type,
 ) bool
@@ -717,19 +742,19 @@ test "Dual: binary operator test"
             .{ t.op, r1, r2, t.exp_r, t.exp_i, x2 },
         );
 
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_r,
             x2.r,
         );
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_i,
             x2.i,
         );
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_r,
             x3.r,
         );
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_i,
             x3.i,
         );
@@ -765,11 +790,11 @@ test "Dual: unary operator test"
             .{ t.op, r1, t.exp_r, t.exp_i, x2 },
         );
 
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_r,
             x2.r,
         );
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_i,
             x2.i,
         );
@@ -815,11 +840,11 @@ test "Dual: pow"
             .{ r1, r2, t.exp_r, t.exp_i, x2 },
         );
 
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_r,
             x2.r,
         );
-        try ordinate.expectOrdinateEqual(
+        try ordinate.expect_ordinate_equal(
             t.exp_i,
             x2.i,
         );

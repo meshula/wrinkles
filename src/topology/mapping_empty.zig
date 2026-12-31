@@ -24,6 +24,7 @@ pub const MappingEmpty = struct {
         };
     }
 
+    /// Report every input as out of bounds because the mapping has no values.
     pub fn project_instantaneous_cc(
         _: @This(),
         _: opentime.Ordinate,
@@ -36,6 +37,8 @@ pub const MappingEmpty = struct {
         project_instantaneous_cc
     );
 
+    /// Report every output as out of bounds because the mapping has no
+    /// preimage.
     pub fn project_instantaneous_cc_inv(
         _: @This(),
         _: opentime.Ordinate,
@@ -44,6 +47,7 @@ pub const MappingEmpty = struct {
         return .out_of_bounds;
     }
 
+    /// Return an empty inverse over the infinite range.
     pub fn inverted(
         _: @This(),
     ) !MappingEmpty
@@ -51,6 +55,7 @@ pub const MappingEmpty = struct {
         return .empty_infinite;
     }
 
+    /// Return the range reserved for this empty mapping.
     pub fn input_bounds(
         self: @This(),
     ) opentime.ContinuousInterval
@@ -58,6 +63,7 @@ pub const MappingEmpty = struct {
         return self.defined_range;
     }
 
+    /// Use the reserved input range as the empty mapping's output bounds.
     pub fn output_bounds(
         self: @This(),
     ) opentime.ContinuousInterval
@@ -65,6 +71,7 @@ pub const MappingEmpty = struct {
         return self.input_bounds();
     }
 
+    /// Copy the reserved range by value.
     pub fn clone(
         self: @This(),
     ) MappingEmpty
@@ -77,6 +84,8 @@ pub const MappingEmpty = struct {
         };
     }
 
+    /// Restrict the reserved range to its intersection with the target, or
+    /// return null.
     pub fn shrink_to_input_interval(
         self: @This(),
         _: std.mem.Allocator,
@@ -167,11 +176,11 @@ test "MappingEmpty: Bounds"
     ).mapping();
 
     const i_b = me.input_bounds().?;
-    try opentime.expectOrdinateEqual(-2, i_b.start);
-    try opentime.expectOrdinateEqual(2, i_b.end);
+    try opentime.expect_ordinate_equal(-2, i_b.start);
+    try opentime.expect_ordinate_equal(2, i_b.end);
 
     // returns an infinite output bounds
     const o_b = me.output_bounds().?;
-    try opentime.expectOrdinateEqual(-2, o_b.start);
-    try opentime.expectOrdinateEqual(2, o_b.end);
+    try opentime.expect_ordinate_equal(-2, o_b.start);
+    try opentime.expect_ordinate_equal(2, o_b.end);
 }

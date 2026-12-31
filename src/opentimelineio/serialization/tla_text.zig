@@ -106,6 +106,7 @@ pub const NoRules = struct {
         return T;
     }
 
+    /// Pass a value through unchanged when writing without conversion rules.
     pub fn to_file(
         _: NoRules,
         comptime T: type,
@@ -115,6 +116,8 @@ pub const NoRules = struct {
         return value;
     }
 
+    /// Return the parsed value unchanged when reading without conversion
+    /// rules.
     pub fn from_file(
         _: NoRules,
         comptime T: type,
@@ -1473,7 +1476,7 @@ const TestDoc = struct {
     point: [2]f64,
     maybe_missing: ?u8 = null,
     node: TestNode,
-    meta: ?std.json.ObjectMap = null,
+    maybe_meta: ?std.json.ObjectMap = null,
     skipped: SkippedValue = .{},
 };
 
@@ -1515,7 +1518,7 @@ test "tla_text: round trip of every construct"
         \\],
         \\.point = [0, 1e3],
         \\.node = .{ .name = "root", .maybe_child = .{ .name = "leaf" } },
-        \\.meta = {
+        \\.maybe_meta = {
         \\    "s": "x",
         \\    "i": -3,
         \\    "f": 2.0,
@@ -1541,7 +1544,7 @@ test "tla_text: round trip of every construct"
         doc.node.maybe_child.?.name,
     );
 
-    const meta = doc.meta.?;
+    const meta = doc.maybe_meta.?;
     try std.testing.expectEqual(@as(i64, -3), meta.get("i").?.integer);
     try std.testing.expectEqual(@as(f64, 2.0), meta.get("f").?.float);
     try std.testing.expect(meta.get("n").? == .null);
@@ -1602,7 +1605,7 @@ test "tla_text: braced root and multiline strings"
         \\    ,
         \\    .ratio = 1, .flag = false, .kind = .audio,
         \\    .choices = [], .point = [1, 2], .node = .{},
-        \\    .meta = { "m":
+        \\    .maybe_meta = { "m":
         \\        \\multi
         \\    },
         \\}
@@ -1612,7 +1615,7 @@ test "tla_text: braced root and multiline strings"
     try std.testing.expectEqualStrings("line one\nline two", doc.name);
     try std.testing.expectEqualStrings(
         "multi",
-        doc.meta.?.get("m").?.string,
+        doc.maybe_meta.?.get("m").?.string,
     );
 }
 
@@ -1637,8 +1640,8 @@ test "tla_text: errors"
         .{ .err = error.InvalidNumber, .text = base ++ ".name = \"\", .count = 1.5" },
         .{ .err = error.WrongArrayLength, .text = base ++ ".name = \"\", .point = [1]" },
         .{ .err = error.UnexpectedCharacter, .text = base ++ ".name = \"\" .count = 1" },
-        .{ .err = error.InvalidMetadataValue, .text = base ++ ".name = \"\", .meta = { \"e\": .enum_value }" },
-        .{ .err = error.DuplicateField, .text = base ++ ".name = \"\", .meta = { \"a\": 1, \"a\": 2 }" },
+        .{ .err = error.InvalidMetadataValue, .text = base ++ ".name = \"\", .maybe_meta = { \"e\": .enum_value }" },
+        .{ .err = error.DuplicateField, .text = base ++ ".name = \"\", .maybe_meta = { \"a\": 1, \"a\": 2 }" },
     };
     // zig fmt: on
 
@@ -1786,6 +1789,7 @@ test "tla_text: write_string matches the standard escaper"
 /// Test rules: drop a `maybe_` prefix, omit defaults, and write
 /// `TestOrdinate` as a bare number.
 const TestRules = struct {
+    /// Strip the optional prefix for the field-name conversion test.
     pub fn field_name(
         comptime name: []const u8,
     ) []const u8
@@ -1798,6 +1802,7 @@ const TestRules = struct {
 
     pub const omit_defaults = true;
 
+    /// Represent test ordinates as f64 and leave other types unchanged.
     pub fn File(
         comptime T: type,
     ) type
@@ -1805,6 +1810,7 @@ const TestRules = struct {
         return if (T == TestOrdinate) f64 else T;
     }
 
+    /// Unwrap the test ordinate before writing its numeric value.
     pub fn to_file(
         _: TestRules,
         comptime T: type,
@@ -1817,6 +1823,7 @@ const TestRules = struct {
         );
     }
 
+    /// Wrap a parsed number in the test ordinate type.
     pub fn from_file(
         _: TestRules,
         comptime T: type,
@@ -1881,6 +1888,7 @@ test "tla_text: rules rename fields, omit defaults and map file views"
 const OwningRules = struct {
     metadata_allocator: std.mem.Allocator,
 
+    /// Use separate storage for JSON values that must survive the parse.
     pub fn json_allocator(
         self: OwningRules,
     ) std.mem.Allocator
@@ -1892,6 +1900,7 @@ const OwningRules = struct {
     pub const omit_defaults = false;
     pub const File = NoRules.File;
 
+    /// Keep the parsed value intact when testing metadata ownership.
     pub fn from_file(
         _: OwningRules,
         comptime T: type,
@@ -1904,7 +1913,10 @@ const OwningRules = struct {
 
 const OwningDoc = struct {
     meta: std.json.ObjectMap,
-    items: []const struct { tag: []const u8, data: ?std.json.Value = null },
+    items: []const struct {
+        tag: []const u8,
+        maybe_data: ?std.json.Value = null,
+    },
     count: u8,
 };
 
@@ -1920,7 +1932,7 @@ test "tla_text: owned metadata survives the parse and is freed on failure"
         OwningDoc,
         arena.allocator(),
         \\.meta = { "a": ["x", { "b": 1 }], "s": "text" },
-        \\.items = [.{ .tag = "t", .data = { "k": "v" } }],
+        \\.items = [.{ .tag = "t", .maybe_data = { "k": "v" } }],
         \\.count = 1,
         ,
         null,
@@ -1935,7 +1947,7 @@ test "tla_text: owned metadata survives the parse and is freed on failure"
         \\.meta = { "a": [1, 2] }, .items = [], .count = 300,
         ,
         // inside a list, after an item with metadata
-        \\.meta = { "a": 1 }, .items = [.{ .tag = "t", .data = [1] }, .{ .bad = 1 }], .count = 1,
+        \\.meta = { "a": 1 }, .items = [.{ .tag = "t", .maybe_data = [1] }, .{ .bad = 1 }], .count = 1,
         ,
         // inside the metadata itself
         \\.meta = { "a": { "b": [1, "two", .enum] } }, .items = [], .count = 1,
@@ -1944,7 +1956,7 @@ test "tla_text: owned metadata survives the parse and is freed on failure"
         \\.meta = { "a": "x", "a": "y" }, .items = [], .count = 1,
         ,
         // a missing field, after everything else was parsed
-        \\.meta = { "a": "x" }, .items = [.{ .tag = "t", .data = {} }],
+        \\.meta = { "a": "x" }, .items = [.{ .tag = "t", .maybe_data = {} }],
         ,
     };
     for (failing)

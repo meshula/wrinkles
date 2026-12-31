@@ -316,7 +316,7 @@ pub const CompositionItemHandle = union(enum) {
         from_space: TemporalSpace,
         to_space_node: TemporalSpaceNode,
         /// Step taken from previous node.
-        step: treecode.l_or_r,
+        step: treecode.LorR,
     ) !topology_m.Topology
     {
         if (GRAPH_CONSTRUCTION_TRACE_MESSAGES)
@@ -681,9 +681,9 @@ pub const CompositionItemHandle = union(enum) {
                     .presentation =>
                         switch (domain) {
                             .picture =>
-                                tl.discrete_space_partitions.presentation.picture,
+                                tl.discrete_space_partitions.presentation.maybe_picture,
                             .audio =>
-                                tl.discrete_space_partitions.presentation.audio,
+                                tl.discrete_space_partitions.presentation.maybe_audio,
                             inline else => null,
                         },
                     inline else => null,
@@ -759,7 +759,7 @@ pub const CompositionItemHandle = union(enum) {
     }
 };
 
-test "CompositionItemHandle init test"
+test "CompositionItemHandle: initialize from an item"
 {
     var cl: schema.Clip = .null_picture;
     cl.name = "pasta";
@@ -773,7 +773,7 @@ test "CompositionItemHandle init test"
     try std.testing.expectEqual(&cl, cl_h.clip);
 }
 
-test "is_in_tag_list"
+test "CompositionItemHandle: is_in_tag_list"
 {
     const haystack: []const TemporalSpace = &.{
         .presentation,

@@ -15,7 +15,7 @@
                         .bounds_s = .continuous([0.5, 0.8341666666666666]),
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Rational(.{
+                            .sample_rate_hz = .rational(.{
                                 .num = 24000,
                                 .den = 1001,
                             }),
@@ -29,7 +29,7 @@
 .discrete_space_partitions = .{
     .presentation = .{
         .picture = .{
-            .sample_rate_hz = .Rational(.{
+            .sample_rate_hz = .rational(.{
                 .num = 24000,
                 .den = 1001,
             }),

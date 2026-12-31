@@ -418,7 +418,7 @@ pub fn intersect(
     };
 }
 
-test "intersection test - contained"
+test "ContinuousInterval: intersect nested intervals"
 {
     const int1 = ContinuousInterval.init(
         .{ .start = 0, .end = 10 },
@@ -426,33 +426,33 @@ test "intersection test - contained"
     const int2 = ContinuousInterval.init(.{ .start = 1, .end = 3 });
     const res = intersect(int1, int2) orelse return error.ShouldIntersect;
 
-    try ordinate.expectOrdinateEqual(
+    try ordinate.expect_ordinate_equal(
         res.start,
         int2.start,
     );
-    try ordinate.expectOrdinateEqual(
+    try ordinate.expect_ordinate_equal(
         res.end,
         int2.end,
     );
 }
 
-test "intersection test - infinite"
+test "ContinuousInterval: intersect with an infinite interval"
 {
     const int1 = ContinuousInterval.inf_neg_to_pos;
     const int2 = ContinuousInterval.init(.{ .start = 1, .end = 3 });
     const res = intersect(int1, int2) orelse return error.ShouldIntersect;
 
-    try ordinate.expectOrdinateEqual(
+    try ordinate.expect_ordinate_equal(
         res.start,
         int2.start,
     );
-    try ordinate.expectOrdinateEqual(
+    try ordinate.expect_ordinate_equal(
         res.end,
         int2.end,
     );
 }
 
-test "ContinuousInterval Tests"
+test "ContinuousInterval: reconstruct from start and duration"
 {
     const ival = ContinuousInterval.init(
         .{

@@ -15,7 +15,7 @@
                         .bounds_s = .discrete([0, 24]),
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(24),
+                            .sample_rate_hz = .integer(24),
                         },
                     },
                 }),
@@ -33,7 +33,7 @@
                                     .bounds_s = .discrete([0, 48]),
                                     .domain = .picture,
                                     .discrete_partition = .{
-                                        .sample_rate_hz = .Integer(24),
+                                        .sample_rate_hz = .integer(24),
                                     },
                                 },
                             }),
@@ -47,7 +47,7 @@
                                     .bounds_s = .discrete([0, 24]),
                                     .domain = .picture,
                                     .discrete_partition = .{
-                                        .sample_rate_hz = .Integer(24),
+                                        .sample_rate_hz = .integer(24),
                                     },
                                 },
                             }),
@@ -66,7 +66,7 @@
                         .bounds_s = .discrete([24, 48]),
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(24),
+                            .sample_rate_hz = .integer(24),
                         },
                     },
                 }),

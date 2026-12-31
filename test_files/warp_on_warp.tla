@@ -19,7 +19,7 @@
                                 .bounds_s = .discrete([1, 2]),
                                 .domain = .picture,
                                 .discrete_partition = .{
-                                    .sample_rate_hz = .Integer(1),
+                                    .sample_rate_hz = .integer(1),
                                 },
                             },
                         }),

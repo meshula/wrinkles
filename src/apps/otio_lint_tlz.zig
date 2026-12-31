@@ -123,19 +123,19 @@ const JsonProblem = struct {
 /// The library reader's verdict, as JSON.
 const JsonReader = struct {
     accepts: bool,
-    @"error": ?[]const u8,
+    maybe_error: ?[]const u8,
     line: usize,
     column: usize,
 };
 
 /// The result for one file, as JSON.  A file that could not be read has
-/// `read_error`, no problems and no reader verdict.
+/// `maybe_read_error`, no problems and no maybe_reader verdict.
 const JsonFile = struct {
     file: []const u8,
     conforming: bool,
-    read_error: ?[]const u8 = null,
+    maybe_read_error: ?[]const u8 = null,
     problems: []const JsonProblem = &.{},
-    reader: ?JsonReader = null,
+    maybe_reader: ?JsonReader = null,
 };
 
 /// `bytes` with what could confuse a terminal or a consumer made visible:
@@ -224,9 +224,9 @@ fn json_file(
         .file = shown_path,
         .conforming = report.is_conforming(),
         .problems = problems,
-        .reader = .{
+        .maybe_reader = .{
             .accepts = report.reader.maybe_error_name == null,
-            .@"error" = if (report.reader.maybe_error_name)
+            .maybe_error = if (report.reader.maybe_error_name)
                 |name|
                 try scratch.dupe(u8, name)
             else
@@ -281,7 +281,7 @@ fn write_text(
     if (report.reader.maybe_error_name)
         |name|
     {
-        try out.print("  reader: {s}", .{name});
+        try out.print("  maybe_reader: {s}", .{name});
         if (report.reader.line > 0)
         {
             try out.print(
@@ -349,7 +349,7 @@ pub fn main(
                     .{
                         .file = shown_path,
                         .conforming = false,
-                        .read_error = "not a bundle (expected .tlz or .tlcz)",
+                        .maybe_read_error = "not a bundle (expected .tlz or .tlcz)",
                     },
                 );
                 continue;
@@ -370,7 +370,7 @@ pub fn main(
                     .{
                         .file = shown_path,
                         .conforming = false,
-                        .read_error = @errorName(err),
+                        .maybe_read_error = @errorName(err),
                     },
                 );
                 continue;
@@ -421,7 +421,7 @@ pub fn main(
     }
 }
 
-test "otio-lint-tlz: only .tlz and .tlcz are bundles"
+test "otio_lint_tlz: only .tlz and .tlcz are bundles"
 {
     try std.testing.expectEqual(
         serialization.FileFormat.tlz,
@@ -436,7 +436,7 @@ test "otio-lint-tlz: only .tlz and .tlcz are bundles"
     try std.testing.expectEqual(null, bundle_format_of("b.otio"));
 }
 
-test "otio-lint-tlz: printable escapes what could confuse a reader"
+test "otio_lint_tlz: printable escapes what could confuse a maybe_reader"
 {
     const allocator = std.testing.allocator;
 
@@ -466,7 +466,7 @@ test "otio-lint-tlz: printable escapes what could confuse a reader"
     }
 }
 
-test "otio-lint-tlz: the JSON does not point into the report"
+test "otio_lint_tlz: the JSON does not point into the report"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -491,7 +491,7 @@ test "otio-lint-tlz: the JSON does not point into the report"
     try std.testing.expect(!json.conforming);
     try std.testing.expectEqualStrings(
         "UnsupportedVersion",
-        json.reader.?.@"error".?,
+        json.maybe_reader.?.maybe_error.?,
     );
 
     var report = try bundle_lint.lint_file(

@@ -1,3 +1,5 @@
+//! Reusable time intervals and fixtures for OpenTimelineIO tests.
+
 const opentime = @import("opentime");
 
 // TEST STRUCTS

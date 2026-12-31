@@ -50,7 +50,7 @@
                         .bounds_s = .discrete([0, 8]),
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(24),
+                            .sample_rate_hz = .integer(24),
                         },
                     },
                     .metadata_hash = "60a21628b1b6435c",
@@ -65,7 +65,7 @@
                         .bounds_s = .discrete([0, 8]),
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(24),
+                            .sample_rate_hz = .integer(24),
                         },
                     },
                     .metadata_hash = "c3cd6e548c55e70d",
@@ -80,7 +80,7 @@
                         .bounds_s = .discrete([0, 8]),
                         .domain = .picture,
                         .discrete_partition = .{
-                            .sample_rate_hz = .Integer(24),
+                            .sample_rate_hz = .integer(24),
                         },
                     },
                     .metadata_hash = "89985eb24429a28b",

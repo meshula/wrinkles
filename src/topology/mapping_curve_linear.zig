@@ -10,6 +10,8 @@ const opentime = @import("opentime");
 pub const MappingCurveLinearMonotonic = struct {
     input_to_output_curve: curve.Linear.Monotonic,
 
+    /// Use the supplied knot slice directly. Deinitializing the mapping frees
+    /// that slice.
     pub fn init_knots(
         knots: []const curve.ControlPoint,
     ) MappingCurveLinearMonotonic
@@ -29,6 +31,8 @@ pub const MappingCurveLinearMonotonic = struct {
         self.input_to_output_curve.deinit(allocator);
     }
 
+    /// Wrap this curve in the linear mapping variant without copying its
+    /// knots.
     pub fn mapping(
         self: @This(),
     ) mapping_mod.Mapping
@@ -38,6 +42,7 @@ pub const MappingCurveLinearMonotonic = struct {
         };
     }
 
+    /// Return the input extent of the knots, or null for an empty curve.
     pub fn input_bounds(
         self: @This(),
     ) ?opentime.ContinuousInterval
@@ -45,6 +50,7 @@ pub const MappingCurveLinearMonotonic = struct {
         return self.input_to_output_curve.extents_input();
     }
 
+    /// Return the output extent of the knots, or null for an empty curve.
     pub fn output_bounds(
         self: @This(),
     ) ?opentime.ContinuousInterval
@@ -52,6 +58,7 @@ pub const MappingCurveLinearMonotonic = struct {
         return self.input_to_output_curve.extents_output();
     }
 
+    /// Interpolate the curve's output at the supplied input ordinate.
     pub fn project_instantaneous_cc(
         self: @This(),
         input_ordinate: opentime.Ordinate,
@@ -64,6 +71,8 @@ pub const MappingCurveLinearMonotonic = struct {
         project_instantaneous_cc
     );
 
+    /// Find the input ordinate or interval corresponding to the requested
+    /// output.
     pub fn project_instantaneous_cc_inv(
         self: @This(),
         output_ordinate: opentime.Ordinate,
@@ -72,6 +81,7 @@ pub const MappingCurveLinearMonotonic = struct {
         return self.input_to_output_curve.input_at_output(output_ordinate);
     }
 
+    /// Allocate an independent copy of the mapping's knots.
     pub fn clone(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -84,6 +94,7 @@ pub const MappingCurveLinearMonotonic = struct {
         };
     }
 
+    /// Create a mapping from the curve trimmed in output space.
     pub fn shrink_to_output_interval(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -102,6 +113,7 @@ pub const MappingCurveLinearMonotonic = struct {
         ).mapping();
     }
 
+    /// Create a mapping from the curve trimmed in input space.
     pub fn shrink_to_input_interval(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -120,6 +132,8 @@ pub const MappingCurveLinearMonotonic = struct {
         ).mapping();
     }
 
+    /// Allocate a slice of mappings by splitting the curve at the given
+    /// inputs.
     pub fn split_at_each_input_ord(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -155,6 +169,8 @@ pub const MappingCurveLinearMonotonic = struct {
         return result_mappings;
     }
 
+    /// Split the curve into two mappings that share the split point as an
+    /// endpoint.
     pub fn split_at_input_ord(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -237,13 +253,13 @@ test "MappingCurveLinearMonotonic: init_knots"
         ).mapping()
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         2,
         mcl.project_instantaneous_cc(2).ordinate(),
     );
 }
 
-test "Mapping"
+test "Mapping: project rising, flat and falling linear segments"
 {
     const mcl = (
         MappingCurveLinearMonotonic.init_knots(
@@ -307,7 +323,7 @@ test "Mapping"
         if (t.err == false)
         {
             const measured = mcl.project_instantaneous_cc(t.tp);
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 t.exp,
                 try measured.ordinate(),
             );
@@ -363,11 +379,11 @@ test "Linear.Monotonic: shrink_to_output_interval"
         result.output_bounds()
         orelse return error.InvalidBounds
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         5,
         result_extents.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         25,
         result_extents.end,
     );
@@ -395,11 +411,11 @@ test "MappingCurveLinearMonotonic: split_at_input_points"
         defer split_mappings[0].deinit(allocator);
         defer split_mappings[1].deinit(allocator);
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             1,
             split_mappings[0].input_bounds().?.end,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             1,
             split_mappings[1].input_bounds().?.start,
         );
@@ -448,20 +464,20 @@ test "MappingCurveLinearMonotonic: split_at_input_points"
             split_mappings.len,
         );
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             1,
             split_mappings[0].input_bounds().?.end,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             1,
             split_mappings[1].input_bounds().?.start,
         );
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             11,
             split_mappings[1].input_bounds().?.end,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             11,
             split_mappings[2].input_bounds().?.start,
         );

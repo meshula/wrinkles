@@ -11,7 +11,7 @@ const std = @import("std");
 // ordinate @{
 const ordinate = @import("ordinate.zig");
 pub const Ordinate = ordinate.Ordinate;
-pub const expectOrdinateEqual = ordinate.expectOrdinateEqual;
+pub const expect_ordinate_equal = ordinate.expect_ordinate_equal;
 
 // unary
 pub const abs = ordinate.abs;

@@ -194,6 +194,7 @@ pub const Topology = struct {
         }
     }
 
+    /// Allocate a new topology with an independent copy of each mapping.
     pub fn clone(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -231,6 +232,8 @@ pub const Topology = struct {
         }
     }
 
+    /// Span the first through last input bounds, returning null if either is
+    /// unavailable.
     pub fn input_bounds(
         self: @This(),
     ) ?opentime.ContinuousInterval
@@ -288,6 +291,8 @@ pub const Topology = struct {
         return maybe_bounds;
     }
 
+    /// Allocate the first input start followed by the end of each mapping in
+    /// order.
     pub fn end_points_input(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -325,6 +330,8 @@ pub const Topology = struct {
         return try result.toOwnedSlice(allocator);
     }
 
+    /// Trim the topology to the requested input range, returning an empty
+    /// topology if disjoint.
     pub fn trim_in_input_space(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -681,6 +688,8 @@ pub const Topology = struct {
                 opentime.Ordinate,
                 void,
                 struct {
+                    /// Use the ordinate's floating-point bits as the endpoint
+                    /// hash.
                     pub fn hash(
                         _: @This(),
                         key: opentime.Ordinate,
@@ -689,6 +698,7 @@ pub const Topology = struct {
                         return @bitCast(key.as(opentime.Ordinate.InnerType));
                     }
 
+                    /// Compare endpoint keys using ordinate equality.
                     pub fn eql(
                         _: @This(),
                         fst: opentime.Ordinate,
@@ -859,6 +869,8 @@ pub const Topology = struct {
         };
     }
 
+    /// Project an input time. An instantaneous topology maps its single input
+    /// to the full output interval.
     pub fn project_instantaneous_cc(
         self: @This(),
         input_ord: opentime.Ordinate,
@@ -883,6 +895,8 @@ pub const Topology = struct {
         );
     }
 
+    /// Project through the first mapping covering the input, or report it as
+    /// out of bounds.
     pub fn project_instantaneous_cc_assume_in_bounds(
         self: @This(),
         input_ord: opentime.Ordinate,
@@ -1020,7 +1034,7 @@ pub const Topology = struct {
     }
 };
 
-test "Topology.split_at_input_points"
+test "Topology: split_at_input_points"
 {
     const m_split = try MIDDLE.AFF_TOPO.split_at_input_points(
         std.testing.allocator,
@@ -1036,7 +1050,7 @@ test "Topology.split_at_input_points"
     try std.testing.expectEqual(3, m_split.mappings.len);
 }
 
-test "Topology trim_in_input_space"
+test "Topology: trim_in_input_space"
 {
     const allocator = std.testing.allocator;
 
@@ -1138,16 +1152,16 @@ test "Topology trim_in_input_space"
                 .{t.name},
             );
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 t.expected.start,
                 (tm.input_bounds() orelse return error.InvalidBounds).start,
             );
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 t.expected.end,
                 (tm.input_bounds() orelse return error.InvalidBounds).end,
             );
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 (
                     tm.mappings[0].input_bounds()
                     orelse return error.InvalidBounds
@@ -1482,22 +1496,22 @@ test "Topology: join (slides)"
     try std.testing.expect(ep.len > 0);
 
     const a2c_ib = (a2c.input_bounds() orelse return error.InvalidBounds);
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         1,
         a2c_ib.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         5,
         a2c_ib.end,
     );
 
     const a2c_ob = (a2c.output_bounds() orelse return error.InvalidBounds);
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         // 0.123208,
         0,
         a2c_ob.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         3.999999995,
         a2c_ob.end,
     );
@@ -1699,11 +1713,11 @@ test "Topology: trim_in_output_space"
             trimmed.output_bounds()
             orelse return error.InvalidBounds
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             t.expected.start,
             trimmed_output_bounds.start,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             t.expected.end,
             trimmed_output_bounds.end,
         );
@@ -1771,11 +1785,11 @@ test "Topology: trim_in_output_space"
             orelse return error.InvalidBounds
         );
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             1,
             result.start,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             8,
             result.end,
         );
@@ -1857,11 +1871,11 @@ test "Topology: trim_in_output_space (trim to multiple split bug)"
         a2b_trimmed.mappings[0].input_bounds()
         orelse return error.InvalidBounds
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.5,
         ib.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         1,
         ib.end,
     );
@@ -2058,7 +2072,7 @@ test "Topology: project_instantaneous_cc and project_instantaneous_cc_inv"
                 t.input_to_output_topo.project_instantaneous_cc(pt.in)
             );
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 pt.out,
                 measured_out.success_ordinate,
             );
@@ -2108,7 +2122,7 @@ test "Topology: init_affine"
     );
     defer t_aff.deinit(allocator);
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         20,
         t_aff.project_instantaneous_cc(opentime.Ordinate.init(4)).ordinate(),
     );
@@ -2151,7 +2165,7 @@ test "Topology: join affine with ident"
         .affine,
         std.meta.activeTag(result.mappings[0]),
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         4,
         (
             try result.project_instantaneous_cc(opentime.Ordinate.init(3))
@@ -2160,7 +2174,7 @@ test "Topology: join affine with ident"
     );
 }
 
-test "Topology output_bounds are sorted after negative scale"
+test "Topology: output_bounds stay sorted after negative scaling"
 {
     const allocator = std.testing.allocator;
 
@@ -2248,7 +2262,7 @@ test "Topology: init_bezier"
     );
     defer topo_bez.deinit(std.testing.allocator);
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         10,
         topo_bez.project_instantaneous_cc(.init(5)).ordinate(),
     );

@@ -56,8 +56,8 @@ pub const Error = std.Io.Writer.Error || std.mem.Allocator.Error;
 /// Render a timeline: its name (and metadata), then its tracks.  Prefixes
 /// for nested lines are allocated with `allocator` (use an arena).
 pub fn render_timeline(
-    writer: *std.Io.Writer,
     allocator: std.mem.Allocator,
+    writer: *std.Io.Writer,
     timeline: *const schema.Timeline,
     options: Options,
 ) Error!void
@@ -65,12 +65,12 @@ pub fn render_timeline(
     try writer.print("Timeline: {s}\n", .{name_or(timeline.name)});
     if (options.show_metadata)
     {
-        try write_metadata(writer, timeline.metadata_map, "  ");
+        try write_metadata(writer, timeline.maybe_metadata_map, "  ");
     }
     try writer.print("{s}\n", .{options.chars.vertical_single});
     try render_stack_node(
-        writer,
         allocator,
+        writer,
         timeline.tracks,
         "(tracks)",
         "",
@@ -82,8 +82,8 @@ pub fn render_timeline(
 /// Render a collection: its name, description (and metadata), then its
 /// items.  Prefixes are allocated with `allocator` (use an arena).
 pub fn render_collection(
-    writer: *std.Io.Writer,
     allocator: std.mem.Allocator,
+    writer: *std.Io.Writer,
     collection: *const schema.Collection,
     options: Options,
 ) Error!void
@@ -98,13 +98,13 @@ pub fn render_collection(
         try write_metadata(writer, collection.maybe_metadata_json, "  ");
     }
     try writer.print("{s}\n", .{options.chars.vertical_single});
-    try render_children(writer, allocator, collection.children, "", options);
+    try render_children(allocator, writer, collection.children, "", options);
 }
 
 /// Render a composition item and its children.
 pub fn render_item(
-    writer: *std.Io.Writer,
     allocator: std.mem.Allocator,
+    writer: *std.Io.Writer,
     item: Handle,
     prefix: []const u8,
     is_last: bool,
@@ -138,12 +138,16 @@ pub fn render_item(
             );
             if (options.show_metadata)
             {
-                try write_metadata(writer, timeline.metadata_map, leaf_lead);
+                try write_metadata(
+                    writer,
+                    timeline.maybe_metadata_map,
+                    leaf_lead,
+                );
             }
             try render_markers(writer, timeline.markers, node_lead, options);
             try render_stack_node(
-                writer,
                 allocator,
+                writer,
                 timeline.tracks,
                 "(tracks)",
                 child_prefix,
@@ -153,8 +157,8 @@ pub fn render_item(
         },
         .stack => |stack| {
             try render_stack_node(
-                writer,
                 allocator,
+                writer,
                 stack.*,
                 "(unnamed)",
                 prefix,
@@ -171,8 +175,8 @@ pub fn render_item(
             try writer.print(" ({d} children)\n", .{track.children.len});
             try render_markers(writer, track.markers, node_lead, options);
             try render_children(
-                writer,
                 allocator,
+                writer,
                 track.children,
                 child_prefix,
                 options,
@@ -226,8 +230,8 @@ pub fn render_item(
                 .{ prefix, connector, name_or(warp.name) },
             );
             try render_item(
-                writer,
                 allocator,
+                writer,
                 warp.child,
                 child_prefix,
                 true,
@@ -247,8 +251,8 @@ pub fn render_item(
             try write_bounds(writer, transition.maybe_bounds_s, null);
             try writer.writeAll("\n");
             try render_children(
-                writer,
                 allocator,
+                writer,
                 transition.container.children,
                 child_prefix,
                 options,
@@ -260,8 +264,8 @@ pub fn render_item(
                 .{ prefix, connector, name_or(collection.name) },
             );
             try render_children(
-                writer,
                 allocator,
+                writer,
                 collection.children,
                 child_prefix,
                 options,
@@ -271,8 +275,8 @@ pub fn render_item(
 }
 
 fn render_children(
-    writer: *std.Io.Writer,
     allocator: std.mem.Allocator,
+    writer: *std.Io.Writer,
     children: []const Handle,
     prefix: []const u8,
     options: Options,
@@ -282,8 +286,8 @@ fn render_children(
         |child, i|
     {
         try render_item(
-            writer,
             allocator,
+            writer,
             child,
             prefix,
             i == children.len - 1,
@@ -295,8 +299,8 @@ fn render_children(
 /// A stack's line (named `default_name` if it has no name), its markers
 /// and its children.
 fn render_stack_node(
-    writer: *std.Io.Writer,
     allocator: std.mem.Allocator,
+    writer: *std.Io.Writer,
     stack: schema.Stack,
     default_name: []const u8,
     prefix: []const u8,
@@ -328,8 +332,8 @@ fn render_stack_node(
     );
     try render_markers(writer, stack.markers, node_lead, options);
     try render_children(
-        writer,
         allocator,
+        writer,
         stack.children,
         child_prefix,
         options,
@@ -406,8 +410,8 @@ fn write_bounds(
         },
     );
     switch (discrete.sample_rate_hz) {
-        .Integer => |rate| try writer.print("{d} hz)", .{rate}),
-        .Rational => |rate|
+        .integer => |rate| try writer.print("{d} hz)", .{rate}),
+        .rational => |rate|
             try writer.print(
                 "{d}/{d} hz)",
                 .{ rate.num, rate.den },
@@ -570,7 +574,7 @@ fn test_timeline(
                 .maybe_bounds_s = null,
                 .domain = .picture,
                 .maybe_discrete_partition = .{
-                    .sample_rate_hz = .{ .Integer = 24 },
+                    .sample_rate_hz = .{ .integer = 24 },
                 },
             },
             .maybe_metadata_json = metadata,
@@ -596,7 +600,7 @@ fn test_timeline(
             .name = "",
             .children = try allocator.dupe(Handle, &.{track}),
         },
-        .metadata_map = try std.json.parseFromSliceLeaky(
+        .maybe_metadata_map = try std.json.parseFromSliceLeaky(
             std.json.Value,
             allocator,
             "{\"own\": 1}",
@@ -618,15 +622,15 @@ fn expect_rendered(
     if (@TypeOf(content) == *schema.Collection)
     {
         try render_collection(
-            &out.writer,
             arena.allocator(),
+            &out.writer,
             content,
             options,
         );
     }
     else
     {
-        try render_timeline(&out.writer, arena.allocator(), content, options);
+        try render_timeline(arena.allocator(), &out.writer, content, options);
     }
     try std.testing.expectEqualStrings(expected, out.written());
 }

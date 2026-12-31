@@ -144,6 +144,8 @@ pub const ImageSequenceReference = struct {
         hold, // Hold last frame
         black, // Show black/transparent
 
+        /// Parse a missing-frame policy, defaulting to the error policy for
+        /// absent or unknown names.
         pub fn from_maybe_string(
             maybe_str: ?[]const u8,
         ) MissingFramePolicy
@@ -895,7 +897,7 @@ pub const Stack = struct {
         }
 
         // Otherwise, build the bounds from children
-        var bounds: ?opentime.ContinuousInterval = null;
+        var maybe_bounds: ?opentime.ContinuousInterval = null;
         for (self.children)
             |it|
         {
@@ -903,18 +905,18 @@ pub const Stack = struct {
                 (try it.spanning_topology(allocator)).input_bounds()
                 orelse return error.InvalidChildTopology
             );
-            if (bounds)
+            if (maybe_bounds)
                 |b|
             {
-                bounds = opentime.interval.extend(b, it_bound);
+                maybe_bounds = opentime.interval.extend(b, it_bound);
             }
             else
             {
-                bounds = it_bound;
+                maybe_bounds = it_bound;
             }
         }
 
-        if (bounds)
+        if (maybe_bounds)
             |b|
         {
             return try topology_m.Topology.init_affine(
@@ -953,10 +955,10 @@ pub const Stack = struct {
 /// A mapping of domain to a corresponding discrete partition for that domain
 pub const DiscretePartitionDomainMap = struct {
     /// Discrete Partition for the "picture" domain.
-    picture: ?sampling.SampleIndexGenerator,
+    maybe_picture: ?sampling.SampleIndexGenerator,
 
     /// Discrete Partition for the "audio" domain.
-    audio: ?sampling.SampleIndexGenerator,
+    maybe_audio: ?sampling.SampleIndexGenerator,
 
     // other: ?std.StringHashMapUnmanaged(sampling.SampleIndexGenerator) =
     // null,
@@ -966,8 +968,8 @@ pub const DiscretePartitionDomainMap = struct {
     ///   "Fireworks"
     /// no discrete partitions for any domains
     pub const no_discretizations: DiscretePartitionDomainMap = .{
-        .picture = null,
-        .audio = null,
+        .maybe_picture = null,
+        .maybe_audio = null,
         // .other = null,
 
     };
@@ -1005,7 +1007,7 @@ pub const Timeline = struct {
 
     /// Optional timeline-level metadata entries not attached to any clip,
     /// as a JSON object owned by this timeline (see json_metadata.zig).
-    metadata_map: ?std.json.Value = null,
+    maybe_metadata_map: ?std.json.Value = null,
 
     /// The internal temporal coordinate systems of the Timeline.
     pub const available_local_spaces: []const references.TemporalSpace = &.{
@@ -1027,7 +1029,7 @@ pub const Timeline = struct {
             m.deinit(allocator);
         }
         allocator.free(self.markers);
-        if (self.metadata_map)
+        if (self.maybe_metadata_map)
             |metadata|
         {
             json_metadata.deinit(allocator, metadata);
@@ -1106,7 +1108,7 @@ pub const Collection = struct {
     }
 };
 
-test "clip topology construction"
+test "Clip: construct the clip topology"
 {
     const allocator = std.testing.allocator;
 
@@ -1171,7 +1173,7 @@ test "clip topology construction"
     }
 }
 
-test "track topology construction"
+test "Track: construct the track topology"
 {
     const allocator = std.testing.allocator;
 
@@ -1206,7 +1208,7 @@ test "track topology construction"
     );
 }
 
-test "warp topology"
+test "Warp: construct the warp topology"
 {
     const allocator = std.testing.allocator;
 

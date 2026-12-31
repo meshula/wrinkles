@@ -41,6 +41,8 @@ pub fn ControlPointOf(
         /// (1, 1)
         pub const one = ControlPointType.init(.{ .in = 1, .out = 1 });
 
+        /// Convert the input and output coordinates to the point's ordinate
+        /// type.
         pub inline fn init(
             from: ControlPoint_InnerType,
         ) ControlPointType
@@ -232,6 +234,7 @@ pub fn ControlPointOf(
             );
         }
 
+        /// Write the input and output coordinates for diagnostic display.
         pub fn format(
             self: @This(),
             writer: *std.Io.Writer,
@@ -257,7 +260,7 @@ pub const ControlPoint_InnerType = ControlPointOf(
 );
 
 /// check equality between two control points
-pub fn expectControlPointEqual(
+pub fn expect_control_point_equal(
     lhs: ControlPoint,
     rhs: ControlPoint,
 ) !void
@@ -270,7 +273,7 @@ pub fn expectControlPointEqual(
             .{ lhs, rhs },
         );
 
-        try opentime.expectOrdinateEqual(@field(lhs, k), @field(rhs, k));
+        try opentime.expect_ordinate_equal(@field(lhs, k), @field(rhs, k));
     }
 }
 
@@ -282,7 +285,7 @@ test "ControlPoint: add"
 
     const result = ControlPoint.init(.{ .in = 20, .out = 0 });
 
-    try expectControlPointEqual(cp1.add(cp2), result);
+    try expect_control_point_equal(cp1.add(cp2), result);
 }
 
 test "ControlPoint: sub"
@@ -292,7 +295,7 @@ test "ControlPoint: sub"
 
     const result = ControlPoint.init(.{ .in = -20, .out = 20 });
 
-    try expectControlPointEqual(cp1.sub(cp2), result);
+    try expect_control_point_equal(cp1.sub(cp2), result);
 }
 
 test "ControlPoint: mul"
@@ -306,8 +309,8 @@ test "ControlPoint: mul"
 
     errdefer std.log.err("result: {any}\n", .{mul_implct});
 
-    try expectControlPointEqual(mul_direct, mul_implct);
-    try expectControlPointEqual(expected, mul_implct);
+    try expect_control_point_equal(mul_direct, mul_implct);
+    try expect_control_point_equal(expected, mul_implct);
 }
 
 test "distance: 345 triangle"

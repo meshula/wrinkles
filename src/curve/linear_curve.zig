@@ -41,6 +41,8 @@ pub fn LinearOf(
                 allocator.free(self.knots);
             }
 
+            /// Copy the monotonic curve into independently allocated knot
+            /// storage.
             pub fn clone(
                 self: @This(),
                 allocator: std.mem.Allocator,
@@ -123,6 +125,8 @@ pub fn LinearOf(
                 gt_output: usize,
             };
 
+            /// Find the knots bracketing an output, or null if no pair
+            /// brackets it.
             pub fn nearest_knot_indices_output(
                 self: @This(),
                 output_ord: ControlPointType.OrdinateType,
@@ -180,6 +184,8 @@ pub fn LinearOf(
                 return null;
             }
 
+            /// Find i such that input lies in [knots[i].in, knots[i + 1].in),
+            /// or null.
             pub fn nearest_smaller_knot_index_input(
                 self: @This(),
                 input_ord: ControlPointType.OrdinateType,
@@ -213,6 +219,7 @@ pub fn LinearOf(
                 return null;
             }
 
+            /// Classify the slope from the first and last knots.
             pub fn slope_kind(
                 self: @This(),
             ) SlopeKind
@@ -496,6 +503,7 @@ pub fn LinearOf(
                 return out;
             }
 
+            /// Write the monotonic curve's knots in order.
             pub fn format(
                 self: @This(),
                 writer: *std.Io.Writer,
@@ -717,6 +725,7 @@ pub fn LinearOf(
             allocator.free(self.knots);
         }
 
+        /// Copy the linear curve into independently allocated knot storage.
         pub fn clone(
             self: @This(),
             allocator: std.mem.Allocator,
@@ -727,6 +736,7 @@ pub fn LinearOf(
             };
         }
 
+        /// Serialize the curve to JSON. The caller frees the returned slice.
         pub fn debug_json_str(
             self: @This(),
             allocator: std.mem.Allocator,
@@ -839,18 +849,18 @@ test "Linear: extents"
 
     const bounds = crv.extents().?;
 
-    try opentime.expectOrdinateEqual(100, bounds[0].in);
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(100, bounds[0].in);
+    try opentime.expect_ordinate_equal(
         200,
         bounds[1].in,
     );
 
     const bounds_input = crv.extents_input().?;
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         100,
         bounds_input.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         200,
         bounds_input.end,
     );
@@ -923,11 +933,11 @@ test "Linear: proj_ident"
 
         try std.testing.expectEqual(@as(usize, 2), result.knots.len);
 
-        try opentime.expectOrdinateEqual(10, result.knots[0].in);
-        try opentime.expectOrdinateEqual(0, result.knots[0].out);
+        try opentime.expect_ordinate_equal(10, result.knots[0].in);
+        try opentime.expect_ordinate_equal(0, result.knots[0].out);
 
-        try opentime.expectOrdinateEqual(30, result.knots[1].in);
-        try opentime.expectOrdinateEqual(10, result.knots[1].out);
+        try opentime.expect_ordinate_equal(30, result.knots[1].in);
+        try opentime.expect_ordinate_equal(10, result.knots[1].out);
     }
 
     {
@@ -949,20 +959,20 @@ test "Linear: proj_ident"
 
         try std.testing.expectEqual(@as(usize, 2), result.knots.len);
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             opentime.Ordinate.init(90),
             result.knots[0].in,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             opentime.Ordinate.init(90),
             result.knots[0].out,
         );
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             opentime.Ordinate.init(95),
             result.knots[1].in,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             opentime.Ordinate.init(100),
             result.knots[1].out,
         );
@@ -1018,11 +1028,11 @@ test "Linear: projection_test - compose to identity"
     );
     defer result.deinit(allocator);
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         opentime.Ordinate.init(8),
         result.knots[1].in,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         opentime.Ordinate.init(8),
         result.knots[1].out,
     );
@@ -1031,7 +1041,7 @@ test "Linear: projection_test - compose to identity"
     while (x < 1)
         : (x += 0.1)
     {
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             opentime.Ordinate.init(x),
             try result.output_at_input(opentime.Ordinate.init(x)).ordinate(),
         );
@@ -1335,11 +1345,11 @@ test "Linear: Join ident -> held"
             orelse return error.NoExtents
         );
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             5,
             result_extents[0].out,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             5,
             result_extents[1].out,
         );
@@ -1419,11 +1429,11 @@ test "Linear: Join held -> non-ident"
             orelse return error.NoExtents
         );
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             10,
             result_extents[0].out,
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             10,
             result_extents[1].out,
         );
@@ -1645,7 +1655,7 @@ test "Linear: Monotonic Trimmed Output"
     }
 }
 
-test "Linear.Monotonic.SplitAtCriticalPoints"
+test "Linear: split_at_critical_points on a linearized Bezier curve"
 {
     const allocator = std.testing.allocator;
 
@@ -1678,7 +1688,7 @@ test "Linear.Monotonic.SplitAtCriticalPoints"
     }
 }
 
-test "Linear.Monotonic.split_at_each_input_ord"
+test "Linear.Monotonic: split_at_each_input_ord"
 {
     const allocator = std.testing.allocator;
 
@@ -1757,29 +1767,29 @@ test "Linear.Monotonic: nearest_knot_indices_output"
     const TestCase = struct {
         name: []const u8,
         pt: opentime.Ordinate.InnerType,
-        expected: ?Linear.Monotonic.NearestIndices,
+        maybe_expected: ?Linear.Monotonic.NearestIndices,
     };
 
     const tests = &[_]TestCase{
         .{
             .name = "between first two points",
             .pt = 3,
-            .expected = .{ .lt_output = 0, .gt_output = 1 },
+            .maybe_expected = .{ .lt_output = 0, .gt_output = 1 },
         },
         .{
             .name = "between second two points",
             .pt = 4.5,
-            .expected = .{ .lt_output = 1, .gt_output = 2 },
+            .maybe_expected = .{ .lt_output = 1, .gt_output = 2 },
         },
         .{
             .name = "no overlap before",
             .pt = -8.5,
-            .expected = null,
+            .maybe_expected = null,
         },
         .{
             .name = "no overlap after",
             .pt = 8.5,
-            .expected = null,
+            .maybe_expected = null,
         },
     };
 
@@ -1791,7 +1801,7 @@ test "Linear.Monotonic: nearest_knot_indices_output"
         );
 
         try std.testing.expectEqual(
-            t.expected,
+            t.maybe_expected,
             measured,
         );
     }
@@ -2032,7 +2042,7 @@ test "bezier_math: slope"
         },
     );
 
-    try opentime.expectOrdinateEqual(2, slope_between(start, end));
+    try opentime.expect_ordinate_equal(2, slope_between(start, end));
 }
 
 test "split: bug"
@@ -2064,11 +2074,11 @@ test "split: bug"
         allocator.free(split_curves);
     }
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         1,
         split_curves[0].knots[split_curves[0].knots.len - 1].in,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         1,
         split_curves[1].knots[0].in,
     );

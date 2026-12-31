@@ -90,12 +90,12 @@ pub fn ClipFile(
 {
     return struct {
         name: []const u8 = "",
-        bounds_s: ?bounds_m.FileBounds = null,
+        maybe_bounds_s: ?bounds_m.FileBounds = null,
         media: MediaReference,
         /// Key of the clip's metadata in the document's `metadata_map`.
-        metadata_hash: ?Hash = null,
+        maybe_metadata_hash: ?Hash = null,
         /// The clip's metadata stored inline instead.
-        metadata: ?Meta = null,
+        maybe_metadata: ?Meta = null,
         markers: []Marker = &.{},
     };
 }
@@ -103,9 +103,9 @@ pub fn ClipFile(
 /// A media reference as written: bounds in file form.
 pub const MediaReferenceFile = struct {
     data_reference: schema.MediaDataReference,
-    bounds_s: ?bounds_m.FileBounds = null,
+    maybe_bounds_s: ?bounds_m.FileBounds = null,
     domain: Domain,
-    discrete_partition: ?sampling.SampleIndexGenerator = null,
+    maybe_discrete_partition: ?sampling.SampleIndexGenerator = null,
     interpolating: schema.ResamplingBehavior = .default_from_domain,
 };
 
@@ -120,8 +120,8 @@ pub fn MarkerFile(
         marked_range: opentime.ContinuousInterval,
         color: schema.MarkerColor = .red,
         comment: []const u8 = "",
-        metadata_hash: ?Hash = null,
-        metadata: ?Meta = null,
+        maybe_metadata_hash: ?Hash = null,
+        maybe_metadata: ?Meta = null,
     };
 }
 
@@ -133,7 +133,7 @@ pub fn TimelineFile(
 {
     return struct {
         name: []const u8 = "",
-        metadata_map: ?Map = null,
+        maybe_metadata_map: ?Map = null,
         tracks: Stack = .empty,
         discrete_space_partitions: Partitions = .no_discretizations,
         markers: []Marker = &.{},
@@ -167,6 +167,8 @@ pub fn WriteRulesFor(
         metadata_mode: MetadataMode,
         collector: metadata_map.Collector,
 
+        /// Map a Zig field to its serialized name, dropping a leading
+        /// `maybe_`.
         pub fn field_name(
             comptime name: []const u8,
         ) []const u8
@@ -176,6 +178,8 @@ pub fn WriteRulesFor(
 
         pub const omit_defaults = true;
 
+        /// Choose the serialized type for T using this writer's metadata hash
+        /// type.
         pub fn File(
             comptime T: type,
         ) type
@@ -183,6 +187,8 @@ pub fn WriteRulesFor(
             return FileType(T, std.json.Value, std.json.ObjectMap, Hash);
         }
 
+        /// Convert a schema value to its file representation and collect
+        /// referenced metadata.
         pub fn to_file(
             self: *Self,
             comptime T: type,
@@ -201,19 +207,19 @@ pub fn WriteRulesFor(
                 },
                 MediaReference => .{
                     .data_reference = value.data_reference,
-                    .bounds_s = try bounds_m.to_file(
+                    .maybe_bounds_s = try bounds_m.to_file(
                         value.maybe_bounds_s,
                         value.maybe_discrete_partition,
                         value.bounds_write_policy,
                     ),
                     .domain = value.domain,
-                    .discrete_partition = value.maybe_discrete_partition,
+                    .maybe_discrete_partition = value.maybe_discrete_partition,
                     .interpolating = value.interpolating,
                 },
                 Clip => clip_blk: {
                     var file: File(Clip) = .{
                         .name = value.name,
-                        .bounds_s = try bounds_m.to_file(
+                        .maybe_bounds_s = try bounds_m.to_file(
                             value.maybe_bounds_s,
                             value.media.maybe_discrete_partition,
                             value.bounds_write_policy,
@@ -236,9 +242,11 @@ pub fn WriteRulesFor(
                 },
                 Timeline => .{
                     .name = value.name,
-                    .metadata_map = (
+                    .maybe_metadata_map = (
                         if (self.metadata_mode == .no_metadata) null
-                        else metadata_map.own_entries(value.metadata_map)
+                        else metadata_map.own_entries(
+                            value.maybe_metadata_map,
+                        )
                     ),
                     .tracks = value.tracks,
                     .discrete_space_partitions = (
@@ -262,12 +270,12 @@ pub fn WriteRulesFor(
             switch (self.metadata_mode) {
                 .hash_reference => {
                     const key = try self.collector.add(json);
-                    file.metadata_hash = switch (Hash) {
+                    file.maybe_metadata_hash = switch (Hash) {
                         u64 => metadata_map.key_to_hash(key).?,
                         else => key,
                     };
                 },
-                .inline_metadata => file.metadata = json,
+                .inline_metadata => file.maybe_metadata = json,
                 .no_metadata => {},
             }
         }
@@ -312,6 +320,7 @@ pub fn ReadRulesFor(
             return self.resolver.allocator;
         }
 
+        /// Map a Zig field to the name expected in the input document.
         pub fn field_name(
             comptime name: []const u8,
         ) []const u8
@@ -321,6 +330,8 @@ pub fn ReadRulesFor(
 
         pub const omit_defaults = true;
 
+        /// Select the input representation for T, including the root metadata
+        /// map.
         pub fn File(
             comptime T: type,
         ) type
@@ -332,6 +343,8 @@ pub fn ReadRulesFor(
             return FileType(T, Meta, Map, Hash);
         }
 
+        /// Reconstruct a schema value and resolve its metadata according to
+        /// the read filter.
         pub fn from_file(
             self: *Self,
             comptime T: type,
@@ -371,25 +384,29 @@ pub fn ReadRulesFor(
                 MediaReference => .{
                     .data_reference = file.data_reference,
                     .maybe_bounds_s = try bounds_m.from_file(
-                        file.bounds_s,
-                        file.discrete_partition,
+                        file.maybe_bounds_s,
+                        file.maybe_discrete_partition,
                     ),
-                    .bounds_write_policy = bounds_m.policy_of(file.bounds_s),
+                    .bounds_write_policy = bounds_m.policy_of(
+                        file.maybe_bounds_s,
+                    ),
                     .domain = file.domain,
-                    .maybe_discrete_partition = file.discrete_partition,
+                    .maybe_discrete_partition = file.maybe_discrete_partition,
                     .interpolating = file.interpolating,
                 },
                 Clip => .{
                     .name = file.name,
                     .maybe_bounds_s = try bounds_m.from_file(
-                        file.bounds_s,
+                        file.maybe_bounds_s,
                         file.media.maybe_discrete_partition,
                     ),
-                    .bounds_write_policy = bounds_m.policy_of(file.bounds_s),
+                    .bounds_write_policy = bounds_m.policy_of(
+                        file.maybe_bounds_s,
+                    ),
                     .media = file.media,
                     .maybe_metadata_json = try self.metadata(
-                        file.metadata_hash,
-                        file.metadata,
+                        file.maybe_metadata_hash,
+                        file.maybe_metadata,
                     ),
                     .markers = file.markers,
                 },
@@ -399,8 +416,8 @@ pub fn ReadRulesFor(
                     .color = file.color,
                     .comment = file.comment,
                     .maybe_metadata_json = try self.metadata(
-                        file.metadata_hash,
-                        file.metadata,
+                        file.maybe_metadata_hash,
+                        file.maybe_metadata,
                     ),
                 },
                 Timeline => .{
@@ -408,9 +425,9 @@ pub fn ReadRulesFor(
                     .tracks = file.tracks,
                     .discrete_space_partitions = file.discrete_space_partitions,
                     .markers = file.markers,
-                    .metadata_map = (
+                    .maybe_metadata_map = (
                         if (skip) null
-                        else if (file.metadata_map)
+                        else if (file.maybe_metadata_map)
                             |obj|
                             std.json.Value{ .object = obj }
                         else

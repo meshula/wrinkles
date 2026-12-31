@@ -54,6 +54,8 @@ pub fn varint_len(
     return result;
 }
 
+/// Write an unsigned integer in seven-bit groups, least significant group
+/// first.
 pub fn write_varint(
     writer: *std.Io.Writer,
     value: u64,
@@ -77,6 +79,7 @@ pub fn zigzag_encode(
     return @bitCast((value << 1) ^ (value >> 63));
 }
 
+/// Recover a signed integer from its unsigned ZigZag representation.
 pub fn zigzag_decode(
     value: u64,
 ) i64
@@ -86,6 +89,7 @@ pub fn zigzag_decode(
     return half ^ sign;
 }
 
+/// ZigZag-encode a signed integer and write it as a varint.
 pub fn write_zigzag(
     writer: *std.Io.Writer,
     value: i64,
@@ -94,6 +98,8 @@ pub fn write_zigzag(
     try write_varint(writer, zigzag_encode(value));
 }
 
+/// Write the eight bytes of the floating-point bit pattern in little-endian
+/// order.
 pub fn write_f64(
     writer: *std.Io.Writer,
     value: f64,
@@ -164,6 +170,7 @@ pub const Reader = struct {
     pos: usize = 0,
     depth: u16 = 0,
 
+    /// Start reading at the beginning of a borrowed byte slice.
     pub fn init(
         data: []const u8,
     ) Reader
@@ -171,6 +178,7 @@ pub const Reader = struct {
         return .{ .data = data };
     }
 
+    /// Count the unread bytes in the current slice.
     pub fn remaining(
         self: Reader,
     ) usize
@@ -178,6 +186,7 @@ pub const Reader = struct {
         return self.data.len - self.pos;
     }
 
+    /// Report whether the reader has consumed the entire slice.
     pub fn at_end(
         self: Reader,
     ) bool
@@ -196,6 +205,7 @@ pub const Reader = struct {
         }
     }
 
+    /// Consume one byte or fail if the input is exhausted.
     pub fn read_byte(
         self: *Reader,
     ) ReadError!u8
@@ -209,6 +219,8 @@ pub const Reader = struct {
         return result;
     }
 
+    /// Decode an unsigned varint, rejecting overflow and unterminated
+    /// encodings.
     pub fn read_varint(
         self: *Reader,
     ) ReadError!u64
@@ -238,6 +250,8 @@ pub const Reader = struct {
         return error.InvalidVarint;
     }
 
+    /// Read a varint and reverse its ZigZag encoding to recover a signed
+    /// integer.
     pub fn read_zigzag(
         self: *Reader,
     ) ReadError!i64
@@ -245,6 +259,7 @@ pub const Reader = struct {
         return zigzag_decode(try self.read_varint());
     }
 
+    /// Read eight little-endian bytes as a floating-point bit pattern.
     pub fn read_f64(
         self: *Reader,
     ) ReadError!f64
@@ -321,6 +336,7 @@ pub const Reader = struct {
         self.depth += 1;
     }
 
+    /// Balance a successful enter call by decrementing the nesting depth.
     pub fn leave(
         self: *Reader,
     ) void

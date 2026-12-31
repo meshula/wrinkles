@@ -138,14 +138,14 @@ pub fn ProjectionBuilder(
 
             // Assemble the components
             //////////////////////
-            const start_or_end = enum(u1) { start, end };
+            const StartOrEnd = enum(u1) { start, end };
 
             // to sort and split the intervals
             var unsorted_vertices: std.MultiArrayList(
                 struct {
                     ordinate: opentime.Ordinate,
                     interval_index: NodeIndex,
-                    kind: start_or_end,
+                    kind: StartOrEnd,
                 },
             ) = .empty;
             defer unsorted_vertices.deinit(allocator_arena);
@@ -260,6 +260,10 @@ pub fn ProjectionBuilder(
                 struct {
                     ordinates: []opentime.Ordinate,
 
+                    // zfw: allow snake-case
+                    /// Order vertices by time for
+                    /// std.MultiArrayList.sortUnstable, which requires this
+                    /// method name.
                     pub fn lessThan(
                         ctx: @This(),
                         a_index: NodeIndex,
@@ -278,7 +282,7 @@ pub fn ProjectionBuilder(
                 struct {
                     ordinate: opentime.Ordinate,
                     indices: []NodeIndex,
-                    kind: []start_or_end,
+                    kind: []StartOrEnd,
                 },
             ) = .empty;
             try cut_points.ensureTotalCapacity(
@@ -298,7 +302,7 @@ pub fn ProjectionBuilder(
             var current_intervals: std.MultiArrayList(
                 struct {
                     index: NodeIndex,
-                    kind: start_or_end,
+                    kind: StartOrEnd,
                 },
             ) = .empty;
 
@@ -521,6 +525,8 @@ pub fn ProjectionBuilder(
             self.cache.deinit(allocator);
         }
 
+        /// Build a projection from the source to a named destination in its
+        /// subtree.
         pub fn projection_operator_to(
             self: @This(),
             allocator: std.mem.Allocator,
@@ -592,6 +598,8 @@ pub fn ProjectionBuilder(
             return result;
         }
 
+        /// Build a projection from the source to a destination identified by
+        /// node index.
         pub fn projection_operator_to_index(
             self: @This(),
             allocator: std.mem.Allocator,
@@ -653,6 +661,8 @@ pub fn ProjectionBuilder(
             };
         }
 
+        /// Write the timeline bounds and up to the first 100 interval
+        /// mappings.
         pub fn format(
             self: @This(),
             writer: *std.Io.Writer,
@@ -941,6 +951,7 @@ pub fn ProjectionBuilder(
             };
         }
 
+        /// Resolve a mapping's destination node to its space reference.
         pub fn space_from_mapping_index(
             self: @This(),
             mapping_index: usize,
@@ -955,6 +966,7 @@ pub fn ProjectionBuilder(
         const SingleSourceTopologyCache = struct {
             items: []?topology_m.Topology,
 
+            /// Allocate one initially empty topology slot per tree node.
             pub fn init(
                 allocator: std.mem.Allocator,
                 tree: TreeType,

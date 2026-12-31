@@ -5,13 +5,13 @@ const std = @import("std");
 const control_point = @import("control_point.zig");
 const bezier_curve = @import("bezier_curve.zig");
 const linear_curve = @import("linear_curve.zig");
-const epsilon = @import("epsilon.zig").epsilon;
 const opentime = @import("opentime");
 
 const U_TYPE = bezier_curve.U_TYPE;
 
 const ALWAYS_USE_DUALS_FINDU = false;
 
+/// Interpolate the output linearly between two control points at input `t`.
 pub fn output_at_input_between(
     t: opentime.Ordinate,
     fst: control_point.ControlPoint,
@@ -22,6 +22,7 @@ pub fn output_at_input_between(
     return opentime.lerp(u, fst.out, snd.out);
 }
 
+/// Interpolate the input linearly between two control points at output `v`.
 pub fn input_at_output_between(
     v: opentime.Ordinate,
     fst: control_point.ControlPoint,
@@ -33,6 +34,7 @@ pub fn input_at_output_between(
 }
 
 // dual variety
+/// Reduce four dual control points to three by interpolating adjacent pairs.
 pub fn segment_reduce4_dual(
     u: opentime.Dual_Ord,
     segment: [4]control_point.Dual_CP,
@@ -46,6 +48,7 @@ pub fn segment_reduce4_dual(
     };
 }
 
+/// Reduce the first three dual points to two, preserving their derivatives.
 pub fn segment_reduce3_dual(
     u: opentime.Dual_Ord,
     segment: [4]control_point.Dual_CP,
@@ -59,6 +62,7 @@ pub fn segment_reduce3_dual(
     };
 }
 
+/// Interpolate the first two dual points and zero the unused slots.
 pub fn segment_reduce2_dual(
     u: opentime.Dual_Ord,
     segment: [4]control_point.Dual_CP,
@@ -72,6 +76,7 @@ pub fn segment_reduce2_dual(
     };
 }
 
+/// Perform one de Casteljau step from four control points to three.
 pub fn segment_reduce4(
     u: opentime.Ordinate,
     segment: bezier_curve.Bezier.Segment,
@@ -85,6 +90,7 @@ pub fn segment_reduce4(
     };
 }
 
+/// Interpolate the first three control points to produce two points.
 pub fn segment_reduce3(
     u: opentime.Ordinate,
     segment: bezier_curve.Bezier.Segment,
@@ -98,6 +104,7 @@ pub fn segment_reduce3(
     };
 }
 
+/// Interpolate the first two points into p0 and zero the remaining points.
 pub fn segment_reduce2(
     u: opentime.Ordinate,
     segment: bezier_curve.Bezier.Segment,
@@ -111,7 +118,7 @@ pub fn segment_reduce2(
     };
 }
 
-// evaluate a 1d bezier whose first point is 0.
+/// Evaluate a scalar cubic Bezier whose first control value is zero.
 pub fn _bezier0(
     unorm: opentime.Ordinate,
     p2: opentime.Ordinate,
@@ -150,6 +157,7 @@ pub fn _bezier0(
     //     - (p1 * zmo3);
 }
 
+/// Evaluate a zero-start cubic Bezier using dual arithmetic.
 pub fn _bezier0_dual(
     unorm: opentime.Dual_Ord,
     p2: opentime.Ordinate,
@@ -508,7 +516,9 @@ test "bezier_math: actual_order: cubic"
     );
 }
 
-pub fn findU_dual3(
+/// Invert a zero-start cubic and track the parameter derivative with respect
+/// to x.
+pub fn find_u_dual3(
     x_ord_in: opentime.Ordinate,
     p1_ord: opentime.Ordinate,
     p2_ord: opentime.Ordinate,
@@ -666,7 +676,7 @@ pub fn findU_dual3(
 /// Given x in the interval [p0, p3], and a monotonically nondecreasing
 /// 1-D Bezier bezier_curve, B(u), with control points (p0, p1, p2, p3), find
 /// u so that B(u) == x.
-pub fn findU(
+pub fn find_u(
     x: opentime.Ordinate,
     p0: opentime.Ordinate,
     p1: opentime.Ordinate,
@@ -676,7 +686,7 @@ pub fn findU(
 {
     if (ALWAYS_USE_DUALS_FINDU)
     {
-        return findU_dual(x, p0, p1, p2, p3).r.as(U_TYPE);
+        return find_u_dual(x, p0, p1, p2, p3).r.as(U_TYPE);
     }
     else
     {
@@ -684,7 +694,8 @@ pub fn findU(
     }
 }
 
-pub fn findU_dual(
+/// Invert a cubic after translating its first control value to zero.
+pub fn find_u_dual(
     x: opentime.Ordinate,
     p0: opentime.Ordinate,
     p1: opentime.Ordinate,
@@ -692,7 +703,7 @@ pub fn findU_dual(
     p3: opentime.Ordinate,
 ) opentime.Dual_Ord
 {
-    return findU_dual3(x.sub(p0), p1.sub(p0), p2.sub(p0), p3.sub(p0));
+    return find_u_dual3(x.sub(p0), p1.sub(p0), p2.sub(p0), p3.sub(p0));
 }
 
 test "bezier_math: opentime.lerp"
@@ -700,15 +711,21 @@ test "bezier_math: opentime.lerp"
     const fst = control_point.ControlPoint.init(.{ .in = 0, .out = 0 });
     const snd = control_point.ControlPoint.init(.{ .in = 1, .out = 1 });
 
-    try opentime.expectOrdinateEqual(0, opentime.lerp(0, fst, snd).out);
-    try opentime.expectOrdinateEqual(0.25, opentime.lerp(0.25, fst, snd).out);
-    try opentime.expectOrdinateEqual(0.5, opentime.lerp(0.5, fst, snd).out);
-    try opentime.expectOrdinateEqual(0.75, opentime.lerp(0.75, fst, snd).out);
+    try opentime.expect_ordinate_equal(0, opentime.lerp(0, fst, snd).out);
+    try opentime.expect_ordinate_equal(
+        0.25,
+        opentime.lerp(0.25, fst, snd).out,
+    );
+    try opentime.expect_ordinate_equal(0.5, opentime.lerp(0.5, fst, snd).out);
+    try opentime.expect_ordinate_equal(
+        0.75,
+        opentime.lerp(0.75, fst, snd).out,
+    );
 
-    try opentime.expectOrdinateEqual(0, opentime.lerp(0, fst, snd).in);
-    try opentime.expectOrdinateEqual(0.25, opentime.lerp(0.25, fst, snd).in);
-    try opentime.expectOrdinateEqual(0.5, opentime.lerp(0.5, fst, snd).in);
-    try opentime.expectOrdinateEqual(0.75, opentime.lerp(0.75, fst, snd).in);
+    try opentime.expect_ordinate_equal(0, opentime.lerp(0, fst, snd).in);
+    try opentime.expect_ordinate_equal(0.25, opentime.lerp(0.25, fst, snd).in);
+    try opentime.expect_ordinate_equal(0.5, opentime.lerp(0.5, fst, snd).in);
+    try opentime.expect_ordinate_equal(0.75, opentime.lerp(0.75, fst, snd).in);
 
     // dual opentime.lerp test
     {
@@ -718,9 +735,9 @@ test "bezier_math: opentime.lerp"
 
         const measured = opentime.lerp(d_u, p1, p2);
 
-        try opentime.expectOrdinateEqual(12.5, measured.r);
+        try opentime.expect_ordinate_equal(12.5, measured.r);
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             10.0,
             measured.i,
         );
@@ -728,25 +745,25 @@ test "bezier_math: opentime.lerp"
         // a * ((-u) + 1) + (b * u)
         const algebraic = (((d_u.neg().add(1)).mul(p1)).add(d_u.mul(p2)));
 
-        try opentime.expectOrdinateEqual(algebraic.r, measured.r);
+        try opentime.expect_ordinate_equal(algebraic.r, measured.r);
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             algebraic.i,
             measured.i,
         );
 
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             10.0,
             algebraic.i,
         );
     }
 }
 
-test "bezier_math: findU"
+test "bezier_math: find_u"
 {
-    try opentime.util.expectApproxEql(
+    try opentime.util.expect_approx_eql(
         0.0,
-        findU(
+        find_u(
             opentime.Ordinate.init(0),
             opentime.Ordinate.init(0),
             opentime.Ordinate.init(1),
@@ -754,10 +771,10 @@ test "bezier_math: findU"
             opentime.Ordinate.init(3),
         ),
     );
-    // oopentime.expectOrdinateEqual mped in u
-    try opentime.util.expectApproxEql(
+    // oopentime.expect_ordinate_equal mped in u
+    try opentime.util.expect_approx_eql(
         0,
-        findU(
+        find_u(
             opentime.Ordinate.init(-1),
             opentime.Ordinate.init(0),
             opentime.Ordinate.init(1),
@@ -765,9 +782,9 @@ test "bezier_math: findU"
             opentime.Ordinate.init(3),
         ),
     );
-    try opentime.util.expectApproxEql(
+    try opentime.util.expect_approx_eql(
         1,
-        findU(
+        find_u(
             opentime.Ordinate.init(4),
             opentime.Ordinate.init(0),
             opentime.Ordinate.init(1),
@@ -794,7 +811,7 @@ test "bezier_math: _bezier0 matches _bezier0_dual"
             : (x = x.add(0.01))
         {
             errdefer std.log.err("Error on loop: {f}\n", .{x});
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 _bezier0(x, t1, t2, t3),
                 _bezier0_dual(
                     .{ .r = x, .i = opentime.Ordinate.one },
@@ -807,7 +824,7 @@ test "bezier_math: _bezier0 matches _bezier0_dual"
     }
 }
 
-test "bezier_math: findU_dual matches findU"
+test "bezier_math: find_u_dual matches find_u"
 {
     const t0 = opentime.Ordinate.init(0);
     const t1 = opentime.Ordinate.init(1);
@@ -820,38 +837,38 @@ test "bezier_math: findU_dual matches findU"
 
     try std.testing.expectEqual(
         opentime.Ordinate.init(0),
-        findU_dual(t0, t0, t1, t2, t3).r,
+        find_u_dual(t0, t0, t1, t2, t3).r,
     );
     try std.testing.expectEqual(
         opentime.Ordinate.init(1.0 / 6.0),
-        findU_dual(t05, t0, t1, t2, t3).r,
+        find_u_dual(t05, t0, t1, t2, t3).r,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         opentime.Ordinate.init(1.0 / 3.0),
-        findU_dual(t0, t0, t1, t2, t3).i,
+        find_u_dual(t0, t0, t1, t2, t3).i,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         opentime.Ordinate.init(1.0 / 3.0),
-        findU_dual(t05, t0, t1, t2, t3).i,
+        find_u_dual(t05, t0, t1, t2, t3).i,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         opentime.Ordinate.init(0),
-        findU_dual(t1_n, t1_n, t0, t1, t2).r,
+        find_u_dual(t1_n, t1_n, t0, t1, t2).r,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         opentime.Ordinate.init(1.0 / 6.0),
-        findU_dual(t05_n, t1_n, t0, t1, t2).r,
+        find_u_dual(t05_n, t1_n, t0, t1, t2).r,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         opentime.Ordinate.init(1.0 / 3.0),
-        findU_dual(t0, t1_n, t0, t1, t2).i,
+        find_u_dual(t0, t1_n, t0, t1, t2).i,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         opentime.Ordinate.init(1.0 / 3.0),
-        findU_dual(t05_n, t1_n, t0, t1, t2).i,
+        find_u_dual(t05_n, t1_n, t0, t1, t2).i,
     );
 
     {
@@ -859,7 +876,8 @@ test "bezier_math: findU_dual matches findU"
             .{ 0.0, 1.0, 2.0, 3.0 },
         };
 
-        // sweep values in range and make sure that findU and findU_dual match
+        // sweep values in range and make sure that find_u and find_u_dual
+        // match
         for (test_data)
             |t|
         {
@@ -868,15 +886,15 @@ test "bezier_math: findU_dual matches findU"
                 : (x += 0.01)
             {
                 errdefer std.log.err("Error on loop: {}\n", .{x});
-                try opentime.expectOrdinateEqual(
-                    findU(
+                try opentime.expect_ordinate_equal(
+                    find_u(
                         opentime.Ordinate.init(x),
                         opentime.Ordinate.init(t[0]),
                         opentime.Ordinate.init(t[1]),
                         opentime.Ordinate.init(t[2]),
                         opentime.Ordinate.init(t[3]),
                     ),
-                    findU_dual(
+                    find_u_dual(
                         opentime.Ordinate.init(x),
                         opentime.Ordinate.init(t[0]),
                         opentime.Ordinate.init(t[1]),
@@ -889,9 +907,9 @@ test "bezier_math: findU_dual matches findU"
     }
 
     // out of range values are clamped in u
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0,
-        findU_dual(
+        find_u_dual(
             opentime.Ordinate.init(-1),
             opentime.Ordinate.init(0),
             opentime.Ordinate.init(1),
@@ -899,9 +917,9 @@ test "bezier_math: findU_dual matches findU"
             opentime.Ordinate.init(3),
         ).r,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         1,
-        findU_dual(
+        find_u_dual(
             opentime.Ordinate.init(4),
             opentime.Ordinate.init(0),
             opentime.Ordinate.init(1),
@@ -920,11 +938,11 @@ test "bezier_math: dydx matches expected at endpoints"
         .p3 = control_point.ControlPoint.init(.{ .in = 1, .out = 0 }),
     };
 
-    const test_data = struct {
+    const TestData = struct {
         r: opentime.Ordinate.InnerType,
         e_dydu: opentime.Ordinate.InnerType,
     };
-    const tests = [_]test_data{
+    const tests = [_]TestData{
         .{
             .r = 0.0,
             .e_dydu = 0.0,
@@ -958,7 +976,7 @@ test "bezier_math: dydx matches expected at endpoints"
         const u_zero_dual = seg.eval_at_dual(
             .{ .r = opentime.Ordinate.init(t.r), .i = opentime.Ordinate.one },
         );
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             opentime.Ordinate.init(t.e_dydu),
             u_zero_dual.i.in,
         );
@@ -966,18 +984,18 @@ test "bezier_math: dydx matches expected at endpoints"
 
     const x_zero_dual = seg.output_at_input_dual(seg.p0.in);
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         seg.p0.out,
         x_zero_dual.r.out,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         seg.p1.in.sub(seg.p0.in),
         x_zero_dual.i.in,
     );
 }
 
-test "bezier_math: findU for upside down u"
+test "bezier_math: find_u for upside down u"
 {
     const seg = bezier_curve.Bezier.Segment.init_f32(
         .{
@@ -988,24 +1006,24 @@ test "bezier_math: findU for upside down u"
         },
     );
 
-    const u_zero_dual = seg.findU_input_dual(seg.p0.in);
-    try opentime.expectOrdinateEqual(0, u_zero_dual.r);
+    const u_zero_dual = seg.find_u_input_dual(seg.p0.in);
+    try opentime.expect_ordinate_equal(0, u_zero_dual.r);
 
     const half_x = opentime.lerp(0.5, seg.p0.in, seg.p3.in);
-    const u_half_dual = seg.findU_input_dual(half_x);
+    const u_half_dual = seg.find_u_input_dual(half_x);
 
     // u_half_dual = (u, du/dx)
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.5,
         u_half_dual.r,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         1.0,
         u_half_dual.i,
     );
 
-    const u_one_dual = seg.findU_input_dual(seg.p3.in);
-    try opentime.expectOrdinateEqual(1, u_one_dual.r);
+    const u_one_dual = seg.find_u_input_dual(seg.p3.in);
+    try opentime.expect_ordinate_equal(1, u_one_dual.r);
 }
 
 test "bezier_math: derivative at 0 for linear bezier_curve"
@@ -1042,32 +1060,38 @@ test "bezier_math: derivative at 0 for linear bezier_curve"
             opentime.Dual_Ord.init_ri(0.5, 1),
         );
 
-        try opentime.expectOrdinateEqual(u_zero_dual.i.in, u_half_dual.i.in);
-        try opentime.expectOrdinateEqual(u_zero_dual.i.out, u_half_dual.i.out);
+        try opentime.expect_ordinate_equal(u_zero_dual.i.in, u_half_dual.i.in);
+        try opentime.expect_ordinate_equal(
+            u_zero_dual.i.out,
+            u_half_dual.i.out,
+        );
     }
 
-    // findU dual comparison
+    // find_u dual comparison
     {
-        const u_zero_dual = seg_0.findU_input_dual(seg_0.p0.in);
-        const u_third_dual = seg_0.findU_input_dual(seg_0.p1.in);
-        const u_one_dual = seg_0.findU_input_dual(seg_0.p3.in);
+        const u_zero_dual = seg_0.find_u_input_dual(seg_0.p0.in);
+        const u_third_dual = seg_0.find_u_input_dual(seg_0.p1.in);
+        const u_one_dual = seg_0.find_u_input_dual(seg_0.p3.in);
 
         // known 0 values
-        try opentime.expectOrdinateEqual(0, u_zero_dual.r);
-        try opentime.expectOrdinateEqual(1, u_one_dual.r);
+        try opentime.expect_ordinate_equal(0, u_zero_dual.r);
+        try opentime.expect_ordinate_equal(1, u_one_dual.r);
 
         // derivative should be the same
-        try opentime.expectOrdinateEqual(1, u_zero_dual.i);
-        try opentime.expectOrdinateEqual(1, u_third_dual.i);
-        try opentime.expectOrdinateEqual(1, u_one_dual.i);
+        try opentime.expect_ordinate_equal(1, u_zero_dual.i);
+        try opentime.expect_ordinate_equal(1, u_third_dual.i);
+        try opentime.expect_ordinate_equal(1, u_one_dual.i);
     }
 
     {
         const x_zero_dual = seg_0.output_at_input_dual(crv.segments[0].p0.in);
         const x_third_dual = seg_0.output_at_input_dual(crv.segments[0].p1.in);
 
-        try opentime.expectOrdinateEqual(x_zero_dual.i.in, x_third_dual.i.in);
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
+            x_zero_dual.i.in,
+            x_third_dual.i.in,
+        );
+        try opentime.expect_ordinate_equal(
             x_zero_dual.i.out,
             x_third_dual.i.out,
         );
@@ -1251,7 +1275,7 @@ test "bezier_math: normalize_to_screen_coords"
 //         );
 //
 //         // A * A-1 => 1
-//         try expectApproxEql(idntity_p, inverse_p);
+//         try expect_approx_eql(idntity_p, inverse_p);
 //     }
 // }
 // test "invert negative slope linear"
@@ -1314,12 +1338,12 @@ test "bezier_math: normalize_to_screen_coords"
 //             .{t, forward_p, double__p}
 //         );
 //
-//         try expectApproxEql(forward_p, double__p);
+//         try expect_approx_eql(forward_p, double__p);
 //
 //         // A * A-1 => 1
 //         // const inverse_p = try
 // inverse_crv_lin.output_at_input(forward_p);
-//         // try expectApproxEql(t, inverse_p);
+//         // try expect_approx_eql(t, inverse_p);
 //     }
 // }
 // test "BezierMath: invert linear complicated bezier_curve"
@@ -1480,20 +1504,20 @@ test "bezier_math: BezierMath: rescaled parameter"
 
     const start_extents = crv.extents();
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         opentime.Ordinate.init(-0.5),
         start_extents[0].in,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         opentime.Ordinate.init(0.5),
         start_extents[1].in,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         opentime.Ordinate.init(-0.5),
         start_extents[0].out,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         opentime.Ordinate.init(0.5),
         start_extents[1].out,
     );
@@ -1510,66 +1534,9 @@ test "bezier_math: BezierMath: rescaled parameter"
 
     const end_extents = result.extents();
 
-    try opentime.expectOrdinateEqual(100, end_extents[0].in);
-    try opentime.expectOrdinateEqual(200, end_extents[1].in);
+    try opentime.expect_ordinate_equal(100, end_extents[0].in);
+    try opentime.expect_ordinate_equal(200, end_extents[1].in);
 
-    try opentime.expectOrdinateEqual(0, end_extents[0].out);
-    try opentime.expectOrdinateEqual(10, end_extents[1].out);
+    try opentime.expect_ordinate_equal(0, end_extents[0].out);
+    try opentime.expect_ordinate_equal(10, end_extents[1].out);
 }
-// TODO: remove this test
-// test "inverted: invert bezier"
-// {
-//     var identity_seg = [_]bezier_curve.Bezier.Segment{
-//         bezier_curve.Bezier.Segment.init_identity(-3, 1),
-//     };
-//     const identity_crv:bezier_curve.Bezier = .{
-//         .segments = &identity_seg
-//     };
-//
-//     const a2b_crv = try bezier_curve.read_curve_json(
-//         "curves/scurve.curve.json",
-//         std.testing.allocator,
-//     );
-//     defer a2b_crv.deinit(std.testing.allocator);
-//     const b2a_lin = try inverted_bezier(
-//         std.testing.allocator,
-//         a2b_crv,
-//     );
-//     defer b2a_lin.deinit(std.testing.allocator);
-//
-//     var t_a :f32 = -0.5;
-//     while (t_a<0.5 - generic_curve.EPSILON)
-//         : (t_a += 0.01)
-//     {
-//         errdefer std.log.err(
-//             "[t_a: {any}]",
-//             .{t_a}
-//         );
-//         const t_a_computed = try identity_crv.output_at_input(t_a);
-//         try expectApproxEql(t_a, t_a_computed);
-//
-//         errdefer std.log.err(
-//             " ident: {any}",
-//             .{t_a_computed}
-//         );
-//
-//         const p_b = try a2b_crv.output_at_input(t_a);
-//         errdefer std.log.err(
-//             " forwd: {any}",
-//             .{p_b}
-//         );
-//
-//         const p_a = try b2a_lin.output_at_input(p_b);
-//         errdefer std.log.err(
-//             " inv: {any}\n",
-//             .{p_a}
-//         );
-//
-//         // A * A-1 => 1
-//         try std.testing.expectApproxEqAbs(
-//             t_a_computed,
-//             p_a,
-//             generic_curve.EPSILON * 100,
-//         );
-//     }
-// }

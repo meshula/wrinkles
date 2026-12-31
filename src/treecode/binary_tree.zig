@@ -75,7 +75,7 @@ pub fn BinaryTree(
             /// information.
             code: treecode.Treecode,
             /// Index in the `.nodes` list of parent, if one is present
-            parent_index: ?NodeIndex = null,
+            maybe_parent_index: ?NodeIndex = null,
             /// Indices of children, if present
             child_indices: [2]?NodeIndex = .{ null, null },
         };
@@ -185,7 +185,7 @@ pub fn BinaryTree(
                 new_path_index,
             );
 
-            if (tree_data.parent_index)
+            if (tree_data.maybe_parent_index)
                 |parent_index|
             {
                 const parent_code = self.tree_data.items(.code)[parent_index];
@@ -196,17 +196,17 @@ pub fn BinaryTree(
                 child_indices[@intFromEnum(dir)] = new_path_index;
             }
 
-            if (tree_data.child_indices[@intFromEnum(treecode.l_or_r.left)])
+            if (tree_data.child_indices[@intFromEnum(treecode.LorR.left)])
                 |left_child|
             {
-                self.tree_data.items(.parent_index)[left_child] = (
+                self.tree_data.items(.maybe_parent_index)[left_child] = (
                     new_path_index
                 );
             }
-            if (tree_data.child_indices[@intFromEnum(treecode.l_or_r.right)])
+            if (tree_data.child_indices[@intFromEnum(treecode.LorR.right)])
                 |right_child|
             {
-                self.tree_data.items(.parent_index)[right_child] = (
+                self.tree_data.items(.maybe_parent_index)[right_child] = (
                     new_path_index
                 );
             }
@@ -236,7 +236,7 @@ pub fn BinaryTree(
             );
 
             // connect parent pointer
-            if (tree_data.parent_index)
+            if (tree_data.maybe_parent_index)
                 |parent_index|
             {
                 const parent_code = self.tree_data.items(.code)[parent_index];
@@ -499,6 +499,8 @@ pub fn BinaryTree(
             return result;
         }
 
+        /// Allocate the inclusive path from an ancestor to its descendant in
+        /// a sorted tree.
         pub fn path_assume_sorted(
             self: @This(),
             allocator: std.mem.Allocator,
@@ -508,7 +510,7 @@ pub fn BinaryTree(
         {
             const tree_slice = self.tree_data.slice();
             const codes = tree_slice.items(.code);
-            const parents = tree_slice.items(.parent_index);
+            const parents = tree_slice.items(.maybe_parent_index);
 
             const source_code = codes[source_index];
             const dest_code = codes[destination_index];
@@ -587,8 +589,9 @@ fn dbg_print(
 }
 
 const DummyNode = struct {
-    label: enum(u8) { A, B, C, D, E },
+    label: enum(u8) { a, b, c, d, e },
 
+    /// Write the test node's label using its enum tag.
     pub fn format(
         self: @This(),
         writer: *std.Io.Writer,
@@ -624,7 +627,7 @@ test "BinaryTree: build w/ dummy node type and test path"
     var tree: DummyTree = .empty;
     defer tree.deinit(allocator);
 
-    const d_a = DummyNode{ .label = .A };
+    const d_a = DummyNode{ .label = .a };
 
     const root_code: treecode.Treecode = .EMPTY;
 
@@ -636,7 +639,7 @@ test "BinaryTree: build w/ dummy node type and test path"
         },
     );
 
-    const d_b = DummyNode{ .label = .B };
+    const d_b = DummyNode{ .label = .b };
     var b_code = try root_code.clone(allocator);
     try b_code.append(
         allocator,
@@ -647,11 +650,11 @@ test "BinaryTree: build w/ dummy node type and test path"
         d_b,
         .{
             .code = b_code,
-            .parent_index = root_index,
+            .maybe_parent_index = root_index,
         },
     );
 
-    const d_c = DummyNode{ .label = .C };
+    const d_c = DummyNode{ .label = .c };
     var c_code = try b_code.clone(allocator);
     try c_code.append(
         allocator,
@@ -662,7 +665,7 @@ test "BinaryTree: build w/ dummy node type and test path"
         d_c,
         .{
             .code = c_code,
-            .parent_index = b_index,
+            .maybe_parent_index = b_index,
         },
     );
 
@@ -674,7 +677,7 @@ test "BinaryTree: build w/ dummy node type and test path"
     );
 
     // add e without a parent pointer
-    const d_e = DummyNode{ .label = .E };
+    const d_e = DummyNode{ .label = .e };
     var e_code = try d_code.clone(allocator);
     try e_code.append(
         allocator,
@@ -688,13 +691,13 @@ test "BinaryTree: build w/ dummy node type and test path"
         },
     );
 
-    const d_d = DummyNode{ .label = .D };
+    const d_d = DummyNode{ .label = .d };
     const d_index = try tree.put(
         allocator,
         d_d,
         .{
             .code = d_code,
-            .parent_index = b_index,
+            .maybe_parent_index = b_index,
             .child_indices = .{
                 null,
                 e_index,
@@ -707,19 +710,19 @@ test "BinaryTree: build w/ dummy node type and test path"
     try std.testing.expectEqual(
         e_index,
         tree.tree_data.items(.child_indices)[d_index][@intFromEnum(
-            treecode.l_or_r.right,
+            treecode.LorR.right,
         )],
     );
 
     {
-        const path_A_C = try tree.path(
+        const path_a_c = try tree.path(
             allocator,
             .{
                 .source = tree.map_node_to_index.get(d_a).?,
                 .destination = tree.map_node_to_index.get(d_c).?,
             },
         );
-        defer allocator.free(path_A_C);
+        defer allocator.free(path_a_c);
 
         try std.testing.expectEqualSlices(
             NodeIndex,
@@ -728,79 +731,79 @@ test "BinaryTree: build w/ dummy node type and test path"
                 b_index,
                 c_index,
             },
-            path_A_C,
+            path_a_c,
         );
     }
 
     {
-        const path_A_E = try tree.path(
+        const path_a_e = try tree.path(
             allocator,
             .{
                 .source = root_index,
                 .destination = e_index,
             },
         );
-        defer allocator.free(path_A_E);
+        defer allocator.free(path_a_e);
 
         try std.testing.expectEqualSlices(
             NodeIndex,
             &.{ root_index, b_index, d_index, e_index },
-            path_A_E,
+            path_a_e,
         );
     }
 
     {
-        const path_B_E = try tree.path(
+        const path_b_e = try tree.path(
             allocator,
             .{
                 .source = b_index,
                 .destination = e_index,
             },
         );
-        defer allocator.free(path_B_E);
+        defer allocator.free(path_b_e);
 
         try std.testing.expectEqualSlices(
             NodeIndex,
             &.{ b_index, d_index, e_index },
-            path_B_E,
+            path_b_e,
         );
     }
 
     // reverse the order of the endpoints
     {
-        const path_E_B = try tree.path(
+        const path_e_b = try tree.path(
             allocator,
             .{
                 .source = e_index,
                 .destination = b_index,
             },
         );
-        defer allocator.free(path_E_B);
+        defer allocator.free(path_e_b);
 
         try std.testing.expectEqualSlices(
             NodeIndex,
             &.{ e_index, d_index, b_index },
-            path_E_B,
+            path_e_b,
         );
     }
 
     // single node
     {
-        const path_E_E = try tree.path(
+        const path_e_e = try tree.path(
             allocator,
             .{
                 .source = e_index,
                 .destination = e_index,
             },
         );
-        defer allocator.free(path_E_E);
+        defer allocator.free(path_e_e);
 
         try std.testing.expectEqualSlices(
             NodeIndex,
             &.{
                 e_index,
             },
-            path_E_E,
+            path_e_e,
         );
     }
 

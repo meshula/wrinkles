@@ -49,7 +49,7 @@ test "otio: high level procedural test [clip][   gap    ][clip]"
             .maybe_bounds_s = null,
             .domain = .picture,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 24 },
+                .sample_rate_hz = .{ .integer = 24 },
                 .start_index = 10,
             },
         },
@@ -70,7 +70,7 @@ test "otio: high level procedural test [clip][   gap    ][clip]"
                 .end = .init(11),
             },
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 30 },
+                .sample_rate_hz = .{ .integer = 30 },
                 .start_index = 10,
             },
         },
@@ -95,11 +95,11 @@ test "otio: high level procedural test [clip][   gap    ][clip]"
         .name = "Example Timeline - high level procedural test",
         .discrete_space_partitions = .{
             .presentation = .{
-                .picture = .{
-                    .sample_rate_hz = .{ .Integer = 24 },
+                .maybe_picture = .{
+                    .sample_rate_hz = .{ .integer = 24 },
                     .start_index = 86400,
                 },
-                .audio = null,
+                .maybe_audio = null,
             },
         },
         .tracks = .{
@@ -447,7 +447,7 @@ test "otio: high level procedural test [clip][   gap    ][clip]"
     }
 }
 
-test "libsamplerate w/ high level test -- resample only"
+test "libsamplerate: resample audio without retiming"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -461,7 +461,7 @@ test "libsamplerate w/ high level test -- resample only"
             .domain = .picture,
             .maybe_bounds_s = T_INT_SIGNAL,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 48000 },
+                .sample_rate_hz = .{ .integer = 48000 },
                 .start_index = 0,
             },
             .data_reference = .{
@@ -492,11 +492,11 @@ test "libsamplerate w/ high level test -- resample only"
         .name = "Example Timeline - resample only test",
         .discrete_space_partitions = .{
             .presentation = .{
-                .audio = .{
-                    .sample_rate_hz = .{ .Integer = 44100 },
+                .maybe_audio = .{
+                    .sample_rate_hz = .{ .integer = 44100 },
                     .start_index = 86400,
                 },
-                .picture = null,
+                .maybe_picture = null,
             },
         },
         .tracks = .{
@@ -543,11 +543,11 @@ test "libsamplerate w/ high level test -- resample only"
 
     const pres_bounds = (tr_pres_to_cl_media_po.source_bounds().?);
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0,
         pres_bounds.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         T_ORD_SIGNAL_DURATION,
         pres_bounds.end,
     );
@@ -581,14 +581,14 @@ test "libsamplerate w/ high level test -- resample only"
         allocator,
         media_samples,
         tr_pres_to_cl_media_po.src_to_dst_topo,
-        tl.discrete_space_partitions.presentation.audio.?,
+        tl.discrete_space_partitions.presentation.maybe_audio.?,
         false,
     );
     defer cl_media_samples_for_tr_pres.deinit(allocator);
 
     // result should match the timeline's discrete info
     try std.testing.expectEqual(
-        tl.discrete_space_partitions.presentation.audio.?.sample_rate_hz,
+        tl.discrete_space_partitions.presentation.maybe_audio.?.sample_rate_hz,
         cl_media_samples_for_tr_pres.index_generator.sample_rate_hz,
     );
 
@@ -603,7 +603,7 @@ test "libsamplerate w/ high level test -- resample only"
     try std.testing.expect(cl_media_samples_for_tr_pres.buffer.len > 0);
 }
 
-test "libsamplerate w/ high level test.retime.interpolating"
+test "libsamplerate: retime audio with interpolation"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -618,7 +618,7 @@ test "libsamplerate w/ high level test.retime.interpolating"
             .maybe_bounds_s = T_INT_SIGNAL,
             .domain = .audio,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 48000 },
+                .sample_rate_hz = .{ .integer = 48000 },
                 .start_index = 0,
             },
             .data_reference = .{
@@ -665,10 +665,10 @@ test "libsamplerate w/ high level test.retime.interpolating"
         .name = "Example Timeline test.retime.interpolating",
         .discrete_space_partitions = .{
             .presentation = .{
-                .picture = null,
-                .audio = .{
+                .maybe_picture = null,
+                .maybe_audio = .{
                     // matches the media rate
-                    .sample_rate_hz = .{ .Integer = 48000 },
+                    .sample_rate_hz = .{ .integer = 48000 },
                     .start_index = 86400,
                 },
             },
@@ -737,14 +737,14 @@ test "libsamplerate w/ high level test.retime.interpolating"
         // way
         //        here.
         tl_pres_to_cl_media_po.src_to_dst_topo,
-        tl.discrete_space_partitions.presentation.audio.?,
+        tl.discrete_space_partitions.presentation.maybe_audio.?,
         false,
     );
     defer result.deinit(allocator);
 
     // result should match the timeline's discrete info
     try std.testing.expectEqual(
-        tl.discrete_space_partitions.presentation.audio.?.sample_rate_hz,
+        tl.discrete_space_partitions.presentation.maybe_audio.?.sample_rate_hz,
         result.index_generator.sample_rate_hz,
     );
 
@@ -770,7 +770,7 @@ test "libsamplerate w/ high level test.retime.interpolating"
 //
 // also: same stuff but with non-interpolating media
 
-test "libsamplerate w/ high level test.retime.non_interpolating"
+test "libsamplerate: retime audio without interpolation"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -784,7 +784,7 @@ test "libsamplerate w/ high level test.retime.non_interpolating"
             .domain = .audio,
             .maybe_bounds_s = T_INT_SIGNAL,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 48000 },
+                .sample_rate_hz = .{ .integer = 48000 },
                 .start_index = 0,
             },
             .data_reference = .{
@@ -830,12 +830,12 @@ test "libsamplerate w/ high level test.retime.non_interpolating"
         ),
         .discrete_space_partitions = .{
             .presentation = .{
-                .audio = .{
+                .maybe_audio = .{
                     // matches the media rate
-                    .sample_rate_hz = .{ .Integer = 48000 },
+                    .sample_rate_hz = .{ .integer = 48000 },
                     .start_index = 86400,
                 },
-                .picture = null,
+                .maybe_picture = null,
             },
         },
         .tracks = .{
@@ -885,14 +885,14 @@ test "libsamplerate w/ high level test.retime.non_interpolating"
         allocator,
         media,
         tr_pres_to_cl_media_po.src_to_dst_topo,
-        tl.discrete_space_partitions.presentation.audio.?,
+        tl.discrete_space_partitions.presentation.maybe_audio.?,
         false,
     );
     defer indices_tr_pres.deinit(allocator);
 
     // result should match the timeline's discrete info
     try std.testing.expectEqual(
-        tl.discrete_space_partitions.presentation.audio.?.sample_rate_hz,
+        tl.discrete_space_partitions.presentation.maybe_audio.?.sample_rate_hz,
         indices_tr_pres.index_generator.sample_rate_hz,
     );
 
@@ -944,7 +944,7 @@ test "libsamplerate w/ high level test.retime.non_interpolating"
 }
 
 // track -> warp (Reverse) -> clip
-test "libsamplerate w/ high level test.retime.non_interpolating_reverse"
+test "libsamplerate: reverse audio without interpolation"
 {
     const allocator = std.testing.allocator;
 
@@ -956,7 +956,7 @@ test "libsamplerate w/ high level test.retime.non_interpolating_reverse"
             .domain = .audio,
             .maybe_bounds_s = T_INT_SIGNAL,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = sample_rate },
+                .sample_rate_hz = .{ .integer = sample_rate },
                 .start_index = 0,
             },
             .data_reference = .{
@@ -1070,7 +1070,7 @@ test "libsamplerate w/ high level test.retime.non_interpolating_reverse"
     }
 }
 
-test "timeline w/ warp that holds the tenth frame"
+test "Timeline: hold the tenth frame with a warp"
 {
     const allocator = std.testing.allocator;
 
@@ -1083,7 +1083,7 @@ test "timeline w/ warp that holds the tenth frame"
             .domain = .picture,
             .maybe_bounds_s = T_INT_SIGNAL,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 24 },
+                .sample_rate_hz = .{ .integer = 24 },
                 .start_index = 0,
             },
             .data_reference = .{
@@ -1214,7 +1214,7 @@ test "timeline w/ warp that holds the tenth frame"
     }
 }
 
-test "timeline running at 24*1000/1001 with media at 24 showing skew"
+test "Timeline: measure skew between 24000/1001 and 24 fps"
 {
     const allocator = std.testing.allocator;
 
@@ -1231,7 +1231,7 @@ test "timeline running at 24*1000/1001 with media at 24 showing skew"
                 .end = opentime.Ordinate.init(24000),
             },
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 24 },
+                .sample_rate_hz = .{ .integer = 24 },
                 .start_index = 0,
             },
         },
@@ -1251,14 +1251,14 @@ test "timeline running at 24*1000/1001 with media at 24 showing skew"
         .name = "Timeline @ 24 * 1000/1001 with media showing skew",
         .discrete_space_partitions = .{
             .presentation = .{
-                .picture = .{
+                .maybe_picture = .{
                     .sample_rate_hz = .{
                         // matches the media rate
-                        .Rational = .{ .num = 24 * 1000, .den = 1001 },
+                        .rational = .{ .num = 24 * 1000, .den = 1001 },
                     },
                     .start_index = 0,
                 },
-                .audio = null,
+                .maybe_audio = null,
             },
         },
         .tracks = .{ .children = &tl_children },
@@ -1299,7 +1299,7 @@ test "timeline running at 24*1000/1001 with media at 24 showing skew"
         while (i.lt(tl_pres_bounds.end))
             : (i = i.add(0.01))
         {
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 i,
                 // can assume in bounds because the bounds are being
                 // explicitly
@@ -1365,7 +1365,7 @@ test "timeline running at 24*1000/1001 with media at 24 showing skew"
     }
 }
 
-test "otio-measure-timeline executable on just_clip.tla"
+test "otio_measure_timeline: run the executable on just_clip.tla"
 {
     if (true)
     {
@@ -1459,7 +1459,7 @@ test "ImageSequenceReference: Test w/ projection"
             .end = .init(5),
         },
         .maybe_discrete_partition = .{
-            .sample_rate_hz = .{ .Integer = 24 },
+            .sample_rate_hz = .{ .integer = 24 },
             .start_index = 1001,
         },
     };
@@ -1568,8 +1568,8 @@ test "ImageSequenceReference: read from TLA file and verify frame numbering"
 
     // Verify sample rate is 24
     const sample_rate: i64 = switch (discrete_partition.sample_rate_hz) {
-        .Integer => |i| i,
-        .Rational => |r| @intFromFloat(r.as_float()),
+        .integer => |i| i,
+        .rational => |r| @intFromFloat(r.as_float()),
     };
     try std.testing.expectEqual(@as(i64, 24), sample_rate);
 

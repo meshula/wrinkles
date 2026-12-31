@@ -16,7 +16,7 @@ pub const WORD_BIT_COUNT = @bitSizeOf(TreecodeWord);
 /// Hash type for a `Treecode`
 pub const Hash = u64;
 /// The left or the right branch
-pub const l_or_r = enum(u1) { left = 0, right = 1 };
+pub const LorR = enum(u1) { left = 0, right = 1 };
 
 const TREECODE_BINARY_FMT = (
     // zig fmt: off
@@ -200,7 +200,7 @@ pub const Treecode = struct {
         self: *@This(),
         allocator: std.mem.Allocator,
         /// new bit to append to self
-        new_branch: l_or_r,
+        new_branch: LorR,
     ) !void
     {
         // location to write new_branch to
@@ -359,7 +359,7 @@ pub const Treecode = struct {
     pub fn next_step_towards(
         self: @This(),
         dest: Treecode,
-    ) l_or_r
+    ) LorR
     {
         const self_len = self.code_length;
         const self_len_word = self_len / WORD_BIT_COUNT;
@@ -532,7 +532,7 @@ fn treecode_word_is_prefix_of(
     return lhs_masked == rhs_masked;
 }
 
-test "fmt all ones"
+test "Treecode: format a code with all bits set"
 {
     const allocator = std.testing.allocator;
 
@@ -919,7 +919,7 @@ test "treecode: append alternating .left and .right"
     {
         errdefer std.log.err("iteration: {} \n", .{i});
 
-        const next: l_or_r = (if (@rem(i, 5) == 0) .left else .right);
+        const next: LorR = (if (@rem(i, 5) == 0) .left else .right);
         const next_str = (if (@rem(i, 5) == 0) "0" else "1")[0];
 
         try tc.append(allocator, next);
@@ -962,7 +962,7 @@ test "treecode: append variable size"
         |i|
     {
         // do the append
-        const next: l_or_r = if (@rem(i, 5) == 0) .left else .right;
+        const next: LorR = if (@rem(i, 5) == 0) .left else .right;
         try tc.append(allocator, next);
 
         buf = try std.fmt.allocPrint(allocator, "{f}", .{tc});
@@ -1036,7 +1036,7 @@ test "treecode: Treecode.eql positive"
             .{ i, a.words[0], b.words[0] },
         );
         try std.testing.expect(a.eql(b));
-        const next: l_or_r = if (@rem(i, 5) == 0) .left else .right;
+        const next: LorR = if (@rem(i, 5) == 0) .left else .right;
         try a.append(allocator, next);
         try b.append(allocator, next);
     }
@@ -1099,7 +1099,7 @@ test "treecode: Treecode.eql preallocated"
             .{ i, a.words[0], b.words[0] },
         );
         try std.testing.expect(a.eql(b) == false);
-        const next: l_or_r = if (@rem(i, 5) == 0) .left else .right;
+        const next: LorR = if (@rem(i, 5) == 0) .left else .right;
         try a.append(allocator, next);
         try b.append(allocator, next);
     }
@@ -1110,7 +1110,7 @@ test "treecode: Treecode.eql preallocated"
 fn treecode_word_append(
     target_word: TreecodeWord,
     /// bit to append to `target_word`
-    new_branch: l_or_r,
+    new_branch: LorR,
 ) TreecodeWord
 {
     const signficant_bits = (WORD_BIT_COUNT - 1 - @clz(target_word));
@@ -1259,7 +1259,7 @@ test "treecode: next_step_towards - single word size"
     const TestData = struct {
         source: TreecodeWord,
         dest: TreecodeWord,
-        expect: l_or_r,
+        expect: LorR,
     };
 
     const test_data = [_]TestData{
@@ -1418,6 +1418,7 @@ pub fn TreecodeHashMap(
         Treecode,
         V,
         struct {
+            /// Hash a treecode key using its own hash implementation.
             pub fn hash(
                 _: @This(),
                 key: Treecode,
@@ -1426,6 +1427,7 @@ pub fn TreecodeHashMap(
                 return key.hash();
             }
 
+            /// Compare keys using treecode equality.
             pub fn eql(
                 _: @This(),
                 fst: Treecode,
@@ -1490,7 +1492,7 @@ inline fn set_bit_in_word(
     comptime Type: type,
     word: Type,
     bit_index: std.math.Log2Int(Type),
-    val: l_or_r,
+    val: LorR,
 ) Type
 {
     var result: std.bit_set.IntegerBitSet(@bitSizeOf(Type)) = @bitCast(word);
@@ -1500,7 +1502,7 @@ inline fn set_bit_in_word(
     return @bitCast(result);
 }
 
-test "set_bit_in_word"
+test "Treecode: set_bit_in_word"
 {
     const TEST_TYPE = u8;
 

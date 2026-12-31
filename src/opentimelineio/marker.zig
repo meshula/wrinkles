@@ -24,6 +24,8 @@ pub const MarkerColor = enum {
     black,
     white,
 
+    /// Look up a marker color by its enum tag, returning null for an unknown
+    /// name.
     pub fn from_string(
         str: []const u8,
     ) ?MarkerColor

@@ -22,6 +22,7 @@ const Marker = schema.Marker;
 const Stack = schema.Stack;
 const Handle = schema.references.CompositionItemHandle;
 
+/// Build a test interval from two floating-point coordinates.
 pub fn test_interval(
     start: f64,
     end: f64,
@@ -30,6 +31,8 @@ pub fn test_interval(
     return .init(.{ .start = start, .end = end });
 }
 
+/// Parse a JSON fixture with the supplied allocator. Strings may borrow from
+/// text.
 pub fn test_json(
     allocator: std.mem.Allocator,
     text: []const u8,
@@ -77,11 +80,11 @@ pub fn coverage_timeline(
         },
     );
     const rate_24: sampling.SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 24 },
+        .sample_rate_hz = .{ .integer = 24 },
         .start_index = 1,
     };
     const rate_ntsc: sampling.SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Rational = .{ .num = 24000, .den = 1001 } },
+        .sample_rate_hz = .{ .rational = .{ .num = 24000, .den = 1001 } },
     };
     const clip_metadata = try test_json(allocator, "{\"scene\": \"001\"}");
 
@@ -276,10 +279,16 @@ pub fn coverage_timeline(
             .markers = markers,
         },
         .discrete_space_partitions = .{
-            .presentation = .{ .picture = rate_ntsc, .audio = rate_24 },
+            .presentation = .{
+                .maybe_picture = rate_ntsc,
+                .maybe_audio = rate_24,
+            },
         },
         .markers = markers,
-        .metadata_map = try test_json(allocator, "{\"own\": {\"k\": 1}}"),
+        .maybe_metadata_map = try test_json(
+            allocator,
+            "{\"own\": {\"k\": 1}}",
+        ),
     };
     return result;
 }
@@ -344,11 +353,11 @@ pub fn damage_collection(
         },
     );
     const rate_24: sampling.SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Integer = 24 },
+        .sample_rate_hz = .{ .integer = 24 },
         .start_index = 1,
     };
     const rate_ntsc: sampling.SampleIndexGenerator = .{
-        .sample_rate_hz = .{ .Rational = .{ .num = 24000, .den = 1001 } },
+        .sample_rate_hz = .{ .rational = .{ .num = 24000, .den = 1001 } },
     };
     const clip_a = try test_handle(
         allocator,
@@ -441,10 +450,16 @@ pub fn damage_collection(
             .markers = markers,
         },
         .discrete_space_partitions = .{
-            .presentation = .{ .picture = rate_ntsc, .audio = rate_24 },
+            .presentation = .{
+                .maybe_picture = rate_ntsc,
+                .maybe_audio = rate_24,
+            },
         },
         .markers = markers,
-        .metadata_map = try test_json(allocator, "{\"own\": {\"k\": 1}}"),
+        .maybe_metadata_map = try test_json(
+            allocator,
+            "{\"own\": {\"k\": 1}}",
+        ),
     };
     const nested_collection = try test_handle(
         allocator,

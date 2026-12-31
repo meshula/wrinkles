@@ -1,3 +1,4 @@
+//! otio-dump-graph: writes the temporal graph to disk for a given otio file
 const std = @import("std");
 
 const string = @import("string_stuff");

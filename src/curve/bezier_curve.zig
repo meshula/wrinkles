@@ -50,7 +50,7 @@ pub const math = @import("bezier_math.zig");
 const linear_curve = @import("linear_curve.zig");
 const control_point = @import("control_point.zig");
 
-const epsilon = @import("epsilon.zig").epsilon;
+const epsilon_m = @import("epsilon.zig");
 
 /// Type of the `u` parameter of the Bezier curve, follows
 /// `opentime.Ordinate.InnerType`.
@@ -272,7 +272,7 @@ test "segment: linearize basic test"
     }
 }
 
-test "segment from point array"
+test "Bezier.Segment: preserve control points in from_pt_array"
 {
     const allocator = std.testing.allocator;
 
@@ -284,7 +284,7 @@ test "segment from point array"
     };
     const ident = Bezier.Segment.from_pt_array(original_knots_ident);
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0,
         ident.eval_at(0.5).out,
     );
@@ -300,20 +300,20 @@ test "segment from point array"
         linearized_ident_knots.len,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         original_knots_ident[0].in,
         linearized_ident_knots[0].in,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         original_knots_ident[0].out,
         linearized_ident_knots[0].out,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         original_knots_ident[3].in,
         linearized_ident_knots[1].in,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         original_knots_ident[3].out,
         linearized_ident_knots[1].out,
     );
@@ -369,7 +369,7 @@ pub fn read_segment_json(
     };
 }
 
-test "segment: output_at_input and findU test over linear curve"
+test "segment: output_at_input and find_u test over linear curve"
 {
     const seg = Bezier.Segment.init_from_start_end(
         .init(.{ .in = 2, .out = 2 }),
@@ -379,7 +379,7 @@ test "segment: output_at_input and findU test over linear curve"
     for ([_]opentime.Ordinate.InnerType{ 2.1, 2.2, 2.3, 2.5, 2.7 })
         |coord|
     {
-        try opentime.expectOrdinateEqual(coord, seg.output_at_input(coord));
+        try opentime.expect_ordinate_equal(coord, seg.output_at_input(coord));
     }
 }
 
@@ -399,19 +399,19 @@ test "segment: dual_eval_at over linear curve"
                 "coord: {any}, result: {any}\n",
                 .{ coord, result },
             );
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 coord,
                 result.r.in,
             );
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 coord,
                 result.r.out,
             );
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 1,
                 result.i.in,
             );
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 1,
                 result.i.out,
             );
@@ -439,19 +439,19 @@ test "segment: dual_eval_at over linear curve"
                 "coord: {any}, result: {any}\n",
                 .{ coord, result },
             );
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 coord,
                 result.r.in,
             );
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 coord.mul(2),
                 result.r.out,
             );
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 1,
                 result.i.in,
             );
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 2,
                 result.i.out,
             );
@@ -459,19 +459,19 @@ test "segment: dual_eval_at over linear curve"
     }
 }
 
-test "Bezier.Segment.init_identity check cubic spline"
+test "Bezier.Segment: init_identity produces a linear cubic"
 {
     // ensure that points are along line even for linear case
     const seg = Bezier.Segment.ident_zero_one;
 
-    try opentime.expectOrdinateEqual(0, seg.p0.in);
-    try opentime.expectOrdinateEqual(0, seg.p0.out);
-    try opentime.expectOrdinateEqual(1.0 / 3.0, seg.p1.in);
-    try opentime.expectOrdinateEqual(1.0 / 3.0, seg.p1.out);
-    try opentime.expectOrdinateEqual(2.0 / 3.0, seg.p2.in);
-    try opentime.expectOrdinateEqual(2.0 / 3.0, seg.p2.out);
-    try opentime.expectOrdinateEqual(1, seg.p3.in);
-    try opentime.expectOrdinateEqual(1, seg.p3.out);
+    try opentime.expect_ordinate_equal(0, seg.p0.in);
+    try opentime.expect_ordinate_equal(0, seg.p0.out);
+    try opentime.expect_ordinate_equal(1.0 / 3.0, seg.p1.in);
+    try opentime.expect_ordinate_equal(1.0 / 3.0, seg.p1.out);
+    try opentime.expect_ordinate_equal(2.0 / 3.0, seg.p2.in);
+    try opentime.expect_ordinate_equal(2.0 / 3.0, seg.p2.out);
+    try opentime.expect_ordinate_equal(1, seg.p3.in);
+    try opentime.expect_ordinate_equal(1, seg.p3.out);
 }
 
 /// A sequence of 2d cubic right met bezier segments.
@@ -486,6 +486,8 @@ pub const Bezier = struct {
 
     pub const empty: Bezier = .{ .segments = &.{} };
 
+    /// A cubic Bezier segment with endpoints p0 and p3 and handles p1 and
+    /// p2.
     pub const Segment = struct {
         p0: control_point.ControlPoint,
         p1: control_point.ControlPoint,
@@ -497,6 +499,8 @@ pub const Bezier = struct {
             opentime.Ordinate.init(1),
         );
 
+        /// Construct a segment from four pairs of input and output
+        /// coordinates.
         pub fn init_f32(
             in_seg: struct {
                 p0: control_point.ControlPoint_InnerType,
@@ -514,6 +518,7 @@ pub const Bezier = struct {
             };
         }
 
+        /// Map each input to itself between the supplied endpoints.
         pub fn init_identity(
             input_start: opentime.Ordinate,
             input_end: opentime.Ordinate,
@@ -531,6 +536,8 @@ pub const Bezier = struct {
             );
         }
 
+        /// Build a straight segment with evenly spaced handles. Inputs must
+        /// be nondecreasing.
         pub fn init_from_start_end(
             start: control_point.ControlPoint,
             end: control_point.ControlPoint,
@@ -552,6 +559,8 @@ pub const Bezier = struct {
             );
         }
 
+        /// Fit a cubic to two endpoints and an intermediate point with a
+        /// given tangent.
         pub fn init_approximate_from_three_points(
             start_knot: control_point.ControlPoint,
             mid_point: control_point.ControlPoint,
@@ -568,7 +577,7 @@ pub const Bezier = struct {
                 end_knot,
             );
 
-            return result.result;
+            return result.maybe_result;
         }
 
         /// construct a static array of the points
@@ -600,6 +609,7 @@ pub const Bezier = struct {
             };
         }
 
+        /// Replace all four control points in parameter order.
         pub fn set_points(
             self: *@This(),
             pts: [4]control_point.ControlPoint,
@@ -666,7 +676,7 @@ pub const Bezier = struct {
         ) ?[2]Segment
         {
             if (
-                unorm < epsilon
+                unorm < epsilon_m.epsilon
                 or unorm >= 1
             )
             {
@@ -721,6 +731,7 @@ pub const Bezier = struct {
             };
         }
 
+        /// Return the input interval from the first endpoint to the last.
         pub fn extents_input(
             self: @This(),
         ) opentime.ContinuousInterval
@@ -800,12 +811,12 @@ pub const Bezier = struct {
         /// @TODO: this function only works if the value is increasing over
         /// the segment.  The monotonicity and increasing -ness of a segment
         /// is guaranteed for the input space, but not for the output space.
-        pub fn findU_value(
+        pub fn find_u_value(
             self: @This(),
             tgt_value: opentime.Ordinate,
         ) U_TYPE
         {
-            return math.findU(
+            return math.find_u(
                 tgt_value,
                 self.p0.out,
                 self.p1.out,
@@ -814,12 +825,14 @@ pub const Bezier = struct {
             );
         }
 
-        pub fn findU_value_dual(
+        /// Solve for the parameter and its derivative with respect to the
+        /// target output.
+        pub fn find_u_value_dual(
             self: @This(),
             tgt_value: opentime.Ordinate,
         ) opentime.Dual_Ord
         {
-            return math.findU_dual(
+            return math.find_u_dual(
                 tgt_value,
                 self.p0.out,
                 self.p1.out,
@@ -828,12 +841,13 @@ pub const Bezier = struct {
             );
         }
 
-        pub fn findU_input(
+        /// Find the curve parameter corresponding to an input ordinate.
+        pub fn find_u_input(
             self: @This(),
             input_ordinate: opentime.Ordinate,
         ) U_TYPE
         {
-            return math.findU(
+            return math.find_u(
                 input_ordinate,
                 self.p0.in,
                 self.p1.in,
@@ -842,12 +856,14 @@ pub const Bezier = struct {
             );
         }
 
-        pub fn findU_input_dual(
+        /// Solve for the parameter and its derivative with respect to the
+        /// input.
+        pub fn find_u_input_dual(
             self: @This(),
             input_ordinate: opentime.Ordinate,
         ) opentime.Dual_Ord
         {
-            return math.findU_dual(
+            return math.find_u_dual(
                 input_ordinate,
                 self.p0.in,
                 self.p1.in,
@@ -856,6 +872,7 @@ pub const Bezier = struct {
             );
         }
 
+        /// Evaluate the segment at a numeric input or an ordinate.
         pub inline fn output_at_input(
             self: @This(),
             input: anytype,
@@ -875,7 +892,7 @@ pub const Bezier = struct {
             input_ord: opentime.Ordinate,
         ) opentime.Ordinate
         {
-            const u: U_TYPE = math.findU(
+            const u: U_TYPE = math.find_u(
                 input_ord,
                 self.p0.in,
                 self.p1.in,
@@ -885,12 +902,14 @@ pub const Bezier = struct {
             return self.eval_at(u).out;
         }
 
+        /// Evaluate both coordinates and their derivatives with respect to
+        /// the input.
         pub fn output_at_input_dual(
             self: @This(),
             x: opentime.Ordinate,
         ) control_point.Dual_CP
         {
-            const u = math.findU_dual(
+            const u = math.find_u_dual(
                 x,
                 self.p0.in,
                 self.p1.in,
@@ -900,6 +919,8 @@ pub const Bezier = struct {
             return self.eval_at_dual(u);
         }
 
+        /// Allocate a JSON description of the control points. The caller
+        /// frees the string.
         pub fn debug_json_str(
             self: @This(),
             allocator: std.mem.Allocator,
@@ -929,6 +950,8 @@ pub const Bezier = struct {
             );
         }
 
+        /// Log the first control point and a JSON dump of the segment at
+        /// debug level.
         pub fn debug_print_json(
             self: @This(),
             allocator: std.mem.Allocator,
@@ -943,7 +966,7 @@ pub const Bezier = struct {
         }
 
         /// convert into the c library hodographs struct
-        pub fn to_cSeg(
+        pub fn to_c_seg(
             self: @This(),
         ) hodographs.BezierSegment
         {
@@ -966,6 +989,7 @@ pub const Bezier = struct {
             };
         }
 
+        /// Write the segment's control points for diagnostic display.
         pub fn format(
             self: @This(),
             writer: *std.Io.Writer,
@@ -996,6 +1020,7 @@ pub const Bezier = struct {
         allocator.free(self.segments);
     }
 
+    /// Copy the curve into independently allocated segment storage.
     pub fn clone(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -1006,6 +1031,8 @@ pub const Bezier = struct {
         };
     }
 
+    /// Allocate a curve consisting of one straight segment between the given
+    /// points.
     pub fn init_from_start_end(
         allocator: std.mem.Allocator,
         p0: control_point.ControlPoint,
@@ -1045,6 +1072,8 @@ pub const Bezier = struct {
         };
     }
 
+    /// Evaluate the curve or return `OutOfBounds` when no segment covers the
+    /// input.
     pub inline fn output_at_input(
         self: @This(),
         input_space_ord: anytype,
@@ -1336,7 +1365,7 @@ pub const Bezier = struct {
 
         const seg_to_split = self.segments[seg_to_split_index];
 
-        const unorm = seg_to_split.findU_input(ordinate);
+        const unorm = seg_to_split.find_u_input(ordinate);
 
         if (
             unorm < opentime.EPSILON_F
@@ -1417,7 +1446,7 @@ pub const Bezier = struct {
 
                 if (_is_between(ordinate, ext[0].out, ext[1].out))
                 {
-                    const u = seg.findU_value(ordinate);
+                    const u = seg.find_u_value(ordinate);
 
                     // if it isn't an end point
                     if (
@@ -1450,6 +1479,7 @@ pub const Bezier = struct {
         };
     }
 
+    /// Allocate a new curve split at the supplied input ordinates.
     pub fn split_at_each_input_ordinate(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -1474,7 +1504,7 @@ pub const Bezier = struct {
 
                 if (_is_between(ordinate, ext[0].in, ext[1].in))
                 {
-                    const u = seg.findU_input(ordinate);
+                    const u = seg.find_u_input(ordinate);
 
                     // if it isn't an end point
                     if (
@@ -1565,7 +1595,7 @@ pub const Bezier = struct {
             }
         }
 
-        const unorm = seg_to_split.findU_input(ordinate);
+        const unorm = seg_to_split.find_u_input(ordinate);
 
         const maybe_split_segments = seg_to_split.split_at(unorm);
         if (maybe_split_segments == null)
@@ -1657,7 +1687,7 @@ pub const Bezier = struct {
         allocator: std.mem.Allocator,
     ) !Bezier
     {
-        var cSeg = hodographs.BezierSegment{
+        var c_seg = hodographs.BezierSegment{
             .order = 3,
             .p = undefined,
         };
@@ -1669,16 +1699,16 @@ pub const Bezier = struct {
             |seg|
         {
             // build the segment to pass into the C library
-            for (seg.points(), &cSeg.p)
+            for (seg.points(), &c_seg.p)
                 |pt, *p|
             {
                 p.x = pt.in.as(@TypeOf(p.x));
                 p.y = pt.out.as(@TypeOf(p.y));
             }
 
-            var hodo = hodographs.compute_hodograph(&cSeg);
+            var hodo = hodographs.compute_hodograph(&c_seg);
             const roots = hodographs.bezier_roots(&hodo);
-            const inflections = hodographs.inflection_points(&cSeg);
+            const inflections = hodographs.inflection_points(&c_seg);
 
             //-----------------------------------------------------------------
             // compute splits
@@ -1709,7 +1739,7 @@ pub const Bezier = struct {
                     {
                         if (
                             opentime.abs(splits[s_i] - possible_split)
-                            < epsilon
+                            < epsilon_m.epsilon
                         )
                         {
                             duplicate = true;
@@ -1738,7 +1768,7 @@ pub const Bezier = struct {
                 |i|
             {
                 const pt = seg.eval_at(splits[i]);
-                const u = current_seg.findU_input(pt.in);
+                const u = current_seg.find_u_input(pt.in);
 
                 // @TODO: question - should the "U" in the bezier be a phase
                 //        ordinate?
@@ -1759,6 +1789,7 @@ pub const Bezier = struct {
         };
     }
 
+    /// Write a diagnostic representation of the Bezier curve.
     pub fn format(
         self: @This(),
         writer: *std.Io.Writer,
@@ -1957,7 +1988,7 @@ test "Bezier.Segment: projected_segment to 1/2"
         while (u < 1)
             : (u += 0.01)
         {
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 // t at u = 0 is -0.5
                 u - 0.5,
                 half_through_double.eval_at(u).out,
@@ -2001,7 +2032,7 @@ test "Bezier.Segment: projected_segment to 1/2"
         while (u < 1)
             : (u += 0.01)
         {
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 // t at u = 0 is -0.5
                 u - 0.5,
                 half_through_double.eval_at(u).out,
@@ -2059,25 +2090,25 @@ test "Bezier: positive length 1 linear segment test"
     );
 
     // within the range of the curve
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0,
         try xform_curve.output_at_input(1),
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.25,
         try xform_curve.output_at_input(1.25),
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.5,
         try xform_curve.output_at_input(1.5),
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.75,
         try xform_curve.output_at_input(1.75),
     );
 }
 
-test "positive slope 2 linear segment test"
+test "Bezier: evaluate a linear segment with slope two"
 {
     var test_segment_arr = [_]Bezier.Segment{
         Bezier.Segment.init_from_start_end(
@@ -2108,14 +2139,14 @@ test "positive slope 2 linear segment test"
     inline for (tests)
         |t|
     {
-        try opentime.expectOrdinateEqual(
+        try opentime.expect_ordinate_equal(
             t[0],
             try xform_curve.output_at_input(t[1]),
         );
     }
 }
 
-test "negative length 1 linear segment test"
+test "Bezier: enforce half-open bounds on a negative input range"
 {
     // declaring the segment here means that the memory management is handled
     // by stack unwinding
@@ -2153,11 +2184,11 @@ test "negative length 1 linear segment test"
     );
 
     // within the range
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0,
         try xform_curve.output_at_input(-2),
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0.5,
         try xform_curve.output_at_input(-1.5),
     );
@@ -2226,7 +2257,7 @@ pub fn write_json_file_curve(
     );
 }
 
-test "json writer: curve"
+test "Bezier: write an identity curve to JSON"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -2275,7 +2306,7 @@ test "json writer: curve"
     );
 }
 
-test "segment: findU_value"
+test "segment: find_u_value"
 {
     const test_segment = Bezier.Segment.init_identity(
         opentime.Ordinate.init(1),
@@ -2283,17 +2314,17 @@ test "segment: findU_value"
     );
     try std.testing.expectApproxEqAbs(
         0.5,
-        test_segment.findU_value(opentime.Ordinate.init(1.5)),
+        test_segment.find_u_value(opentime.Ordinate.init(1.5)),
         opentime.EPSILON_F,
     );
     try std.testing.expectApproxEqAbs(
         0,
-        test_segment.findU_value(opentime.Ordinate.init(0.5)),
+        test_segment.find_u_value(opentime.Ordinate.init(0.5)),
         opentime.EPSILON_F,
     );
     try std.testing.expectApproxEqAbs(
         1,
-        test_segment.findU_value(opentime.Ordinate.init(2.5)),
+        test_segment.find_u_value(opentime.Ordinate.init(2.5)),
         opentime.EPSILON_F,
     );
 }
@@ -2588,7 +2619,7 @@ test "Bezier: split_at_input_ord"
                     "Loop: {d} orig: {f} new: {f}",
                     .{ i, fst, snd },
                 );
-                try opentime.expectOrdinateEqual(
+                try opentime.expect_ordinate_equal(
                     fst,
                     snd,
                 );
@@ -2716,11 +2747,11 @@ test "Bezier: trimmed_from_input_ordinate"
                 .{ td, trimmed_extents },
             );
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 td.result_extents.start,
                 trimmed_extents[0].in,
             );
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 td.result_extents.end,
                 trimmed_extents[1].in,
             );
@@ -2885,11 +2916,11 @@ test "Bezier: trimmed_in_input_space"
                 );
             }
 
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 td.result_extents.start,
                 trimmed_extents[0].in,
             );
-            try opentime.expectOrdinateEqual(
+            try opentime.expect_ordinate_equal(
                 td.result_extents.end,
                 trimmed_extents[1].in,
             );
@@ -2969,7 +3000,7 @@ test "Bezier: project_affine"
                     },
                 );
 
-                try opentime.expectOrdinateEqual(
+                try opentime.expect_ordinate_equal(
                     (testdata.scale.mul(pt.in)).add(testdata.offset),
                     result_pt.in,
                 );
@@ -3013,7 +3044,7 @@ pub fn join_bez_aff_unbounded(
     };
 }
 
-test "join_bez_aff_unbounded"
+test "Bezier: join_bez_aff_unbounded"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -3089,7 +3120,7 @@ test "join_bez_aff_unbounded"
                         result_pt.out,
                     },
                 );
-                try opentime.expectOrdinateEqual(
+                try opentime.expect_ordinate_equal(
                     testdata.scale.mul(pt.out).add(testdata.offset),
                     result_pt.out,
                 );
@@ -3177,7 +3208,7 @@ test "Bezier: split_on_critical_points symmetric about the origin"
         };
         const seg = s_curve_seg.segments[0];
 
-        const cSeg: hodographs.BezierSegment = .{
+        const c_seg: hodographs.BezierSegment = .{
             .order = 3,
             .p = .{
                 .{ .x = seg.p0.in.as(f32), .y = seg.p0.out.as(f32) },
@@ -3186,7 +3217,7 @@ test "Bezier: split_on_critical_points symmetric about the origin"
                 .{ .x = seg.p3.in.as(f32), .y = seg.p3.out.as(f32) },
             },
         };
-        const inflections = hodographs.inflection_points(&cSeg);
+        const inflections = hodographs.inflection_points(&c_seg);
 
         try std.testing.expectApproxEqAbs(
             td.inflection_point.as(f32),
@@ -3201,7 +3232,7 @@ test "Bezier: split_on_critical_points symmetric about the origin"
             var c_split_l: hodographs.BezierSegment = undefined;
             var c_split_r: hodographs.BezierSegment = undefined;
             const c_result = hodographs.split_bezier(
-                &cSeg,
+                &c_seg,
                 t,
                 &c_split_l,
                 &c_split_r,
@@ -3294,7 +3325,7 @@ test "Bezier: split_on_critical_points symmetric about the origin"
 
         // test the hodographs for this curve
         {
-            const hodo = hodographs.compute_hodograph(&cSeg);
+            const hodo = hodographs.compute_hodograph(&c_seg);
             const roots = hodographs.bezier_roots(&hodo);
 
             errdefer std.debug.print("roots: {any:0.2}\n", .{roots});
@@ -3313,22 +3344,24 @@ test "Bezier: split_on_critical_points symmetric about the origin"
     }
 }
 
-pub const tpa_result = struct {
-    result: ?Bezier.Segment = null,
-    start_ddt: ?control_point.ControlPoint = null,
-    start: ?control_point.ControlPoint = null,
-    A: ?control_point.ControlPoint = null,
-    midpoint: ?control_point.ControlPoint = null,
-    C: ?control_point.ControlPoint = null,
-    end: ?control_point.ControlPoint = null,
-    end_ddt: ?control_point.ControlPoint = null,
-    e1: ?control_point.ControlPoint = null,
-    e2: ?control_point.ControlPoint = null,
-    v1: ?control_point.ControlPoint = null,
-    v2: ?control_point.ControlPoint = null,
-    C1: ?control_point.ControlPoint = null,
-    C2: ?control_point.ControlPoint = null,
-    t: ?opentime.Ordinate.InnerType = null,
+/// Intermediate construction points and optional segment from a three-point
+/// fit.
+pub const TPAResult = struct {
+    maybe_result: ?Bezier.Segment = null,
+    maybe_start_ddt: ?control_point.ControlPoint = null,
+    maybe_start: ?control_point.ControlPoint = null,
+    maybe_a: ?control_point.ControlPoint = null,
+    maybe_midpoint: ?control_point.ControlPoint = null,
+    maybe_c: ?control_point.ControlPoint = null,
+    maybe_end: ?control_point.ControlPoint = null,
+    maybe_end_ddt: ?control_point.ControlPoint = null,
+    maybe_e1: ?control_point.ControlPoint = null,
+    maybe_e2: ?control_point.ControlPoint = null,
+    maybe_v1: ?control_point.ControlPoint = null,
+    maybe_v2: ?control_point.ControlPoint = null,
+    maybe_c1: ?control_point.ControlPoint = null,
+    maybe_c2: ?control_point.ControlPoint = null,
+    maybe_t: ?opentime.Ordinate.InnerType = null,
 };
 
 /// Plot the "three point approximation" of a bezier spline.
@@ -3338,14 +3371,14 @@ pub fn three_point_guts_plot(
     t_mid_point: U_TYPE,
     d_mid_point_dt: control_point.ControlPoint,
     end_knot: control_point.ControlPoint,
-) tpa_result
+) TPAResult
 {
-    var final_result = tpa_result{};
+    var final_result = TPAResult{};
 
-    final_result.start = start_knot;
-    final_result.midpoint = mid_point;
-    final_result.end = end_knot;
-    final_result.t = t_mid_point;
+    final_result.maybe_start = start_knot;
+    final_result.maybe_midpoint = mid_point;
+    final_result.maybe_end = end_knot;
+    final_result.maybe_t = t_mid_point;
 
     // from pomax
     // if B is the midpoint, there are points A and C such that C is the
@@ -3366,7 +3399,7 @@ pub fn three_point_guts_plot(
         start_knot,
         end_knot,
     );
-    final_result.C = C;
+    final_result.maybe_c = C;
 
     // abs( (t^3 + (1-t)^3 - 1) / ( t^3 + (1-t)^3 ) )
     const ratio_t = cmp_t: {
@@ -3382,7 +3415,7 @@ pub fn three_point_guts_plot(
         const c_minus_b_over_ratio_t = c_minus_b.div(ratio_t);
         break :a mid_point.sub(c_minus_b_over_ratio_t);
     };
-    final_result.A = A;
+    final_result.maybe_a = A;
 
     // then set up an e1 and e2 parallel to the baseline
     const e1 = control_point.ControlPoint{
@@ -3393,23 +3426,23 @@ pub fn three_point_guts_plot(
         .in = mid_point.in.add(d_mid_point_dt.in.mul((1 - t_mid_point))),
         .out = mid_point.out.add(d_mid_point_dt.out.mul((1 - t_mid_point))),
     };
-    final_result.e1 = e1;
-    final_result.e2 = e2;
+    final_result.maybe_e1 = e1;
+    final_result.maybe_e2 = e2;
 
     // then use those e1/e2 to derive the new hull coordinates
     // v1 = (e1 - t*A)/(1-t)
     const v1 = (e1.sub(A.mul(t_mid_point))).div(1 - t_mid_point);
     // v2 = (e2 - (1-t)*A)/(t)
     const v2 = (e2.sub(A.mul(1 - t_mid_point))).div(t_mid_point);
-    final_result.v1 = v1;
-    final_result.v2 = v2;
+    final_result.maybe_v1 = v1;
+    final_result.maybe_v2 = v2;
 
     // C1 = (v1 - (1 - t) * start) / t
     const C1 = (v1.sub(start_knot.mul(1 - t_mid_point))).div(t_mid_point);
     // C2 = (v2 - t * end) / (1 - t)
     const C2 = (v2.sub(end_knot.mul(t_mid_point))).div(1 - t_mid_point);
-    final_result.C1 = C1;
-    final_result.C2 = C2;
+    final_result.maybe_c1 = C1;
+    final_result.maybe_c2 = C2;
 
     const result_seg: Bezier.Segment = .{
         .p0 = start_knot,
@@ -3417,7 +3450,25 @@ pub fn three_point_guts_plot(
         .p2 = C2,
         .p3 = end_knot,
     };
-    final_result.result = result_seg;
+    final_result.maybe_result = result_seg;
 
     return final_result;
+}
+
+test "Bezier: split five consecutive U-shaped segments at critical points"
+{
+    const allocator = std.testing.allocator;
+    const crv = try read_curve_json(
+        allocator,
+        std.testing.io,
+        "curves/upside_down_u.curve.json",
+    );
+    defer crv.deinit(allocator);
+
+    const segments: [5]Bezier.Segment = @splat(crv.segments[0]);
+    const repeated = Bezier{ .segments = &segments };
+    const split = try repeated.split_on_critical_points(allocator);
+    defer split.deinit(allocator);
+
+    try std.testing.expectEqual(segments.len * 2, split.segments.len);
 }

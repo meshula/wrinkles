@@ -20,19 +20,19 @@ union references.CompositionItemHandle
   7 collection
 struct serialization.file_views.ClipFile(json.dynamic.Value,u64)
   0 name bytes
-  1 bounds_s bytes
+  1 maybe_bounds_s bytes
   2 media bytes
-  3 metadata_hash varint
-  4 metadata bytes
+  3 maybe_metadata_hash varint
+  4 maybe_metadata bytes
   5 markers bytes
 union serialization.bounds.FileBounds
   0 continuous
   1 discrete
 struct serialization.file_views.MediaReferenceFile
   0 data_reference bytes
-  1 bounds_s bytes
+  1 maybe_bounds_s bytes
   2 domain bytes
-  3 discrete_partition bytes
+  3 maybe_discrete_partition bytes
   4 interpolating varint
 union schema.MediaDataReference
   0 uri
@@ -71,8 +71,8 @@ struct sampling.SampleIndexGenerator
   0 sample_rate_hz bytes
   1 start_index varint
 union sampling.RateSpecifier
-  0 Integer
-  1 Rational
+  0 integer
+  1 rational
 struct sampling.URational
   0 num varint
   1 den varint
@@ -85,8 +85,8 @@ struct serialization.file_views.MarkerFile(json.dynamic.Value,u64)
   1 marked_range bytes
   2 color varint
   3 comment bytes
-  4 metadata_hash varint
-  5 metadata bytes
+  4 maybe_metadata_hash varint
+  5 maybe_metadata bytes
 enum marker.MarkerColor
   0 pink
   1 red
@@ -110,15 +110,15 @@ struct schema.Track
   3 markers bytes
 struct serialization.file_views.TimelineFile(array_hash_map.Custom([]const u8,json.dynamic.Value,array_hash_map.StringContext,true))
   0 name bytes
-  1 metadata_map bytes
+  1 maybe_metadata_map bytes
   2 tracks bytes
   3 discrete_space_partitions bytes
   4 markers bytes
 struct schema.Timeline__struct_
   0 presentation bytes
 struct schema.DiscretePartitionDomainMap
-  0 picture bytes
-  1 audio bytes
+  0 maybe_picture bytes
+  1 maybe_audio bytes
 struct schema.Warp
   0 name bytes
   1 child bytes
@@ -167,19 +167,19 @@ union references.CompositionItemHandle
   7 collection
 struct serialization.file_views.ClipFile(json.dynamic.Value,u64)
   0 name bytes
-  1 bounds_s bytes
+  1 maybe_bounds_s bytes
   2 media bytes
-  3 metadata_hash varint
-  4 metadata bytes
+  3 maybe_metadata_hash varint
+  4 maybe_metadata bytes
   5 markers bytes
 union serialization.bounds.FileBounds
   0 continuous
   1 discrete
 struct serialization.file_views.MediaReferenceFile
   0 data_reference bytes
-  1 bounds_s bytes
+  1 maybe_bounds_s bytes
   2 domain bytes
-  3 discrete_partition bytes
+  3 maybe_discrete_partition bytes
   4 interpolating varint
 union schema.MediaDataReference
   0 uri
@@ -218,8 +218,8 @@ struct sampling.SampleIndexGenerator
   0 sample_rate_hz bytes
   1 start_index varint
 union sampling.RateSpecifier
-  0 Integer
-  1 Rational
+  0 integer
+  1 rational
 struct sampling.URational
   0 num varint
   1 den varint
@@ -232,8 +232,8 @@ struct serialization.file_views.MarkerFile(json.dynamic.Value,u64)
   1 marked_range bytes
   2 color varint
   3 comment bytes
-  4 metadata_hash varint
-  5 metadata bytes
+  4 maybe_metadata_hash varint
+  5 maybe_metadata bytes
 enum marker.MarkerColor
   0 pink
   1 red
@@ -257,7 +257,7 @@ struct schema.Track
   3 markers bytes
 struct serialization.file_views.TimelineFile(array_hash_map.Custom([]const u8,json.dynamic.Value,array_hash_map.StringContext,true))
   0 name bytes
-  1 metadata_map bytes
+  1 maybe_metadata_map bytes
   2 tracks bytes
   3 discrete_space_partitions bytes
   4 markers bytes
@@ -269,8 +269,8 @@ struct schema.Stack
 struct schema.Timeline__struct_
   0 presentation bytes
 struct schema.DiscretePartitionDomainMap
-  0 picture bytes
-  1 audio bytes
+  0 maybe_picture bytes
+  1 maybe_audio bytes
 struct schema.Warp
   0 name bytes
   1 child bytes

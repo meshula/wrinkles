@@ -87,6 +87,8 @@ pub fn TransformStep(
         to: u32,
         change: Change,
 
+        /// Describe a version step that either preserves the data or runs a
+        /// transform.
         pub const Change = union(enum) {
             /// The step is known to need no changes to the data.
             none,
@@ -514,7 +516,7 @@ const FakeVersioned = struct {
     }
 };
 
-const fake_transforms = struct {
+const FakeTransforms = struct {
     fn up_0_1(
         _: Allocator,
         d: *FakeVersioned,
@@ -573,18 +575,18 @@ const FakeUpgrades = TransformTable(
         .{
             .from = 0,
             .to = 1,
-            .change = .{ .transform = fake_transforms.up_0_1 },
+            .change = .{ .transform = FakeTransforms.up_0_1 },
         },
         .{
             .from = 1,
             .to = 2,
-            .change = .{ .transform = fake_transforms.up_1_2 },
+            .change = .{ .transform = FakeTransforms.up_1_2 },
         },
         .{ .from = 2, .to = 3, .change = .none },
         .{
             .from = 3,
             .to = 4,
-            .change = .{ .transform = fake_transforms.up_3_4 },
+            .change = .{ .transform = FakeTransforms.up_3_4 },
         },
     },
 );
@@ -597,13 +599,13 @@ const FakeDowngrades = TransformTable(
         .{
             .from = 4,
             .to = 3,
-            .change = .{ .transform = fake_transforms.down_4_3 },
+            .change = .{ .transform = FakeTransforms.down_4_3 },
         },
         .{ .from = 3, .to = 2, .change = .none },
         .{
             .from = 2,
             .to = 1,
-            .change = .{ .transform = fake_transforms.down_2_1 },
+            .change = .{ .transform = FakeTransforms.down_2_1 },
         },
     },
 );
@@ -728,17 +730,17 @@ test "versioning: a failing transform stops the chain"
             .{
                 .from = 0,
                 .to = 1,
-                .change = .{ .transform = fake_transforms.up_0_1 },
+                .change = .{ .transform = FakeTransforms.up_0_1 },
             },
             .{
                 .from = 1,
                 .to = 2,
-                .change = .{ .transform = fake_transforms.failing },
+                .change = .{ .transform = FakeTransforms.failing },
             },
             .{
                 .from = 2,
                 .to = 3,
-                .change = .{ .transform = fake_transforms.up_3_4 },
+                .change = .{ .transform = FakeTransforms.up_3_4 },
             },
         },
     );
@@ -862,7 +864,7 @@ test "versioning: data older than the oldest readable version is rejected"
             .{
                 .from = 3,
                 .to = 4,
-                .change = .{ .transform = fake_transforms.up_3_4 },
+                .change = .{ .transform = FakeTransforms.up_3_4 },
             },
         },
     );

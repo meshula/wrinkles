@@ -1,3 +1,5 @@
+//! Shared floating-point tolerances and test helpers for OpenTime.
+
 const std = @import("std");
 
 // pub const EPSILON_ORD: ordinate.Ordinate = 1.0e-4;
@@ -17,7 +19,7 @@ pub fn skip_test(
 }
 
 /// wrapper around expectApproxEqAbs with baked in epsilon
-pub inline fn expectApproxEql(
+pub inline fn expect_approx_eql(
     expected: anytype,
     actual: anytype,
 ) !void

@@ -1158,16 +1158,16 @@ fn stable_name(
         var index: usize = 0;
         while (index < name.len)
         {
-            var matched: ?[]const u8 = null;
+            var maybe_matched: ?[]const u8 = null;
             for (markers)
                 |marker|
             {
                 if (std.mem.startsWith(u8, name[index..], marker))
                 {
-                    matched = marker;
+                    maybe_matched = marker;
                 }
             }
-            if (matched)
+            if (maybe_matched)
                 |marker|
             {
                 result = result ++ marker;
@@ -1239,10 +1239,10 @@ fn TestDocWith(
         maybe_inner: ?TestInner = null,
         shapes: []const TestShape = &.{},
         inners: []const TestInner = &.{},
-        span: ?[2]f64 = null,
+        maybe_span: ?[2]f64 = null,
         tags: []const []const u8 = &.{},
         levels: []const ?u8 = &.{},
-        meta: ?Meta = null,
+        maybe_meta: ?Meta = null,
     };
 }
 
@@ -1293,10 +1293,10 @@ fn sample_doc(
             .{ .pair = .{ -1, 2 } },
         },
         .inners = &.{ .{}, .{ .label = "x" }, .{ .weight = 3 } },
-        .span = .{ 1.25, 9.5 },
+        .maybe_span = .{ 1.25, 9.5 },
         .tags = &.{ "a", "", "ccc" },
         .levels = &.{ 1, null, 255 },
-        .meta = meta,
+        .maybe_meta = meta,
     };
 }
 
@@ -1335,14 +1335,14 @@ test "tlb_reflect: a document with every kind of value round-trips"
     try std.testing.expectEqualStrings("tri", parsed.shapes[2].named);
     try std.testing.expectEqual(@as(i32, -1), parsed.shapes[3].pair[0]);
     try std.testing.expectEqual(@as(usize, 3), parsed.inners.len);
-    try std.testing.expectEqual(@as(f64, 9.5), parsed.span.?[1]);
+    try std.testing.expectEqual(@as(f64, 9.5), parsed.maybe_span.?[1]);
     try std.testing.expectEqualStrings("ccc", parsed.tags[2]);
     try std.testing.expectEqual(@as(?u8, null), parsed.levels[1]);
     try std.testing.expectEqual(@as(?u8, 255), parsed.levels[2]);
-    try std.testing.expectEqual(@as(usize, 6), parsed.meta.?.count());
+    try std.testing.expectEqual(@as(usize, 6), parsed.maybe_meta.?.count());
     try std.testing.expectEqual(
         @as(i64, -42),
-        parsed.meta.?.get("n").?.integer,
+        parsed.maybe_meta.?.get("n").?.integer,
     );
 }
 
@@ -1547,6 +1547,7 @@ const ViewRules = struct {
     pub const field_name = NoRules.field_name;
     pub const omit_defaults = true;
 
+    /// Use f64 as the binary representation of the test ordinate.
     pub fn File(
         comptime T: type,
     ) type
@@ -1557,6 +1558,7 @@ const ViewRules = struct {
         };
     }
 
+    /// Extract the scalar stored in a test ordinate for binary encoding.
     pub fn to_file(
         _: ViewRules,
         comptime T: type,
@@ -1569,6 +1571,7 @@ const ViewRules = struct {
         };
     }
 
+    /// Wrap a decoded scalar in the test ordinate type.
     pub fn from_file(
         _: ViewRules,
         comptime T: type,
@@ -1627,7 +1630,7 @@ test "tlb_reflect: SkippedValue consumes metadata without building it"
         bytes,
         NoRules{},
     );
-    try std.testing.expect(parsed.meta != null);
+    try std.testing.expect(parsed.maybe_meta != null);
     try std.testing.expectEqual(@as(u32, 7), parsed.version);
 }
 
@@ -1782,6 +1785,8 @@ test "tlb_reflect: nesting deeper than the limit is an error"
 const OwningRules = struct {
     metadata_allocator: std.mem.Allocator,
 
+    /// Return the allocator that owns decoded JSON beyond the reader's
+    /// lifetime.
     pub fn json_allocator(
         self: OwningRules,
     ) std.mem.Allocator
@@ -1816,7 +1821,7 @@ test "tlb_reflect: owned metadata survives the arena and leaks nothing"
             bytes,
             rules,
         );
-        meta = parsed.meta.?;
+        meta = parsed.maybe_meta.?;
     }
     try std.testing.expectEqualStrings("alpha", meta.get("name").?.string);
     reflect.free_json(std.json.ObjectMap, allocator, meta);
@@ -1857,7 +1862,7 @@ test "tlb_reflect: layout lists every reachable type with field indices"
         std.mem.indexOf(u8, text, "  4 ratio fixed64") != null,
     );
     try std.testing.expect(
-        std.mem.indexOf(u8, text, "  13 meta bytes") != null,
+        std.mem.indexOf(u8, text, "  13 maybe_meta bytes") != null,
     );
     // reachable types are described once
     try std.testing.expect(std.mem.indexOf(u8, text, "TestShape") != null);

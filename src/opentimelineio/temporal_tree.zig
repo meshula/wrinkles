@@ -48,7 +48,7 @@ fn walk_child_spaces(
     allocator: std.mem.Allocator,
     parent_otio_object: references.CompositionItemHandle,
     parent_code: treecode.Treecode,
-    parent_index: ?usize,
+    maybe_parent_index: ?usize,
     tree: *TemporalTree,
     otio_object_stack: anytype,
 ) !void
@@ -57,7 +57,7 @@ fn walk_child_spaces(
     const children_ptrs = (try parent_otio_object.children_refs(allocator));
     defer allocator.free(children_ptrs);
 
-    var last_index = parent_index;
+    var last_index = maybe_parent_index;
     var last_code = parent_code;
 
     try otio_object_stack.ensureUnusedCapacity(allocator, children_ptrs.len);
@@ -132,7 +132,7 @@ fn walk_child_spaces(
             space_ref,
             .{
                 .code = child_wrapper_space_code_ptr,
-                .parent_index = last_index,
+                .maybe_parent_index = last_index,
             },
         );
 
@@ -147,7 +147,7 @@ fn walk_child_spaces(
             .{
                 .otio_object = item_ptr,
                 .path_code = child_code_ptr,
-                .parent_index = last_index,
+                .maybe_parent_index = last_index,
             },
         );
     }
@@ -157,14 +157,14 @@ fn walk_internal_spaces(
     allocator: std.mem.Allocator,
     parent_otio_object: references.CompositionItemHandle,
     parent_code: treecode.Treecode,
-    parent_index: ?usize,
+    maybe_parent_index: ?usize,
     tree: *TemporalTree,
 ) !struct { treecode.Treecode, ?usize }
 {
     const spaces = parent_otio_object.available_local_spaces();
 
     var last_space_code = parent_code;
-    var last_index = parent_index;
+    var last_index = maybe_parent_index;
 
     for (0.., spaces)
         |index, space|
@@ -188,7 +188,7 @@ fn walk_internal_spaces(
             space_ref,
             .{
                 .code = space_code,
-                .parent_index = last_index,
+                .maybe_parent_index = last_index,
             },
         );
 
@@ -251,7 +251,7 @@ pub fn build_temporal_tree(
     const StackNode = struct {
         path_code: treecode.Treecode,
         otio_object: references.CompositionItemHandle,
-        parent_index: ?usize,
+        maybe_parent_index: ?usize,
     };
 
     var otio_object_stack: std.ArrayList(StackNode) = .empty;
@@ -266,7 +266,7 @@ pub fn build_temporal_tree(
         .{
             .otio_object = root_item,
             .path_code = root_code_ptr,
-            .parent_index = null,
+            .maybe_parent_index = null,
         },
     );
 
@@ -287,7 +287,7 @@ pub fn build_temporal_tree(
             parent_allocator,
             current_stack_node.otio_object,
             current_stack_node.path_code,
-            current_stack_node.parent_index,
+            current_stack_node.maybe_parent_index,
             &tmp_tree,
         );
 
@@ -327,7 +327,7 @@ test "build_temporal_tree: leak sentinel test track w/ clip"
     defer tree.deinit(allocator);
 }
 
-test "build_temporal_tree check root node"
+test "TemporalTree: check the root created by build_temporal_tree"
 {
     const allocator = std.testing.allocator;
 
@@ -374,7 +374,7 @@ pub fn validate_connections_in_tree(
 {
     // check the parent/child pointers
     for (
-        tree.tree_data.items(.parent_index),
+        tree.tree_data.items(.maybe_parent_index),
         tree.tree_data.items(.child_indices),
         0..,
     ) |maybe_parent_index, child_indices, index|
@@ -626,7 +626,7 @@ fn sequential_child_code_leaky(
     return result;
 }
 
-test "sequential_child_code_leaky lifetime"
+test "TemporalTree: sequential_child_code_leaky lifetime"
 {
     const allocator = std.testing.allocator;
 
@@ -646,7 +646,7 @@ test "sequential_child_code_leaky lifetime"
     try std.testing.expectEqual(next_code_hash, next_code.hash());
 }
 
-test "depth_child_code_leaky lifetime"
+test "TemporalTree: depth_child_code_leaky lifetime"
 {
     const allocator = std.testing.allocator;
 
@@ -701,7 +701,7 @@ test "sequential_child_hash: math"
     }
 }
 
-test "label_for_node_leaky"
+test "TemporalTree: label_for_node_leaky"
 {
     const allocator = std.testing.allocator;
 
@@ -829,7 +829,7 @@ test "path_code: tree test"
     }
 }
 
-test "schema.Track with clip with identity transform projection"
+test "TemporalTree: project a track through a clip with an identity transform"
 {
     const allocator = std.testing.allocator;
 
@@ -936,7 +936,7 @@ test "Temporaltree: schema.Track with clip with identity transform"
 //
 // timeline.child: [0, 12)
 //
-test "test debug_print_time_hierarchy"
+test "TemporalTree: debug_print_time_hierarchy"
 {
     const allocator = std.testing.allocator;
 
@@ -951,7 +951,7 @@ test "test debug_print_time_hierarchy"
             .domain = .picture,
             .maybe_bounds_s = null,
             .maybe_discrete_partition = .{
-                .sample_rate_hz = .{ .Integer = 24 },
+                .sample_rate_hz = .{ .integer = 24 },
                 .start_index = 0,
             },
             .data_reference = .{
@@ -992,12 +992,12 @@ test "test debug_print_time_hierarchy"
         .name = "test debug_print_time_hierarchy",
         .discrete_space_partitions = .{
             .presentation = .{
-                .picture = .{
+                .maybe_picture = .{
                     // matches the media rate
-                    .sample_rate_hz = .{ .Integer = 24 },
+                    .sample_rate_hz = .{ .integer = 24 },
                     .start_index = 0,
                 },
-                .audio = null,
+                .maybe_audio = null,
             },
         },
         .tracks = .{ .children = &tl_children },
@@ -1013,7 +1013,7 @@ test "test debug_print_time_hierarchy"
     defer tp.deinit(allocator);
 }
 
-test "track child after gap - use presentation space to compute offset"
+test "TemporalTree: compute the offset after a gap in presentation space"
 {
     const allocator = std.testing.allocator;
 
@@ -1025,7 +1025,7 @@ test "track child after gap - use presentation space to compute offset"
     };
     var cl = schema.Clip{
         .name = "target_clip",
-        .maybe_bounds_s = @import("test_structures.zig").T_INT_1_TO_9,
+        .maybe_bounds_s = test_data_m.T_INT_1_TO_9,
         .media = .null_picture,
     };
     const cl_ref = references.CompositionItemHandle.init(&cl);
@@ -1070,29 +1070,29 @@ test "track child after gap - use presentation space to compute offset"
         },
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         gp.bounds_s.duration(),
         tr_pres_to_cl_media.source_bounds().?.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         gp.bounds_s.duration().add(cl.maybe_bounds_s.?.duration()),
         tr_pres_to_cl_media.source_bounds().?.end,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         1,
         tr_pres_to_cl_media.destination_bounds().?.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         9,
         tr_pres_to_cl_media.destination_bounds().?.end,
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         0,
         proj_topo.input_bounds().?.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         15,
         proj_topo.input_bounds().?.end,
     );

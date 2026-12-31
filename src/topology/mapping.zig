@@ -206,32 +206,54 @@ pub const Mapping = union(enum) {
         output_points: []const opentime.Ordinate,
     ) ![]const Mapping
     {
-        var result_mappings = (std.ArrayList(Mapping).init(allocator));
-
         if (self == .empty)
         {
-            try result_mappings.append(self);
-            return result_mappings.toOwnedSlice();
+            return allocator.dupe(Mapping, &.{self});
         }
 
-        // project all the points back to input points
-        var input_points = (std.ArrayList(opentime.Ordinate).init(allocator));
-        try input_points.ensureTotalCapacity(output_points.len);
-        defer input_points.deinit();
-
-        const out_bounds = self.output_bounds();
+        const out_bounds = (
+            self.output_bounds()
+            orelse return error.InvalidMapping
+        );
+        const in_bounds = (
+            self.input_bounds()
+            orelse return error.InvalidMapping
+        );
+        var input_points: std.ArrayList(opentime.Ordinate) = .empty;
+        defer input_points.deinit(allocator);
+        try input_points.ensureTotalCapacity(allocator, output_points.len + 1);
 
         for (output_points)
-            |o_p|
+            |output|
         {
-            if (out_bounds.overlaps(o_p))
+            if (
+                !output.gt(out_bounds.start)
+                or !output.lt(out_bounds.end)
+            )
             {
-                input_points.appendAssumeCapacity(
-                    try self.project_instantaneous_cc_inv(o_p),
-                );
+                continue;
+            }
+            const input = (
+                try self.project_instantaneous_cc_inv(output).ordinate()
+            );
+            if (
+                input.gt(in_bounds.start)
+                and input.lt(in_bounds.end)
+            )
+            {
+                input_points.appendAssumeCapacity(input);
             }
         }
 
+        // Falling mappings reverse the order of the projected points.
+        std.mem.sort(
+            opentime.Ordinate,
+            input_points.items,
+            {},
+            opentime.sort.asc(opentime.Ordinate),
+        );
+        // The input splitter needs the final endpoint to emit the last piece.
+        input_points.appendAssumeCapacity(in_bounds.end);
         return self.split_at_each_input_ord(
             allocator,
             input_points.items,
@@ -366,6 +388,8 @@ pub const RIGHT = test_structs(
 // The intent is to use the join() function in the interface
 ///////////////////////////////////////////////////////////////////////////////
 
+/// Compose two affine transforms while retaining the first mapping's input
+/// bounds.
 pub fn join_aff_aff(
     args: struct {
         a2b: mapping_affine.MappingAffine,
@@ -402,6 +426,8 @@ test "Mapping: join_aff_aff"
     );
 }
 
+/// Convert the affine mapping to two knots and compose it with the linear
+/// curve.
 pub fn join_aff_lin(
     allocator: std.mem.Allocator,
     args: struct {
@@ -438,6 +464,8 @@ pub fn join_aff_lin(
     );
 }
 
+/// Copy the linear curve and transform each knot's output by the affine
+/// mapping.
 pub fn join_lin_aff(
     allocator: std.mem.Allocator,
     args: struct {
@@ -467,6 +495,7 @@ pub fn join_lin_aff(
     };
 }
 
+/// Compose two monotonic piecewise linear mappings into a new curve.
 pub fn join_lin_lin(
     allocator: std.mem.Allocator,
     args: struct {
@@ -652,34 +681,81 @@ test "Mapping: join aff/aff"
         },
     );
 
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         4,
         aff.project_instantaneous_cc(opentime.Ordinate.init(3)).ordinate(),
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         4,
         result.project_instantaneous_cc(opentime.Ordinate.init(3)).ordinate(),
     );
 
     const ib = (result.input_bounds() orelse return error.InvalidBounds);
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         aff.input_bounds().start,
         ib.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         aff.input_bounds().end,
         ib.end,
     );
 
     const ob = (result.output_bounds() orelse return error.InvalidBounds);
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         aff.output_bounds().start,
         ob.start,
     );
-    try opentime.expectOrdinateEqual(
+    try opentime.expect_ordinate_equal(
         aff.output_bounds().end,
         ob.end,
     );
 
     try std.testing.expectEqual(.affine, std.meta.activeTag(result));
+}
+
+test "Mapping: output splits preserve empty mappings and ignore outside points"
+{
+    const allocator = std.testing.allocator;
+    const points = [_]opentime.Ordinate{.init(3)};
+    const empty = mapping_empty.MappingEmpty.empty_infinite.mapping();
+    const unchanged = try empty.split_at_output_points(allocator, &points);
+    defer allocator.free(unchanged);
+    try std.testing.expectEqualSlices(Mapping, &.{empty}, unchanged);
+
+    const finite = Mapping{
+        .affine = .{
+            .input_bounds_val = .init(.{ .start = 0, .end = 2 }),
+            .input_to_output_xform = .identity,
+        },
+    };
+    const result = try finite.split_at_output_points(allocator, &points);
+    defer allocator.free(result);
+    try std.testing.expectEqualSlices(Mapping, &.{finite}, result);
+}
+
+test "Mapping: split a linear mapping at an interior output ordinate"
+{
+    const allocator = std.testing.allocator;
+    const linear = (
+        MappingCurveLinearMonotonic.init_knots(
+            &.{
+                .init(.{ .in = 0, .out = 0 }),
+                .init(.{ .in = 2, .out = 4 }),
+            },
+        ).mapping()
+    );
+    const parts = try linear.split_at_output_points(allocator, &.{.init(2)});
+    defer
+    {
+        for (parts)
+            |part|
+        {
+            part.deinit(allocator);
+        }
+        allocator.free(parts);
+    }
+
+    try std.testing.expectEqual(2, parts.len);
+    try opentime.expect_ordinate_equal(1, parts[0].input_bounds().?.end);
+    try opentime.expect_ordinate_equal(1, parts[1].input_bounds().?.start);
 }
