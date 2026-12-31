@@ -41,7 +41,7 @@ pub const Options = struct {
     target: std.Build.ResolvedTarget,
 
     /// select which tests to run
-    test_filter: ?[]const u8 = null,
+    maybe_test_filter: ?[]const u8 = null,
 
     // common build steps to attach artifacts to
 
@@ -76,7 +76,7 @@ const C_ARGS = [_][]const u8{
 // }
 
 /// Returns the result of running `git rev-parse HEAD`
-pub fn rev_HEAD(
+pub fn head_hash(
     allocator: std.mem.Allocator,
     io: std.Io,
 ) ![]const u8
@@ -208,7 +208,6 @@ pub fn executable(
 
 /// options for module_with_tests_and_artifact
 pub const CreateModuleOptions = struct {
-    b: *std.Build,
     options: Options,
     /// file path to root source file
     fpath: []const u8,
@@ -262,14 +261,15 @@ fn c_port_library(
 
 /// build a submodule w/ unit tests, docs, and the check step (for zls)
 pub fn module_with_tests_and_artifact(
+    b: *std.Build,
     comptime name: []const u8,
     opts: CreateModuleOptions,
 ) *std.Build.Module
 {
-    const mod = opts.b.addModule(
+    const mod = b.addModule(
         name,
         .{
-            .root_source_file = opts.b.path(opts.fpath),
+            .root_source_file = b.path(opts.fpath),
             .imports = opts.deps,
             .optimize = opts.options.optimize,
             .target = opts.options.target,
@@ -288,20 +288,20 @@ pub fn module_with_tests_and_artifact(
 
     // unit tests for the module
     const mod_unit_tests = unit_tests: {
-        const mod_unit_tests = opts.b.addTest(
+        const mod_unit_tests = b.addTest(
             .{
                 .name = "test-" ++ name,
                 .root_module = mod,
                 .filters = &.{
-                    opts.options.test_filter orelse &.{},
+                    opts.options.maybe_test_filter orelse &.{},
                 },
             },
         );
 
         // test runner step
-        const run_unit_tests = opts.b.addRunArtifact(mod_unit_tests);
+        const run_unit_tests = b.addRunArtifact(mod_unit_tests);
 
-        const mod_test_step = opts.b.step(
+        const mod_test_step = b.step(
             "test-" ++ name,
             "Run unit tests for " ++ name,
         );
@@ -309,7 +309,7 @@ pub fn module_with_tests_and_artifact(
         opts.options.test_step.dependOn(mod_test_step);
 
         // also install the test binary for lldb needs
-        const install_test_bin = opts.b.addInstallArtifact(
+        const install_test_bin = b.addInstallArtifact(
             mod_unit_tests,
             .{},
         );
@@ -322,7 +322,7 @@ pub fn module_with_tests_and_artifact(
 
     // docs
     {
-        const install_docs = opts.b.addInstallDirectory(
+        const install_docs = b.addInstallDirectory(
             .{
                 .source_dir = mod_unit_tests.getEmittedDocs(),
                 .install_dir = .prefix,
@@ -331,7 +331,7 @@ pub fn module_with_tests_and_artifact(
         );
 
         // each module gets an individual docs step
-        const docs_step = opts.b.step(
+        const docs_step = b.step(
             "docs-" ++ name,
             "Copy documentation artifacts to prefix path",
         );
@@ -511,7 +511,7 @@ fn cpp_bindings_and_examples(
         cpp_test_step.dependOn(&run_cpp_tests.step);
 
         // @TODO: add a filter that can catch the CPP Tests
-        if (options.test_filter == null)
+        if (options.maybe_test_filter == null)
         {
             options.test_step.dependOn(cpp_test_step);
         }
@@ -529,7 +529,7 @@ pub fn build(
     const options = Options{
         .optimize = b.standardOptimizeOption(.{}),
         .target = b.standardTargetOptions(.{}),
-        .test_filter = (
+        .maybe_test_filter = (
             b.option(
                 []const u8,
                 "test-filter",
@@ -609,7 +609,7 @@ pub fn build(
         build_options.addOption(
             []const u8,
             "hash",
-            (rev_HEAD(b.allocator, b.graph.io) catch "COULDNT READ HASH"),
+            (head_hash(b.allocator, b.graph.io) catch "COULDNT READ HASH"),
         );
 
         const graphviz_path = (
@@ -784,9 +784,9 @@ pub fn build(
     );
 
     const string_stuff = module_with_tests_and_artifact(
+        b,
         "string_stuff",
         .{
-            .b = b,
             .options = options,
             .fpath = "src/string_stuff.zig",
             .deps = &.{},
@@ -847,9 +847,9 @@ pub fn build(
     };
 
     const treecode = module_with_tests_and_artifact(
+        b,
         "treecode",
         .{
-            .b = b,
             .options = options,
             .fpath = "src/treecode/root.zig",
             .deps = &.{
@@ -860,9 +860,9 @@ pub fn build(
     );
 
     const opentime = module_with_tests_and_artifact(
+        b,
         "opentime",
         .{
-            .b = b,
             .options = options,
             .fpath = "src/opentime/root.zig",
             .deps = &.{
@@ -903,9 +903,9 @@ pub fn build(
     b.installArtifact(hodographs);
 
     const curve = module_with_tests_and_artifact(
+        b,
         "curve",
         .{
-            .b = b,
             .options = options,
             .fpath = "src/curve/root.zig",
             .deps = &.{
@@ -957,9 +957,9 @@ pub fn build(
     };
 
     const topology = module_with_tests_and_artifact(
+        b,
         "topology",
         .{
-            .b = b,
             .options = options,
             .fpath = "src/topology/root.zig",
             .deps = &.{
@@ -1020,7 +1020,7 @@ pub fn build(
                 .name = "test-c-conformance",
                 .root_module = c_conformance_mod,
                 .filters = &.{
-                    options.test_filter orelse &.{},
+                    options.maybe_test_filter orelse &.{},
                 },
             },
         );
@@ -1038,9 +1038,9 @@ pub fn build(
     }
 
     const sampling = module_with_tests_and_artifact(
+        b,
         "sampling",
         .{
-            .b = b,
             .options = options,
             .fpath = "src/sampling.zig",
             .deps = &.{
@@ -1072,9 +1072,9 @@ pub fn build(
     );
 
     const opentimelineio = module_with_tests_and_artifact(
+        b,
         "opentimelineio",
         .{
-            .b = b,
             .options = options,
             .fpath = "src/opentimelineio/root.zig",
             .deps = &.{
@@ -1182,7 +1182,7 @@ pub fn build(
         const run_exe = b.addRunArtifact(exe);
         run_exe.addArg("sample_otio_files/multiple_track.otio");
 
-        if (options.test_filter == null)
+        if (options.maybe_test_filter == null)
         {
             options.test_step.dependOn(&run_exe.step);
         }
@@ -1191,9 +1191,9 @@ pub fn build(
     // Documentation Module that exposes the others (as a sort of landing
     // page)
     const opentimelineio_docs = module_with_tests_and_artifact(
+        b,
         "docs",
         .{
-            .b = b,
             .options = options,
             .fpath = "src/docs/root.zig",
             .deps = &.{
@@ -1215,7 +1215,7 @@ pub fn build(
                 .name = "test-docs",
                 .root_module = opentimelineio_docs,
                 .filters = &.{
-                    options.test_filter orelse &.{},
+                    options.maybe_test_filter orelse &.{},
                 },
             },
         );
@@ -1338,7 +1338,7 @@ pub fn build(
                     },
                 ),
                 .filters = &.{
-                    options.test_filter orelse &.{},
+                    options.maybe_test_filter orelse &.{},
                 },
             },
         );
@@ -1394,7 +1394,7 @@ pub fn build(
                     },
                 ),
                 .filters = &.{
-                    options.test_filter orelse &.{},
+                    options.maybe_test_filter orelse &.{},
                 },
             },
         );
