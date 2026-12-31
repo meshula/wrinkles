@@ -3454,3 +3454,21 @@ pub fn three_point_guts_plot(
 
     return final_result;
 }
+
+test "Bezier: split five consecutive U-shaped segments at critical points"
+{
+    const allocator = std.testing.allocator;
+    const crv = try read_curve_json(
+        allocator,
+        std.testing.io,
+        "curves/upside_down_u.curve.json",
+    );
+    defer crv.deinit(allocator);
+
+    const segments: [5]Bezier.Segment = @splat(crv.segments[0]);
+    const repeated = Bezier{ .segments = &segments };
+    const split = try repeated.split_on_critical_points(allocator);
+    defer split.deinit(allocator);
+
+    try std.testing.expectEqual(segments.len * 2, split.segments.len);
+}

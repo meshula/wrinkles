@@ -93,34 +93,6 @@ test "hodograph: simple"
     );
 }
 
-test "hodograph: uuuuu"
-{
-    const allocator = std.testing.allocator;
-
-    const crv = try curve.read_curve_json(
-        "curves/upside_down_u.curve.json",
-        allocator,
-    );
-    defer crv.deinit(allocator);
-
-    var seg_list = std.ArrayList(curve.Segment).init(allocator);
-    defer seg_list.deinit();
-
-    const u_count: usize = 5;
-
-    try seg_list.appendNTimes(crv.segments[0], u_count);
-
-    const crv_to_split = curve.TimeCurve{ .segments = seg_list.items };
-
-    const split_crv = try crv_to_split.split_on_critical_points(allocator);
-    defer allocator.free(split_crv.segments);
-
-    try std.testing.expectEqual(
-        u_count * 2,
-        split_crv.segments.len,
-    );
-}
-
 test "hodograph: multisegment curve"
 {
     const allocator = std.testing.allocator;

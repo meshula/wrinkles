@@ -167,15 +167,15 @@ pub fn main(
         switch (handle) {
             .timeline => |timeline|
                 try otio.hierarchy_text_render.render_timeline(
-                    out,
                     arena.allocator(),
+                    out,
                     timeline,
                     options,
                 ),
             .collection => |collection|
                 try otio.hierarchy_text_render.render_collection(
-                    out,
                     arena.allocator(),
+                    out,
                     collection,
                     options,
                 ),
