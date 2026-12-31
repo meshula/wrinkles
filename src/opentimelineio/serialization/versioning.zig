@@ -87,6 +87,8 @@ pub fn TransformStep(
         to: u32,
         change: Change,
 
+        /// Describe a version step that either preserves the data or runs a
+        /// transform.
         pub const Change = union(enum) {
             /// The step is known to need no changes to the data.
             none,

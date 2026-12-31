@@ -167,6 +167,8 @@ pub fn WriteRulesFor(
         metadata_mode: MetadataMode,
         collector: metadata_map.Collector,
 
+        /// Map a Zig field to its serialized name, dropping a leading
+        /// `maybe_`.
         pub fn field_name(
             comptime name: []const u8,
         ) []const u8
@@ -176,6 +178,8 @@ pub fn WriteRulesFor(
 
         pub const omit_defaults = true;
 
+        /// Choose the serialized type for T using this writer's metadata hash
+        /// type.
         pub fn File(
             comptime T: type,
         ) type
@@ -183,6 +187,8 @@ pub fn WriteRulesFor(
             return FileType(T, std.json.Value, std.json.ObjectMap, Hash);
         }
 
+        /// Convert a schema value to its file representation and collect
+        /// referenced metadata.
         pub fn to_file(
             self: *Self,
             comptime T: type,
@@ -314,6 +320,7 @@ pub fn ReadRulesFor(
             return self.resolver.allocator;
         }
 
+        /// Map a Zig field to the name expected in the input document.
         pub fn field_name(
             comptime name: []const u8,
         ) []const u8
@@ -323,6 +330,8 @@ pub fn ReadRulesFor(
 
         pub const omit_defaults = true;
 
+        /// Select the input representation for T, including the root metadata
+        /// map.
         pub fn File(
             comptime T: type,
         ) type
@@ -334,6 +343,8 @@ pub fn ReadRulesFor(
             return FileType(T, Meta, Map, Hash);
         }
 
+        /// Reconstruct a schema value and resolve its metadata according to
+        /// the read filter.
         pub fn from_file(
             self: *Self,
             comptime T: type,

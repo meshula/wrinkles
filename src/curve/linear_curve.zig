@@ -41,6 +41,8 @@ pub fn LinearOf(
                 allocator.free(self.knots);
             }
 
+            /// Copy the monotonic curve into independently allocated knot
+            /// storage.
             pub fn clone(
                 self: @This(),
                 allocator: std.mem.Allocator,
@@ -123,6 +125,8 @@ pub fn LinearOf(
                 gt_output: usize,
             };
 
+            /// Find the knots bracketing an output, or null if no pair
+            /// brackets it.
             pub fn nearest_knot_indices_output(
                 self: @This(),
                 output_ord: ControlPointType.OrdinateType,
@@ -180,6 +184,8 @@ pub fn LinearOf(
                 return null;
             }
 
+            /// Find i such that input lies in [knots[i].in, knots[i + 1].in),
+            /// or null.
             pub fn nearest_smaller_knot_index_input(
                 self: @This(),
                 input_ord: ControlPointType.OrdinateType,
@@ -213,6 +219,7 @@ pub fn LinearOf(
                 return null;
             }
 
+            /// Classify the slope from the first and last knots.
             pub fn slope_kind(
                 self: @This(),
             ) SlopeKind
@@ -496,6 +503,7 @@ pub fn LinearOf(
                 return out;
             }
 
+            /// Write the monotonic curve's knots in order.
             pub fn format(
                 self: @This(),
                 writer: *std.Io.Writer,
@@ -717,6 +725,7 @@ pub fn LinearOf(
             allocator.free(self.knots);
         }
 
+        /// Copy the linear curve into independently allocated knot storage.
         pub fn clone(
             self: @This(),
             allocator: std.mem.Allocator,
@@ -727,6 +736,7 @@ pub fn LinearOf(
             };
         }
 
+        /// Serialize the curve to JSON. The caller frees the returned slice.
         pub fn debug_json_str(
             self: @This(),
             allocator: std.mem.Allocator,

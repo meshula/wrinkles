@@ -4,31 +4,40 @@ const std = @import("std");
 const opentime = @import("opentime");
 const curve = @import("curve");
 
+/// Two single-precision coordinates shared with the C hodograph routines.
 pub const Vector2 = extern struct {
     x: f32,
     y: f32,
 };
 
+/// A Bezier polynomial of the given order with room for four control points.
 pub const BezierSegment = extern struct {
     order: c_int,
     p: [4]Vector2,
 };
 
+/// Compute the derivative curve of a quadratic or cubic Bezier segment.
 pub extern fn compute_hodograph(
     b: *const BezierSegment,
 ) BezierSegment;
+/// Return the x-intercept for a line or up to two root parameters for a
+/// quadratic. Unused slots are -1.
 pub extern fn bezier_roots(
     bz: *const BezierSegment,
 ) Vector2;
+/// Find inflection parameters of a cubic segment. Unused slots are -1.
 pub extern fn inflection_points(
     bz: *const BezierSegment,
 ) Vector2;
+/// Split a cubic into r1 and r2. Return false unless t is strictly between 0
+/// and 1 and the segment is cubic.
 pub extern fn split_bezier(
     bz: *const BezierSegment,
     t: f32,
     r1: *BezierSegment,
     r2: *BezierSegment,
 ) bool;
+/// Evaluate the position on the segment at parameter u.
 pub extern fn evaluate_bezier(
     b: *BezierSegment,
     u: f32,

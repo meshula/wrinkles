@@ -486,6 +486,8 @@ pub const Bezier = struct {
 
     pub const empty: Bezier = .{ .segments = &.{} };
 
+    /// A cubic Bezier segment with endpoints p0 and p3 and handles p1 and
+    /// p2.
     pub const Segment = struct {
         p0: control_point.ControlPoint,
         p1: control_point.ControlPoint,
@@ -497,6 +499,8 @@ pub const Bezier = struct {
             opentime.Ordinate.init(1),
         );
 
+        /// Construct a segment from four pairs of input and output
+        /// coordinates.
         pub fn init_f32(
             in_seg: struct {
                 p0: control_point.ControlPoint_InnerType,
@@ -514,6 +518,7 @@ pub const Bezier = struct {
             };
         }
 
+        /// Map each input to itself between the supplied endpoints.
         pub fn init_identity(
             input_start: opentime.Ordinate,
             input_end: opentime.Ordinate,
@@ -531,6 +536,8 @@ pub const Bezier = struct {
             );
         }
 
+        /// Build a straight segment with evenly spaced handles. Inputs must
+        /// be nondecreasing.
         pub fn init_from_start_end(
             start: control_point.ControlPoint,
             end: control_point.ControlPoint,
@@ -552,6 +559,8 @@ pub const Bezier = struct {
             );
         }
 
+        /// Fit a cubic to two endpoints and an intermediate point with a
+        /// given tangent.
         pub fn init_approximate_from_three_points(
             start_knot: control_point.ControlPoint,
             mid_point: control_point.ControlPoint,
@@ -600,6 +609,7 @@ pub const Bezier = struct {
             };
         }
 
+        /// Replace all four control points in parameter order.
         pub fn set_points(
             self: *@This(),
             pts: [4]control_point.ControlPoint,
@@ -721,6 +731,7 @@ pub const Bezier = struct {
             };
         }
 
+        /// Return the input interval from the first endpoint to the last.
         pub fn extents_input(
             self: @This(),
         ) opentime.ContinuousInterval
@@ -814,6 +825,8 @@ pub const Bezier = struct {
             );
         }
 
+        /// Solve for the parameter and its derivative with respect to the
+        /// target output.
         pub fn find_u_value_dual(
             self: @This(),
             tgt_value: opentime.Ordinate,
@@ -828,6 +841,7 @@ pub const Bezier = struct {
             );
         }
 
+        /// Find the curve parameter corresponding to an input ordinate.
         pub fn find_u_input(
             self: @This(),
             input_ordinate: opentime.Ordinate,
@@ -842,6 +856,8 @@ pub const Bezier = struct {
             );
         }
 
+        /// Solve for the parameter and its derivative with respect to the
+        /// input.
         pub fn find_u_input_dual(
             self: @This(),
             input_ordinate: opentime.Ordinate,
@@ -856,6 +872,7 @@ pub const Bezier = struct {
             );
         }
 
+        /// Evaluate the segment at a numeric input or an ordinate.
         pub inline fn output_at_input(
             self: @This(),
             input: anytype,
@@ -885,6 +902,8 @@ pub const Bezier = struct {
             return self.eval_at(u).out;
         }
 
+        /// Evaluate both coordinates and their derivatives with respect to
+        /// the input.
         pub fn output_at_input_dual(
             self: @This(),
             x: opentime.Ordinate,
@@ -900,6 +919,8 @@ pub const Bezier = struct {
             return self.eval_at_dual(u);
         }
 
+        /// Allocate a JSON description of the control points. The caller
+        /// frees the string.
         pub fn debug_json_str(
             self: @This(),
             allocator: std.mem.Allocator,
@@ -929,6 +950,8 @@ pub const Bezier = struct {
             );
         }
 
+        /// Log the first control point and a JSON dump of the segment at
+        /// debug level.
         pub fn debug_print_json(
             self: @This(),
             allocator: std.mem.Allocator,
@@ -966,6 +989,7 @@ pub const Bezier = struct {
             };
         }
 
+        /// Write the segment's control points for diagnostic display.
         pub fn format(
             self: @This(),
             writer: *std.Io.Writer,
@@ -996,6 +1020,7 @@ pub const Bezier = struct {
         allocator.free(self.segments);
     }
 
+    /// Copy the curve into independently allocated segment storage.
     pub fn clone(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -1006,6 +1031,8 @@ pub const Bezier = struct {
         };
     }
 
+    /// Allocate a curve consisting of one straight segment between the given
+    /// points.
     pub fn init_from_start_end(
         allocator: std.mem.Allocator,
         p0: control_point.ControlPoint,
@@ -1045,6 +1072,8 @@ pub const Bezier = struct {
         };
     }
 
+    /// Evaluate the curve or return `OutOfBounds` when no segment covers the
+    /// input.
     pub inline fn output_at_input(
         self: @This(),
         input_space_ord: anytype,
@@ -1450,6 +1479,7 @@ pub const Bezier = struct {
         };
     }
 
+    /// Allocate a new curve split at the supplied input ordinates.
     pub fn split_at_each_input_ordinate(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -1759,6 +1789,7 @@ pub const Bezier = struct {
         };
     }
 
+    /// Write a diagnostic representation of the Bezier curve.
     pub fn format(
         self: @This(),
         writer: *std.Io.Writer,
@@ -3313,6 +3344,8 @@ test "Bezier: split_on_critical_points symmetric about the origin"
     }
 }
 
+/// Intermediate construction points and optional segment from a three-point
+/// fit.
 pub const tpa_result = struct {
     maybe_result: ?Bezier.Segment = null,
     maybe_start_ddt: ?control_point.ControlPoint = null,

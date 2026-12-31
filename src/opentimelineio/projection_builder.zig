@@ -260,8 +260,10 @@ pub fn ProjectionBuilder(
                 struct {
                     ordinates: []opentime.Ordinate,
 
-                    // std.MultiArrayList.sortUnstable requires this name.
                     // zfw: allow snake-case
+                    /// Order vertices by time for
+                    /// std.MultiArrayList.sortUnstable, which requires this
+                    /// method name.
                     pub fn lessThan(
                         ctx: @This(),
                         a_index: NodeIndex,
@@ -523,6 +525,8 @@ pub fn ProjectionBuilder(
             self.cache.deinit(allocator);
         }
 
+        /// Build a projection from the source to a named destination in its
+        /// subtree.
         pub fn projection_operator_to(
             self: @This(),
             allocator: std.mem.Allocator,
@@ -594,6 +598,8 @@ pub fn ProjectionBuilder(
             return result;
         }
 
+        /// Build a projection from the source to a destination identified by
+        /// node index.
         pub fn projection_operator_to_index(
             self: @This(),
             allocator: std.mem.Allocator,
@@ -655,6 +661,8 @@ pub fn ProjectionBuilder(
             };
         }
 
+        /// Write the timeline bounds and up to the first 100 interval
+        /// mappings.
         pub fn format(
             self: @This(),
             writer: *std.Io.Writer,
@@ -943,6 +951,7 @@ pub fn ProjectionBuilder(
             };
         }
 
+        /// Resolve a mapping's destination node to its space reference.
         pub fn space_from_mapping_index(
             self: @This(),
             mapping_index: usize,
@@ -957,6 +966,7 @@ pub fn ProjectionBuilder(
         const SingleSourceTopologyCache = struct {
             items: []?topology_m.Topology,
 
+            /// Allocate one initially empty topology slot per tree node.
             pub fn init(
                 allocator: std.mem.Allocator,
                 tree: TreeType,

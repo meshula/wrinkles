@@ -9,6 +9,8 @@ const std = @import("std");
 
 const zip = std.zip;
 
+/// Build ZIP fixtures in memory with separate entry and central directory
+/// buffers.
 pub const ZipBuilder = struct {
     entries: std.Io.Writer.Allocating,
     central: std.Io.Writer.Allocating,
@@ -16,6 +18,8 @@ pub const ZipBuilder = struct {
     /// The archive's comment, written in the end record.
     archive_comment: []const u8 = "",
 
+    /// Specify an archive member and optional header overrides for malformed
+    /// fixtures.
     pub const Entry = struct {
         name: []const u8,
         /// The entry's data as stored.

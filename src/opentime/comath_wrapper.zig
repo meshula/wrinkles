@@ -51,6 +51,8 @@ test "comath test"
     const TestType = struct {
         val: f32,
 
+        /// Compare the wrapped scalar to the right operand for the expression
+        /// test.
         pub fn lt(
             self: @This(),
             rhs: f32,
@@ -59,6 +61,7 @@ test "comath test"
             return self.val < rhs;
         }
 
+        /// Add a scalar and return the result in the test wrapper.
         pub fn add(
             self: @This(),
             rhs: f32,

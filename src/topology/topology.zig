@@ -194,6 +194,7 @@ pub const Topology = struct {
         }
     }
 
+    /// Allocate a new topology with an independent copy of each mapping.
     pub fn clone(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -231,6 +232,8 @@ pub const Topology = struct {
         }
     }
 
+    /// Span the first through last input bounds, returning null if either is
+    /// unavailable.
     pub fn input_bounds(
         self: @This(),
     ) ?opentime.ContinuousInterval
@@ -288,6 +291,8 @@ pub const Topology = struct {
         return maybe_bounds;
     }
 
+    /// Allocate the first input start followed by the end of each mapping in
+    /// order.
     pub fn end_points_input(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -325,6 +330,8 @@ pub const Topology = struct {
         return try result.toOwnedSlice(allocator);
     }
 
+    /// Trim the topology to the requested input range, returning an empty
+    /// topology if disjoint.
     pub fn trim_in_input_space(
         self: @This(),
         allocator: std.mem.Allocator,
@@ -681,6 +688,8 @@ pub const Topology = struct {
                 opentime.Ordinate,
                 void,
                 struct {
+                    /// Use the ordinate's floating-point bits as the endpoint
+                    /// hash.
                     pub fn hash(
                         _: @This(),
                         key: opentime.Ordinate,
@@ -689,6 +698,7 @@ pub const Topology = struct {
                         return @bitCast(key.as(opentime.Ordinate.InnerType));
                     }
 
+                    /// Compare endpoint keys using ordinate equality.
                     pub fn eql(
                         _: @This(),
                         fst: opentime.Ordinate,
@@ -859,6 +869,8 @@ pub const Topology = struct {
         };
     }
 
+    /// Project an input time. An instantaneous topology maps its single input
+    /// to the full output interval.
     pub fn project_instantaneous_cc(
         self: @This(),
         input_ord: opentime.Ordinate,
@@ -883,6 +895,8 @@ pub const Topology = struct {
         );
     }
 
+    /// Project through the first mapping covering the input, or report it as
+    /// out of bounds.
     pub fn project_instantaneous_cc_assume_in_bounds(
         self: @This(),
         input_ord: opentime.Ordinate,

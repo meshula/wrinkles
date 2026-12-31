@@ -41,6 +41,8 @@ pub fn ControlPointOf(
         /// (1, 1)
         pub const one = ControlPointType.init(.{ .in = 1, .out = 1 });
 
+        /// Convert the input and output coordinates to the point's ordinate
+        /// type.
         pub inline fn init(
             from: ControlPoint_InnerType,
         ) ControlPointType
@@ -232,6 +234,7 @@ pub fn ControlPointOf(
             );
         }
 
+        /// Write the input and output coordinates for diagnostic display.
         pub fn format(
             self: @This(),
             writer: *std.Io.Writer,

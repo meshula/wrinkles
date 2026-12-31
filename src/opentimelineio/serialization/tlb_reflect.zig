@@ -1547,6 +1547,7 @@ const ViewRules = struct {
     pub const field_name = NoRules.field_name;
     pub const omit_defaults = true;
 
+    /// Use f64 as the binary representation of the test ordinate.
     pub fn File(
         comptime T: type,
     ) type
@@ -1557,6 +1558,7 @@ const ViewRules = struct {
         };
     }
 
+    /// Extract the scalar stored in a test ordinate for binary encoding.
     pub fn to_file(
         _: ViewRules,
         comptime T: type,
@@ -1569,6 +1571,7 @@ const ViewRules = struct {
         };
     }
 
+    /// Wrap a decoded scalar in the test ordinate type.
     pub fn from_file(
         _: ViewRules,
         comptime T: type,
@@ -1782,6 +1785,8 @@ test "tlb_reflect: nesting deeper than the limit is an error"
 const OwningRules = struct {
     metadata_allocator: std.mem.Allocator,
 
+    /// Return the allocator that owns decoded JSON beyond the reader's
+    /// lifetime.
     pub fn json_allocator(
         self: OwningRules,
     ) std.mem.Allocator

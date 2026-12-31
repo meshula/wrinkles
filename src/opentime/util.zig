@@ -1,3 +1,5 @@
+//! Shared floating-point tolerances and test helpers for OpenTime.
+
 const std = @import("std");
 
 // pub const EPSILON_ORD: ordinate.Ordinate = 1.0e-4;

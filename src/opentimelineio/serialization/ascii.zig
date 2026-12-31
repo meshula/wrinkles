@@ -539,6 +539,7 @@ pub const TimelineCodec = struct {
     /// Older versions are written by downgrading the current text.
     pub const Downgrades = versioning.TextDowngrades;
 
+    /// Read a TLA timeline and its schema version from the stream.
     pub fn read(
         allocator: std.mem.Allocator,
         reader: *std.Io.Reader,
@@ -548,6 +549,7 @@ pub const TimelineCodec = struct {
         return try read_document(*Timeline, allocator, reader, options);
     }
 
+    /// Write a TLA timeline using the selected metadata representation.
     pub fn write(
         allocator: std.mem.Allocator,
         doc: format_m.Document(*Timeline),
@@ -570,6 +572,7 @@ pub const CollectionCodec = struct {
     /// Older versions are written by downgrading the current text.
     pub const Downgrades = versioning.TextDowngrades;
 
+    /// Read a TLCA collection and its schema version from the stream.
     pub fn read(
         allocator: std.mem.Allocator,
         reader: *std.Io.Reader,
@@ -579,6 +582,7 @@ pub const CollectionCodec = struct {
         return try read_document(*Collection, allocator, reader, options);
     }
 
+    /// Write a TLCA collection using the selected metadata representation.
     pub fn write(
         allocator: std.mem.Allocator,
         doc: format_m.Document(*Collection),

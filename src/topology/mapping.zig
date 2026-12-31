@@ -366,6 +366,8 @@ pub const RIGHT = test_structs(
 // The intent is to use the join() function in the interface
 ///////////////////////////////////////////////////////////////////////////////
 
+/// Compose two affine transforms while retaining the first mapping's input
+/// bounds.
 pub fn join_aff_aff(
     args: struct {
         a2b: mapping_affine.MappingAffine,
@@ -402,6 +404,8 @@ test "Mapping: join_aff_aff"
     );
 }
 
+/// Convert the affine mapping to two knots and compose it with the linear
+/// curve.
 pub fn join_aff_lin(
     allocator: std.mem.Allocator,
     args: struct {
@@ -438,6 +442,8 @@ pub fn join_aff_lin(
     );
 }
 
+/// Copy the linear curve and transform each knot's output by the affine
+/// mapping.
 pub fn join_lin_aff(
     allocator: std.mem.Allocator,
     args: struct {
@@ -467,6 +473,7 @@ pub fn join_lin_aff(
     };
 }
 
+/// Compose two monotonic piecewise linear mappings into a new curve.
 pub fn join_lin_lin(
     allocator: std.mem.Allocator,
     args: struct {

@@ -16,6 +16,7 @@ pub const MappingAffine = struct {
         .input_to_output_xform = .identity,
     };
 
+    /// Wrap this transform and its bounds in the affine mapping variant.
     pub fn mapping(
         self: @This(),
     ) mapping_mod.Mapping
@@ -23,6 +24,7 @@ pub const MappingAffine = struct {
         return .{ .affine = self };
     }
 
+    /// Return the interval on which the transform is defined.
     pub fn input_bounds(
         self: @This(),
     ) opentime.ContinuousInterval
@@ -30,6 +32,8 @@ pub const MappingAffine = struct {
         return self.input_bounds_val;
     }
 
+    /// Transform both endpoints and order the results even when the scale is
+    /// negative.
     pub fn output_bounds(
         self: @This(),
     ) opentime.ContinuousInterval
@@ -46,6 +50,8 @@ pub const MappingAffine = struct {
         };
     }
 
+    /// Project an input including the end boundary, or report it as out of
+    /// bounds.
     pub fn project_instantaneous_cc(
         self: @This(),
         input_space_ordinate: opentime.Ordinate,
@@ -65,6 +71,7 @@ pub const MappingAffine = struct {
         );
     }
 
+    /// Apply the transform directly without checking the input interval.
     pub fn project_instantaneous_cc_assume_in_bounds(
         self: MappingAffine,
         input_space_ordinate: opentime.Ordinate,
@@ -109,6 +116,7 @@ pub const MappingAffine = struct {
     //     };
     // }
 
+    /// Copy the bounds and transform by value.
     pub fn clone(
         self: @This(),
     ) MappingAffine
@@ -119,6 +127,8 @@ pub const MappingAffine = struct {
         };
     }
 
+    /// Restrict the input to the inverse image of the output interval. Return
+    /// null if disjoint.
     pub fn shrink_to_output_interval(
         self: @This(),
         _: std.mem.Allocator,
@@ -145,6 +155,8 @@ pub const MappingAffine = struct {
         ).mapping();
     }
 
+    /// Intersect the input bounds with the requested interval or return
+    /// `NoOverlap`.
     pub fn shrink_to_input_interval(
         self: @This(),
         _: std.mem.Allocator,
@@ -165,6 +177,8 @@ pub const MappingAffine = struct {
         ).mapping();
     }
 
+    /// Partition the input at the supplied point, retaining the transform on
+    /// both sides.
     pub fn split_at_input_ord(
         self: @This(),
         _: std.mem.Allocator,

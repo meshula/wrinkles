@@ -13,13 +13,13 @@
 //!
 //! | Extension | Description | Read | Write |
 //! |-----------|-------------|------|-------|
-//! | .tla      | Timeline ASCII (text) | ✓ | ✓ |
-//! | .tlb      | Timeline Binary | ✓ | ✓ |
-//! | .tlz      | Timeline Bundle (ZIP + media) | ✓ | ✓ |
-//! | .tlca     | Collection ASCII | ✓ | ✓ |
-//! | .tlcb     | Collection Binary | ✓ | ✓ |
-//! | .tlcz     | Collection Bundle | ✓ | ✓ |
-//! | .otio     | Legacy OTIO v1 JSON | ✓ | - |
+//! | .tla      | Timeline ASCII (text) | Yes | Yes |
+//! | .tlb      | Timeline Binary | Yes | Yes |
+//! | .tlz      | Timeline Bundle (ZIP + media) | Yes | Yes |
+//! | .tlca     | Collection ASCII | Yes | Yes |
+//! | .tlcb     | Collection Binary | Yes | Yes |
+//! | .tlcz     | Collection Bundle | Yes | Yes |
+//! | .otio     | Legacy OTIO v1 JSON | Yes | - |
 //!
 //! ## Codecs
 //!

@@ -144,6 +144,8 @@ pub const ImageSequenceReference = struct {
         hold, // Hold last frame
         black, // Show black/transparent
 
+        /// Parse a missing-frame policy, defaulting to the error policy for
+        /// absent or unknown names.
         pub fn from_maybe_string(
             maybe_str: ?[]const u8,
         ) MissingFramePolicy

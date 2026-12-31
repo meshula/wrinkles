@@ -1418,6 +1418,7 @@ pub fn TreecodeHashMap(
         Treecode,
         V,
         struct {
+            /// Hash a treecode key using its own hash implementation.
             pub fn hash(
                 _: @This(),
                 key: Treecode,
@@ -1426,6 +1427,7 @@ pub fn TreecodeHashMap(
                 return key.hash();
             }
 
+            /// Compare keys using treecode equality.
             pub fn eql(
                 _: @This(),
                 fst: Treecode,

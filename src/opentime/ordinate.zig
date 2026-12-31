@@ -494,6 +494,7 @@ pub fn expect_ordinate_equal(
 /// Wrapper harness around math functions for unit tests.
 const basic_math = struct {
     // unary
+    /// Compute the scalar reference value for negation.
     pub inline fn neg(
         in: anytype,
     ) @TypeOf(in)
@@ -501,6 +502,7 @@ const basic_math = struct {
         return 0 - in;
     }
 
+    /// Compute the scalar reference value for square root.
     pub inline fn sqrt(
         in: anytype,
     ) @TypeOf(in)
@@ -508,6 +510,7 @@ const basic_math = struct {
         return std.math.sqrt(in);
     }
 
+    /// Compute the scalar reference value for absolute magnitude.
     pub inline fn abs(
         in: anytype,
     ) @TypeOf(in)
@@ -515,6 +518,7 @@ const basic_math = struct {
         return @abs(in);
     }
 
+    /// Return the input unchanged as the normalization reference.
     pub inline fn normalized(
         in: anytype,
     ) @TypeOf(in)
@@ -523,6 +527,7 @@ const basic_math = struct {
     }
 
     // binary
+    /// Compute the scalar sum used to check ordinate addition.
     pub inline fn add(
         lhs: anytype,
         rhs: anytype,
@@ -531,6 +536,7 @@ const basic_math = struct {
         return lhs + rhs;
     }
 
+    /// Compute the scalar difference used to check ordinate subtraction.
     pub inline fn sub(
         lhs: anytype,
         rhs: anytype,
@@ -539,6 +545,7 @@ const basic_math = struct {
         return lhs - rhs;
     }
 
+    /// Compute the scalar product used to check ordinate multiplication.
     pub inline fn mul(
         lhs: anytype,
         rhs: anytype,
@@ -547,6 +554,7 @@ const basic_math = struct {
         return lhs * rhs;
     }
 
+    /// Compute the scalar quotient used to check ordinate division.
     pub inline fn div(
         lhs: anytype,
         rhs: anytype,
@@ -556,6 +564,7 @@ const basic_math = struct {
     }
 
     // binary macros
+    /// Return the smaller scalar for comparison with ordinate minimum.
     pub inline fn min(
         lhs: anytype,
         rhs: anytype,
@@ -564,6 +573,7 @@ const basic_math = struct {
         return @min(lhs, rhs);
     }
 
+    /// Return the larger scalar for comparison with ordinate maximum.
     pub inline fn max(
         lhs: anytype,
         rhs: anytype,
@@ -572,7 +582,8 @@ const basic_math = struct {
         return @max(lhs, rhs);
     }
 
-    // binline fnary tests
+    // binary comparisons
+    /// Compare scalar values for exact equality.
     pub inline fn eql(
         lhs: anytype,
         rhs: anytype,
@@ -581,6 +592,7 @@ const basic_math = struct {
         return lhs == rhs;
     }
 
+    /// Compare scalars using the absolute tolerance `util.EPSILON_F`.
     pub inline fn eql_approx(
         lhs: anytype,
         rhs: anytype,
@@ -594,6 +606,7 @@ const basic_math = struct {
         );
     }
 
+    /// Check whether the left scalar is strictly greater.
     pub inline fn gt(
         lhs: anytype,
         rhs: anytype,
@@ -602,6 +615,7 @@ const basic_math = struct {
         return lhs > rhs;
     }
 
+    /// Check whether the left scalar is greater than or equal to the right.
     pub inline fn gteq(
         lhs: anytype,
         rhs: anytype,
@@ -610,6 +624,7 @@ const basic_math = struct {
         return lhs >= rhs;
     }
 
+    /// Check whether the left scalar is strictly smaller.
     pub inline fn lt(
         lhs: anytype,
         rhs: anytype,
@@ -618,6 +633,7 @@ const basic_math = struct {
         return lhs < rhs;
     }
 
+    /// Check whether the left scalar is less than or equal to the right.
     pub inline fn lteq(
         lhs: anytype,
         rhs: anytype,
@@ -877,8 +893,8 @@ pub inline fn eql_approx(
     };
 }
 
-// Macro around `lt`, using `lhs.lt(rhs)` if possible, otherwise falls back to
-// `<`.
+/// Compare values using the struct's lt method or the scalar less-than
+/// operator.
 pub inline fn lt(
     lhs: anytype,
     rhs: @TypeOf(lhs),
@@ -1069,6 +1085,8 @@ test "Base Ordinate: as"
 
 /// Sort function that unpacks structs to try and call `lt`.
 pub const sort = struct {
+    /// Return an ascending sort predicate for scalars or types with an lt
+    /// method.
     pub fn asc(
         comptime T: type,
     ) fn (
@@ -1078,6 +1096,7 @@ pub const sort = struct {
     ) bool
     {
         return struct {
+            /// Order two values without using the sort context.
             pub fn inner(
                 _: void,
                 a: T,

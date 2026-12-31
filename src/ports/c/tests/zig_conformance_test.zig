@@ -1,3 +1,5 @@
+//! Conformance tests comparing the C port with Zig curve and time calculations.
+
 // zig_conformance_test.zig
 //
 // Canonical Zig test fixture linking the authoritative Zig temporal modules

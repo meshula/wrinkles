@@ -127,6 +127,8 @@ pub const ReadOptions = struct {
     /// the content entry.
     maybe_diagnostics: ?*ParseDiagnostics = null,
 
+    /// Choose whether decoding includes metadata or skips it throughout the
+    /// document.
     pub const ContentFilter = enum {
         /// Read everything including metadata
         all,
@@ -168,6 +170,8 @@ pub const WriteOptions = struct {
         pub const default: MetadataMode = .hash_reference;
     };
 
+    /// Configure the bundle's content format, media handling and dry-run
+    /// behavior.
     pub const BundleOptions = struct {
         /// Encoding of the timeline/collection inside the bundle
         content_format: bundle_utils.BundleFormat = .tla,

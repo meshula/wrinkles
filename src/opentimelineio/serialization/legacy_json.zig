@@ -1713,6 +1713,8 @@ fn as_timeline(
 /// OTIO: legacy OpenTimelineIO v1 JSON.  Read-only; timeline roots only
 /// (other root objects are wrapped in a timeline).
 pub const TimelineCodec = struct {
+    /// Read legacy OTIO JSON as a version-zero timeline for the upgrade
+    /// pipeline.
     pub fn read(
         allocator: std.mem.Allocator,
         reader: *std.Io.Reader,

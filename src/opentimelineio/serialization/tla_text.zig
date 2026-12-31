@@ -106,6 +106,7 @@ pub const NoRules = struct {
         return T;
     }
 
+    /// Pass a value through unchanged when writing without conversion rules.
     pub fn to_file(
         _: NoRules,
         comptime T: type,
@@ -115,6 +116,8 @@ pub const NoRules = struct {
         return value;
     }
 
+    /// Return the parsed value unchanged when reading without conversion
+    /// rules.
     pub fn from_file(
         _: NoRules,
         comptime T: type,
@@ -1786,6 +1789,7 @@ test "tla_text: write_string matches the standard escaper"
 /// Test rules: drop a `maybe_` prefix, omit defaults, and write
 /// `TestOrdinate` as a bare number.
 const TestRules = struct {
+    /// Strip the optional prefix for the field-name conversion test.
     pub fn field_name(
         comptime name: []const u8,
     ) []const u8
@@ -1798,6 +1802,7 @@ const TestRules = struct {
 
     pub const omit_defaults = true;
 
+    /// Represent test ordinates as f64 and leave other types unchanged.
     pub fn File(
         comptime T: type,
     ) type
@@ -1805,6 +1810,7 @@ const TestRules = struct {
         return if (T == TestOrdinate) f64 else T;
     }
 
+    /// Unwrap the test ordinate before writing its numeric value.
     pub fn to_file(
         _: TestRules,
         comptime T: type,
@@ -1817,6 +1823,7 @@ const TestRules = struct {
         );
     }
 
+    /// Wrap a parsed number in the test ordinate type.
     pub fn from_file(
         _: TestRules,
         comptime T: type,
@@ -1881,6 +1888,7 @@ test "tla_text: rules rename fields, omit defaults and map file views"
 const OwningRules = struct {
     metadata_allocator: std.mem.Allocator,
 
+    /// Use separate storage for JSON values that must survive the parse.
     pub fn json_allocator(
         self: OwningRules,
     ) std.mem.Allocator
@@ -1892,6 +1900,7 @@ const OwningRules = struct {
     pub const omit_defaults = false;
     pub const File = NoRules.File;
 
+    /// Keep the parsed value intact when testing metadata ownership.
     pub fn from_file(
         _: OwningRules,
         comptime T: type,

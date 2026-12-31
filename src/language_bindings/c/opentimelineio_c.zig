@@ -1,3 +1,5 @@
+//! C bindings for timeline I/O, composition traversal and temporal projection.
+
 const std = @import("std");
 
 const opentime = @import("opentime");
@@ -17,11 +19,14 @@ const ERR_REF: c.otio_CompositionItemHandle = .{
 
 const ERR_ALLOCATOR = c.otio_Allocator{ .ref = null };
 const ERR_ARENA = c.otio_Arena{ .arena = null, .allocator = ERR_ALLOCATOR };
+/// Borrow the process-wide general-purpose allocator.
 pub export fn otio_fetch_allocator_gpa(
 ) c.otio_Allocator
 {
     return .{ .ref = @ptrCast(@constCast(&ALLOCATOR)) };
 }
+/// Create an arena and its allocator handle. Release both with
+/// `otio_arena_deinit`.
 pub export fn otio_fetch_allocator_new_arena(
 ) c.otio_Arena
 {
@@ -66,6 +71,7 @@ pub export fn otio_fetch_allocator_new_arena(
         .allocator = .{ .ref = alloc_ptr },
     };
 }
+/// Release all arena allocations and invalidate handles backed by the arena.
 pub export fn otio_arena_deinit(
     ref_c: c.otio_Arena,
 ) void
@@ -84,6 +90,8 @@ pub export fn otio_arena_deinit(
     std.heap.page_allocator.destroy(ref);
 }
 
+/// Read a timeline from a null-terminated path. Return an error handle on
+/// failure.
 pub export fn otio_read_from_file(
     allocator_c: c.otio_Allocator,
     filepath_c: [*:0]const u8,
@@ -117,6 +125,8 @@ pub export fn otio_read_from_file(
     };
 }
 
+/// Write a timeline using the path extension to select the format. Return 0
+/// on success or -1 on failure.
 pub export fn otio_write_to_file(
     allocator_c: c.otio_Allocator,
     timeline_c: c.otio_CompositionItemHandle,
@@ -232,6 +242,8 @@ fn init_composition_item_handle(
     return error.ErrorReference;
 }
 
+/// Borrow a Zig item through a tagged C handle. Collections yield an error
+/// handle.
 pub fn to_c_ref(
     input: otio.CompositionItemHandle,
 ) c.otio_CompositionItemHandle
@@ -251,6 +263,8 @@ pub fn to_c_ref(
     };
 }
 
+/// Count immediate children, returning 0 for leaves and -1 for an invalid
+/// handle.
 pub export fn otio_child_count_cvr(
     input: c.otio_CompositionItemHandle,
 ) c_int
@@ -269,6 +283,8 @@ pub export fn otio_child_count_cvr(
     };
 }
 
+/// Borrow a child by zero-based index. The caller must check the child count
+/// first.
 pub export fn otio_fetch_child_cvr_ind(
     input: c.otio_CompositionItemHandle,
     c_index: c_int,
@@ -298,6 +314,8 @@ pub export fn otio_fetch_child_cvr_ind(
 
 const ERR_PO_MAP = c.otio_ProjectionTopology{ .ref = null };
 
+/// Build a projection map rooted at the source's presentation space. A null
+/// reference signals failure.
 pub export fn otio_build_projection_op_map_to_media_tp_cvr(
     allocator_c: c.otio_Allocator,
     source: c.otio_CompositionItemHandle,
@@ -326,6 +344,8 @@ pub export fn otio_build_projection_op_map_to_media_tp_cvr(
     return .{ .ref = result };
 }
 
+/// Write a null-terminated type label into buf. Return -1 if the buffer is
+/// too small.
 pub export fn otio_fetch_cvr_type_str(
     self: c.otio_CompositionItemHandle,
     buf: [*]u8,
@@ -363,6 +383,8 @@ pub export fn otio_fetch_cvr_type_str(
     return 0;
 }
 
+/// Write the item name and a trailing zero into buf. Return 0 on success or
+/// -1 on failure.
 pub export fn otio_fetch_cvr_name_str(
     self: c.otio_CompositionItemHandle,
     buf: [*]u8,
@@ -393,6 +415,8 @@ pub export fn otio_fetch_cvr_name_str(
     return 0;
 }
 
+/// Write the projection tree using the DOT graph exporter at the supplied
+/// path.
 pub export fn otio_write_map_to_png(
     allocator_c: c.otio_Allocator,
     projection_builder_c: c.otio_ProjectionTopology,
@@ -423,6 +447,7 @@ pub export fn otio_write_map_to_png(
     std.log.debug("wrote map to: '{s}'\n", .{filepath_c});
 }
 
+/// Return the number of input intervals in the map's endpoint array.
 pub export fn otio_po_map_fetch_num_endpoints(
     in_po_map: c.otio_ProjectionTopology,
 ) usize
@@ -432,6 +457,8 @@ pub export fn otio_po_map_fetch_num_endpoints(
     return po_map.intervals.items(.mapping_index).len;
 }
 
+/// Borrow the input intervals. Use `otio_po_map_fetch_num_endpoints` for the
+/// length.
 pub export fn otio_po_map_fetch_endpoints(
     in_po_map_c: c.otio_ProjectionTopology,
 ) [*]const c.otio_ContinuousInterval
@@ -443,6 +470,7 @@ pub export fn otio_po_map_fetch_endpoints(
     return @ptrCast(po_map.intervals.items(.input_bounds).ptr);
 }
 
+/// Count the operators active on segment ind. The index must be in range.
 pub export fn otio_po_map_fetch_num_operators_for_segment(
     in_po_map_c: c.otio_ProjectionTopology,
     ind: usize,
@@ -452,6 +480,8 @@ pub export fn otio_po_map_fetch_num_operators_for_segment(
 
     return po_map.intervals.items(.mapping_index)[ind].len;
 }
+/// Allocate the operator at the given segment and operator indices. Both
+/// indices must be valid. Return 0 on success or 1 on failure.
 pub export fn otio_po_map_fetch_op(
     allocator_c: c.otio_Allocator,
     in_po_map_c: c.otio_ProjectionTopology,
@@ -499,6 +529,8 @@ fn init_projection_operator(
     }
 }
 
+/// Borrow the operator's source-to-destination topology, propagating Zig
+/// errors.
 pub fn otio_po_fetch_topology_erroring(
     in_po_c: c.otio_ProjectionOperator,
     result: *c.otio_Topology,
@@ -511,6 +543,8 @@ pub fn otio_po_fetch_topology_erroring(
     return 0;
 }
 
+/// Borrow the operator's topology into result. Return -1 for an invalid
+/// operator.
 pub export fn otio_po_fetch_topology(
     in_po_c: c.otio_ProjectionOperator,
     result: *c.otio_Topology,
@@ -534,6 +568,8 @@ fn otio_po_fetch_destination_erroring(
     return to_c_ref(po.destination.item);
 }
 
+/// Borrow the destination item or return an error handle for an invalid
+/// operator.
 pub export fn otio_po_fetch_destination(
     in_po_c: c.otio_ProjectionOperator,
 ) c.otio_CompositionItemHandle
@@ -556,6 +592,7 @@ fn otio_po_fetch_source_erroring(
     return to_c_ref(po.source.item);
 }
 
+/// Borrow the source item or return an error handle for an invalid operator.
 pub export fn otio_po_fetch_source(
     in_po_c: c.otio_ProjectionOperator,
 ) c.otio_CompositionItemHandle
@@ -568,6 +605,8 @@ pub export fn otio_po_fetch_source(
     );
 }
 
+/// Project one ordinate, using the start of an interval result. Return 0 on
+/// success, 1 outside the bounds or -1 for an invalid operator.
 pub export fn otio_po_project_ordinate_cc(
     in_po_c: c.otio_ProjectionOperator,
     input: f64,
@@ -595,6 +634,8 @@ pub export fn otio_po_project_ordinate_cc(
     }
 }
 
+/// Project a continuous range and write its output bounds. Return -1 on
+/// failure.
 pub export fn otio_po_project_range_cc(
     allocator_c: c.otio_Allocator,
     in_po_c: c.otio_ProjectionOperator,
@@ -683,6 +724,8 @@ pub export fn otio_fetch_topology(
     return .{ .ref = result };
 }
 
+/// Write the topology's input bounds. Return -1 if the handle or bounds are
+/// absent.
 pub export fn otio_topo_fetch_input_bounds(
     topo_c: c.otio_Topology,
     result: *c.otio_ContinuousInterval,
@@ -710,6 +753,8 @@ pub export fn otio_topo_fetch_input_bounds(
     return 0;
 }
 
+/// Write the topology's output bounds. Return -1 if the handle or bounds are
+/// absent.
 pub export fn otio_topo_fetch_output_bounds(
     topo_c: c.otio_Topology,
     result: *c.otio_ContinuousInterval,
@@ -783,6 +828,8 @@ fn otio_fetch_discrete_info_erroring(
     return -1;
 }
 
+/// Fetch the sample rate and start index for a space and domain. Return -1 if
+/// unavailable.
 pub export fn otio_fetch_discrete_info(
     ref_c: c.otio_CompositionItemHandle,
     space: c.otio_TemporalSpace,
@@ -835,6 +882,8 @@ fn otio_fetch_continuous_ordinate_to_discrete_index_erroring(
     );
 }
 
+/// Convert a continuous coordinate to a sample index. Errors are logged and
+/// return 0, which is also a valid index.
 pub export fn otio_fetch_continuous_ordinate_to_discrete_index(
     ref_c: c.otio_CompositionItemHandle,
     val: f32,
@@ -862,6 +911,8 @@ pub export fn otio_fetch_continuous_ordinate_to_discrete_index(
 // Extended C API for C++ binding
 ///////////////////////////////////////////////////////////////////////////////
 
+/// Fetch explicit item bounds, falling back to media bounds for clips. Return
+/// -1 if unavailable.
 pub export fn otio_composable_bounds(
     handle_c: c.otio_CompositionItemHandle,
     result: *c.otio_ContinuousInterval,
@@ -892,6 +943,8 @@ pub export fn otio_composable_bounds(
     return -1;
 }
 
+/// Fill the media descriptor for a clip. Any URI pointer borrows storage from
+/// the clip.
 pub export fn otio_clip_media(
     clip_c: c.otio_CompositionItemHandle,
     result: *c.otio_MediaReference,
@@ -965,6 +1018,8 @@ pub export fn otio_clip_media(
     return 0;
 }
 
+/// Write the null-terminated transition kind. Return its byte length
+/// excluding the terminator, or -1 on failure.
 pub export fn otio_transition_kind(
     transition_c: c.otio_CompositionItemHandle,
     buf: [*]u8,
@@ -997,6 +1052,7 @@ pub export fn otio_transition_kind(
     return @intCast(kind_str.len);
 }
 
+/// Borrow the item beneath a warp or return an error handle for a non-warp.
 pub export fn otio_warp_child(
     warp_c: c.otio_CompositionItemHandle,
 ) c.otio_CompositionItemHandle
@@ -1011,6 +1067,7 @@ pub export fn otio_warp_child(
     return to_c_ref(warp.child);
 }
 
+/// Count the map's input segments, returning 0 for a null map.
 pub export fn otio_po_map_fetch_num_segments(
     in_po_map: c.otio_ProjectionTopology,
 ) usize
@@ -1024,6 +1081,8 @@ pub export fn otio_po_map_fetch_num_segments(
     return po_map.intervals.len;
 }
 
+/// Write the indexed segment's input bounds. Return -1 for a null map or
+/// invalid index.
 pub export fn otio_po_map_fetch_segment_bounds(
     in_po_map_c: c.otio_ProjectionTopology,
     segment_ind: usize,

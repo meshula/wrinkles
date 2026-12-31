@@ -87,6 +87,8 @@ test "sampling: project_instantaneous_cd"
 
 // @TODO: this should be symmetrical with cd - I think it is missing the 0.5
 //        offset from the cd function
+/// Return the sample's continuous interval relative to the generator's start
+/// index.
 pub fn project_index_dc(
     self: anytype,
     ind_discrete: sample_index_t,
@@ -125,6 +127,8 @@ pub const Sampling = struct {
     index_generator: SampleIndexGenerator,
     interpolating: bool,
 
+    /// Allocate an uninitialized buffer of count samples with the given
+    /// indexing and interpolation settings.
     pub fn init(
         allocator: std.mem.Allocator,
         count: usize,
@@ -281,6 +285,8 @@ pub const Sampling = struct {
         };
     }
 
+    /// Write the buffer length, sample index generator and interpolation
+    /// setting.
     pub fn format(
         self: @This(),
         writer: *std.Io.Writer,
@@ -351,10 +357,13 @@ pub const URational = struct {
     }
 };
 
+/// A sampling frequency expressed as an integer or a rational number of
+/// hertz.
 pub const RateSpecifier = union(enum) {
     Integer: sample_rate_base_t,
     Rational: URational,
 
+    /// Convert the frequency in hertz to an ordinate.
     pub fn as_ordinate(
         self: @This(),
     ) sample_ordinate_t
@@ -370,7 +379,7 @@ pub const RateSpecifier = union(enum) {
         );
     }
 
-    // 1 / self as an ordaninte
+    /// Return the duration of one sample in seconds.
     pub fn inv_as_ordinate(
         self: @This(),
     ) sample_ordinate_t
@@ -387,6 +396,7 @@ pub const RateSpecifier = union(enum) {
         );
     }
 
+    /// Write the rate as an integer or a numerator and denominator.
     pub fn format(
         self: @This(),
         writer: *std.Io.Writer,
@@ -417,6 +427,8 @@ pub const SampleIndexGenerator = struct {
     // @TODO: should be an i64 to handle negative sample indices
     start_index: sample_index_t = 0,
 
+    /// Compute a zero-based index by flooring time times rate plus half the
+    /// reciprocal rate.
     pub fn index_at_ordinate(
         self: @This(),
         continuous_ord: sample_ordinate_t,
@@ -439,6 +451,8 @@ pub const SampleIndexGenerator = struct {
         );
     }
 
+    /// Convert a zero-based sample index to seconds without applying the
+    /// start index.
     pub fn ordinate_at_index(
         self: @This(),
         index: sample_index_t,
@@ -451,6 +465,8 @@ pub const SampleIndexGenerator = struct {
         );
     }
 
+    /// Convert a nonnegative duration to a sample count, truncating any
+    /// fractional sample.
     pub fn buffer_size_for_length(
         self: @This(),
         length: sample_ordinate_t,
@@ -462,6 +478,7 @@ pub const SampleIndexGenerator = struct {
         );
     }
 
+    /// Return the interval between this zero-based sample and the next.
     pub fn ord_interval_for_index(
         self: @This(),
         index: sample_index_t,
@@ -477,6 +494,7 @@ pub const SampleIndexGenerator = struct {
         };
     }
 
+    /// Write the sample frequency and starting index.
     pub fn format(
         self: @This(),
         writer: *std.Io.Writer,

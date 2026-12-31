@@ -22,6 +22,7 @@ const Marker = schema.Marker;
 const Stack = schema.Stack;
 const Handle = schema.references.CompositionItemHandle;
 
+/// Build a test interval from two floating-point coordinates.
 pub fn test_interval(
     start: f64,
     end: f64,
@@ -30,6 +31,8 @@ pub fn test_interval(
     return .init(.{ .start = start, .end = end });
 }
 
+/// Parse a JSON fixture with the supplied allocator. Strings may borrow from
+/// text.
 pub fn test_json(
     allocator: std.mem.Allocator,
     text: []const u8,

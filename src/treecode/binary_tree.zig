@@ -499,6 +499,8 @@ pub fn BinaryTree(
             return result;
         }
 
+        /// Allocate the inclusive path from an ancestor to its descendant in
+        /// a sorted tree.
         pub fn path_assume_sorted(
             self: @This(),
             allocator: std.mem.Allocator,
@@ -589,6 +591,7 @@ fn dbg_print(
 const DummyNode = struct {
     label: enum(u8) { A, B, C, D, E },
 
+    /// Write the test node's label using its enum tag.
     pub fn format(
         self: @This(),
         writer: *std.Io.Writer,

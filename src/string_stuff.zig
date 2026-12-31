@@ -1,3 +1,5 @@
+//! Borrowed byte strings and bytewise comparisons for timeline text.
+
 const std = @import("std");
 
 // using a string type locally.  Refers to zig array of latin_s8 encoded

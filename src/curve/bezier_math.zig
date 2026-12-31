@@ -11,6 +11,7 @@ const U_TYPE = bezier_curve.U_TYPE;
 
 const ALWAYS_USE_DUALS_FINDU = false;
 
+/// Interpolate the output linearly between two control points at input `t`.
 pub fn output_at_input_between(
     t: opentime.Ordinate,
     fst: control_point.ControlPoint,
@@ -21,6 +22,7 @@ pub fn output_at_input_between(
     return opentime.lerp(u, fst.out, snd.out);
 }
 
+/// Interpolate the input linearly between two control points at output `v`.
 pub fn input_at_output_between(
     v: opentime.Ordinate,
     fst: control_point.ControlPoint,
@@ -32,6 +34,7 @@ pub fn input_at_output_between(
 }
 
 // dual variety
+/// Reduce four dual control points to three by interpolating adjacent pairs.
 pub fn segment_reduce4_dual(
     u: opentime.Dual_Ord,
     segment: [4]control_point.Dual_CP,
@@ -45,6 +48,7 @@ pub fn segment_reduce4_dual(
     };
 }
 
+/// Reduce the first three dual points to two, preserving their derivatives.
 pub fn segment_reduce3_dual(
     u: opentime.Dual_Ord,
     segment: [4]control_point.Dual_CP,
@@ -58,6 +62,7 @@ pub fn segment_reduce3_dual(
     };
 }
 
+/// Interpolate the first two dual points and zero the unused slots.
 pub fn segment_reduce2_dual(
     u: opentime.Dual_Ord,
     segment: [4]control_point.Dual_CP,
@@ -71,6 +76,7 @@ pub fn segment_reduce2_dual(
     };
 }
 
+/// Perform one de Casteljau step from four control points to three.
 pub fn segment_reduce4(
     u: opentime.Ordinate,
     segment: bezier_curve.Bezier.Segment,
@@ -84,6 +90,7 @@ pub fn segment_reduce4(
     };
 }
 
+/// Interpolate the first three control points to produce two points.
 pub fn segment_reduce3(
     u: opentime.Ordinate,
     segment: bezier_curve.Bezier.Segment,
@@ -97,6 +104,7 @@ pub fn segment_reduce3(
     };
 }
 
+/// Interpolate the first two points into p0 and zero the remaining points.
 pub fn segment_reduce2(
     u: opentime.Ordinate,
     segment: bezier_curve.Bezier.Segment,
@@ -110,7 +118,7 @@ pub fn segment_reduce2(
     };
 }
 
-// evaluate a 1d bezier whose first point is 0.
+/// Evaluate a scalar cubic Bezier whose first control value is zero.
 pub fn _bezier0(
     unorm: opentime.Ordinate,
     p2: opentime.Ordinate,
@@ -149,6 +157,7 @@ pub fn _bezier0(
     //     - (p1 * zmo3);
 }
 
+/// Evaluate a zero-start cubic Bezier using dual arithmetic.
 pub fn _bezier0_dual(
     unorm: opentime.Dual_Ord,
     p2: opentime.Ordinate,
@@ -507,6 +516,8 @@ test "bezier_math: actual_order: cubic"
     );
 }
 
+/// Invert a zero-start cubic and track the parameter derivative with respect
+/// to x.
 pub fn find_u_dual3(
     x_ord_in: opentime.Ordinate,
     p1_ord: opentime.Ordinate,
@@ -683,6 +694,7 @@ pub fn find_u(
     }
 }
 
+/// Invert a cubic after translating its first control value to zero.
 pub fn find_u_dual(
     x: opentime.Ordinate,
     p0: opentime.Ordinate,

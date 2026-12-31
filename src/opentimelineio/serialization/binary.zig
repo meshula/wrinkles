@@ -423,6 +423,8 @@ fn read_document(
 
 /// TLB: timeline document.
 pub const TimelineCodec = struct {
+    /// Decode a TLB timeline from the remaining bytes, applying the content
+    /// filter.
     pub fn read(
         allocator: Allocator,
         reader: *std.Io.Reader,
@@ -439,6 +441,7 @@ pub const TimelineCodec = struct {
         );
     }
 
+    /// Encode a TLB timeline using the selected metadata representation.
     pub fn write(
         allocator: Allocator,
         doc: format_m.Document(*Timeline),
@@ -458,6 +461,8 @@ pub const TimelineCodec = struct {
 
 /// TLCB: collection document.
 pub const CollectionCodec = struct {
+    /// Decode a TLCB collection from the remaining bytes, applying the
+    /// content filter.
     pub fn read(
         allocator: Allocator,
         reader: *std.Io.Reader,
@@ -474,6 +479,7 @@ pub const CollectionCodec = struct {
         );
     }
 
+    /// Encode a TLCB collection using the selected metadata representation.
     pub fn write(
         allocator: Allocator,
         doc: format_m.Document(*Collection),
