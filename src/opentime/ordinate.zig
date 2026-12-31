@@ -492,7 +492,7 @@ pub fn expect_ordinate_equal(
 }
 
 /// Wrapper harness around math functions for unit tests.
-const basic_math = struct {
+const BasicMath = struct {
     // unary
     /// Compute the scalar reference value for negation.
     pub inline fn neg(
@@ -673,7 +673,7 @@ test "Ordinate: compare unary operators with scalar arithmetic"
         for (tests)
             |t|
         {
-            const expected_in = (@field(basic_math, op)(t.in));
+            const expected_in = (@field(BasicMath, op)(t.in));
             const expected = Ordinate.init(expected_in);
 
             const in = Ordinate.init(t.in);
@@ -736,7 +736,7 @@ test "Ordinate: compare binary operators with scalar arithmetic"
                         const rhs_sv = s_rhs * rhs_v;
 
                         const expected = Ordinate.init(
-                            @field(basic_math, op)(lhs_sv, rhs_sv),
+                            @field(BasicMath, op)(lhs_sv, rhs_sv),
                         );
 
                         const lhs_o = Ordinate.init(lhs_sv);
@@ -973,7 +973,7 @@ test "Ordinate: compare binary functions with scalar operations"
             const lhs = Ordinate.init(t.lhs);
             const rhs = Ordinate.init(t.rhs);
 
-            const expected_raw = (@field(basic_math, op)(t.lhs, t.rhs));
+            const expected_raw = (@field(BasicMath, op)(t.lhs, t.rhs));
 
             const measured = @field(@This(), op)(lhs, rhs);
 

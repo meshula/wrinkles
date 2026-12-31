@@ -196,14 +196,14 @@ pub fn BinaryTree(
                 child_indices[@intFromEnum(dir)] = new_path_index;
             }
 
-            if (tree_data.child_indices[@intFromEnum(treecode.l_or_r.left)])
+            if (tree_data.child_indices[@intFromEnum(treecode.LorR.left)])
                 |left_child|
             {
                 self.tree_data.items(.maybe_parent_index)[left_child] = (
                     new_path_index
                 );
             }
-            if (tree_data.child_indices[@intFromEnum(treecode.l_or_r.right)])
+            if (tree_data.child_indices[@intFromEnum(treecode.LorR.right)])
                 |right_child|
             {
                 self.tree_data.items(.maybe_parent_index)[right_child] = (
@@ -710,7 +710,7 @@ test "BinaryTree: build w/ dummy node type and test path"
     try std.testing.expectEqual(
         e_index,
         tree.tree_data.items(.child_indices)[d_index][@intFromEnum(
-            treecode.l_or_r.right,
+            treecode.LorR.right,
         )],
     );
 

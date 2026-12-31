@@ -938,11 +938,11 @@ test "bezier_math: dydx matches expected at endpoints"
         .p3 = control_point.ControlPoint.init(.{ .in = 1, .out = 0 }),
     };
 
-    const test_data = struct {
+    const TestData = struct {
         r: opentime.Ordinate.InnerType,
         e_dydu: opentime.Ordinate.InnerType,
     };
-    const tests = [_]test_data{
+    const tests = [_]TestData{
         .{
             .r = 0.0,
             .e_dydu = 0.0,

@@ -131,7 +131,7 @@ pub const FormatDescriptor = struct {
 };
 
 /// Comptime format descriptors for each format
-const descriptors = struct {
+const Descriptors = struct {
     pub const tla: FormatDescriptor = .{
         .description = "Timeline ASCII format (human-readable text)",
         .is_collection = false,
@@ -195,7 +195,7 @@ pub fn descriptor(
 ) FormatDescriptor
 {
     return switch (format) {
-        inline else => |fmt| @field(descriptors, @tagName(fmt)),
+        inline else => |fmt| @field(Descriptors, @tagName(fmt)),
     };
 }
 

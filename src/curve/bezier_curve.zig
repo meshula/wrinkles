@@ -3346,7 +3346,7 @@ test "Bezier: split_on_critical_points symmetric about the origin"
 
 /// Intermediate construction points and optional segment from a three-point
 /// fit.
-pub const tpa_result = struct {
+pub const TPAResult = struct {
     maybe_result: ?Bezier.Segment = null,
     maybe_start_ddt: ?control_point.ControlPoint = null,
     maybe_start: ?control_point.ControlPoint = null,
@@ -3371,9 +3371,9 @@ pub fn three_point_guts_plot(
     t_mid_point: U_TYPE,
     d_mid_point_dt: control_point.ControlPoint,
     end_knot: control_point.ControlPoint,
-) tpa_result
+) TPAResult
 {
-    var final_result = tpa_result{};
+    var final_result = TPAResult{};
 
     final_result.maybe_start = start_knot;
     final_result.maybe_midpoint = mid_point;

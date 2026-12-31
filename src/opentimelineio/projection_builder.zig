@@ -138,14 +138,14 @@ pub fn ProjectionBuilder(
 
             // Assemble the components
             //////////////////////
-            const start_or_end = enum(u1) { start, end };
+            const StartOrEnd = enum(u1) { start, end };
 
             // to sort and split the intervals
             var unsorted_vertices: std.MultiArrayList(
                 struct {
                     ordinate: opentime.Ordinate,
                     interval_index: NodeIndex,
-                    kind: start_or_end,
+                    kind: StartOrEnd,
                 },
             ) = .empty;
             defer unsorted_vertices.deinit(allocator_arena);
@@ -282,7 +282,7 @@ pub fn ProjectionBuilder(
                 struct {
                     ordinate: opentime.Ordinate,
                     indices: []NodeIndex,
-                    kind: []start_or_end,
+                    kind: []StartOrEnd,
                 },
             ) = .empty;
             try cut_points.ensureTotalCapacity(
@@ -302,7 +302,7 @@ pub fn ProjectionBuilder(
             var current_intervals: std.MultiArrayList(
                 struct {
                     index: NodeIndex,
-                    kind: start_or_end,
+                    kind: StartOrEnd,
                 },
             ) = .empty;
 

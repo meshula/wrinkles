@@ -316,7 +316,7 @@ pub const CompositionItemHandle = union(enum) {
         from_space: TemporalSpace,
         to_space_node: TemporalSpaceNode,
         /// Step taken from previous node.
-        step: treecode.l_or_r,
+        step: treecode.LorR,
     ) !topology_m.Topology
     {
         if (GRAPH_CONSTRUCTION_TRACE_MESSAGES)
