@@ -65,7 +65,7 @@ pub fn render_timeline(
     try writer.print("Timeline: {s}\n", .{name_or(timeline.name)});
     if (options.show_metadata)
     {
-        try write_metadata(writer, timeline.metadata_map, "  ");
+        try write_metadata(writer, timeline.maybe_metadata_map, "  ");
     }
     try writer.print("{s}\n", .{options.chars.vertical_single});
     try render_stack_node(
@@ -138,7 +138,11 @@ pub fn render_item(
             );
             if (options.show_metadata)
             {
-                try write_metadata(writer, timeline.metadata_map, leaf_lead);
+                try write_metadata(
+                    writer,
+                    timeline.maybe_metadata_map,
+                    leaf_lead,
+                );
             }
             try render_markers(writer, timeline.markers, node_lead, options);
             try render_stack_node(
@@ -596,7 +600,7 @@ fn test_timeline(
             .name = "",
             .children = try allocator.dupe(Handle, &.{track}),
         },
-        .metadata_map = try std.json.parseFromSliceLeaky(
+        .maybe_metadata_map = try std.json.parseFromSliceLeaky(
             std.json.Value,
             allocator,
             "{\"own\": 1}",

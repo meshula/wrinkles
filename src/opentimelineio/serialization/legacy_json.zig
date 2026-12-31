@@ -1034,7 +1034,7 @@ fn read_otio_object(
                         {
                             const discrete = &@field(
                                 ddp,
-                                field,
+                                "maybe_" ++ field,
                             );
 
                             var json_blob = (

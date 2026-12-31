@@ -8,7 +8,7 @@
 //! - `write_to_writer(allocator, handle, writer, format, options)`
 //!
 //! File functions detect the format from the extension; set
-//! `options.format` to override.  Stream functions take the format
+//! `options.maybe_format` to override.  Stream functions take the format
 //! explicitly.  Bundles (.tlz/.tlcz) require the file functions.
 //!
 //! ## Memory ownership

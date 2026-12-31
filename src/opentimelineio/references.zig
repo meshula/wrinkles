@@ -681,9 +681,9 @@ pub const CompositionItemHandle = union(enum) {
                     .presentation =>
                         switch (domain) {
                             .picture =>
-                                tl.discrete_space_partitions.presentation.picture,
+                                tl.discrete_space_partitions.presentation.maybe_picture,
                             .audio =>
-                                tl.discrete_space_partitions.presentation.audio,
+                                tl.discrete_space_partitions.presentation.maybe_audio,
                             inline else => null,
                         },
                     inline else => null,

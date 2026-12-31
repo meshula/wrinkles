@@ -1630,11 +1630,11 @@ test "otio projection: track with single clip with transform"
     var tl: schema.Timeline = .{
         .discrete_space_partitions = .{
             .presentation = .{
-                .picture = .{
+                .maybe_picture = .{
                     .sample_rate_hz = .{ .Integer = 24 },
                     .start_index = 12,
                 },
-                .audio = null,
+                .maybe_audio = null,
             },
         },
         .tracks = .{ .children = &tl_children },
@@ -1822,7 +1822,9 @@ test "otio projection: track with single clip with transform"
             try opentime.expectOrdinateEqual(
                 (
                     start.add(
-                        (tl.discrete_space_partitions.presentation.picture.?).sample_rate_hz.inv_as_ordinate().mul(
+                        (
+                            tl.discrete_space_partitions.presentation.maybe_picture.?
+                        ).sample_rate_hz.inv_as_ordinate().mul(
                             2,
                         ),
                     )
@@ -2161,11 +2163,11 @@ test "TemporalProjectionBuilder: track with clips and warp"
         },
         .discrete_space_partitions = .{
             .presentation = .{
-                .picture = .{
+                .maybe_picture = .{
                     .sample_rate_hz = .{ .Integer = 24 },
                     .start_index = 86400,
                 },
-                .audio = null,
+                .maybe_audio = null,
             },
 
         },
@@ -2206,7 +2208,7 @@ test "TemporalProjectionBuilder: track with clips and warp"
                         opentime.Ordinate.InnerType,
                         @floatFromInt(
                             (
-                                tl.discrete_space_partitions.presentation.picture.?.start_index
+                                tl.discrete_space_partitions.presentation.maybe_picture.?.start_index
                             ),
                         ),
                     )
@@ -2216,7 +2218,7 @@ test "TemporalProjectionBuilder: track with clips and warp"
                             opentime.Ordinate.InnerType,
                             @floatFromInt(
                                 (
-                                    tl.discrete_space_partitions.presentation.picture.?.sample_rate_hz.Integer
+                                    tl.discrete_space_partitions.presentation.maybe_picture.?.sample_rate_hz.Integer
                                 ),
                             ),
                         )

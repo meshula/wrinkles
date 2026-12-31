@@ -95,11 +95,11 @@ test "otio: high level procedural test [clip][   gap    ][clip]"
         .name = "Example Timeline - high level procedural test",
         .discrete_space_partitions = .{
             .presentation = .{
-                .picture = .{
+                .maybe_picture = .{
                     .sample_rate_hz = .{ .Integer = 24 },
                     .start_index = 86400,
                 },
-                .audio = null,
+                .maybe_audio = null,
             },
         },
         .tracks = .{
@@ -492,11 +492,11 @@ test "libsamplerate w/ high level test -- resample only"
         .name = "Example Timeline - resample only test",
         .discrete_space_partitions = .{
             .presentation = .{
-                .audio = .{
+                .maybe_audio = .{
                     .sample_rate_hz = .{ .Integer = 44100 },
                     .start_index = 86400,
                 },
-                .picture = null,
+                .maybe_picture = null,
             },
         },
         .tracks = .{
@@ -581,14 +581,14 @@ test "libsamplerate w/ high level test -- resample only"
         allocator,
         media_samples,
         tr_pres_to_cl_media_po.src_to_dst_topo,
-        tl.discrete_space_partitions.presentation.audio.?,
+        tl.discrete_space_partitions.presentation.maybe_audio.?,
         false,
     );
     defer cl_media_samples_for_tr_pres.deinit(allocator);
 
     // result should match the timeline's discrete info
     try std.testing.expectEqual(
-        tl.discrete_space_partitions.presentation.audio.?.sample_rate_hz,
+        tl.discrete_space_partitions.presentation.maybe_audio.?.sample_rate_hz,
         cl_media_samples_for_tr_pres.index_generator.sample_rate_hz,
     );
 
@@ -665,8 +665,8 @@ test "libsamplerate w/ high level test.retime.interpolating"
         .name = "Example Timeline test.retime.interpolating",
         .discrete_space_partitions = .{
             .presentation = .{
-                .picture = null,
-                .audio = .{
+                .maybe_picture = null,
+                .maybe_audio = .{
                     // matches the media rate
                     .sample_rate_hz = .{ .Integer = 48000 },
                     .start_index = 86400,
@@ -737,14 +737,14 @@ test "libsamplerate w/ high level test.retime.interpolating"
         // way
         //        here.
         tl_pres_to_cl_media_po.src_to_dst_topo,
-        tl.discrete_space_partitions.presentation.audio.?,
+        tl.discrete_space_partitions.presentation.maybe_audio.?,
         false,
     );
     defer result.deinit(allocator);
 
     // result should match the timeline's discrete info
     try std.testing.expectEqual(
-        tl.discrete_space_partitions.presentation.audio.?.sample_rate_hz,
+        tl.discrete_space_partitions.presentation.maybe_audio.?.sample_rate_hz,
         result.index_generator.sample_rate_hz,
     );
 
@@ -830,12 +830,12 @@ test "libsamplerate w/ high level test.retime.non_interpolating"
         ),
         .discrete_space_partitions = .{
             .presentation = .{
-                .audio = .{
+                .maybe_audio = .{
                     // matches the media rate
                     .sample_rate_hz = .{ .Integer = 48000 },
                     .start_index = 86400,
                 },
-                .picture = null,
+                .maybe_picture = null,
             },
         },
         .tracks = .{
@@ -885,14 +885,14 @@ test "libsamplerate w/ high level test.retime.non_interpolating"
         allocator,
         media,
         tr_pres_to_cl_media_po.src_to_dst_topo,
-        tl.discrete_space_partitions.presentation.audio.?,
+        tl.discrete_space_partitions.presentation.maybe_audio.?,
         false,
     );
     defer indices_tr_pres.deinit(allocator);
 
     // result should match the timeline's discrete info
     try std.testing.expectEqual(
-        tl.discrete_space_partitions.presentation.audio.?.sample_rate_hz,
+        tl.discrete_space_partitions.presentation.maybe_audio.?.sample_rate_hz,
         indices_tr_pres.index_generator.sample_rate_hz,
     );
 
@@ -1251,14 +1251,14 @@ test "timeline running at 24*1000/1001 with media at 24 showing skew"
         .name = "Timeline @ 24 * 1000/1001 with media showing skew",
         .discrete_space_partitions = .{
             .presentation = .{
-                .picture = .{
+                .maybe_picture = .{
                     .sample_rate_hz = .{
                         // matches the media rate
                         .Rational = .{ .num = 24 * 1000, .den = 1001 },
                     },
                     .start_index = 0,
                 },
-                .audio = null,
+                .maybe_audio = null,
             },
         },
         .tracks = .{ .children = &tl_children },

@@ -90,7 +90,7 @@ pub const ParseDiagnostics = struct {
 pub const ReadOptions = struct {
     /// Override format detection from file extension.
     /// If null, format is detected from the input file path.
-    format: ?FileFormat = null,
+    maybe_format: ?FileFormat = null,
 
     /// What content to include in the result.
     content_filter: ContentFilter = .all,
@@ -104,7 +104,7 @@ pub const ReadOptions = struct {
     /// Reads never rewrite media URIs: they are returned exactly as stored,
     /// relative to the document (for bundles, `media/...` relative to the
     /// bundle root).
-    extract_to_directory: ?[]const u8 = null,
+    maybe_extract_to_directory: ?[]const u8 = null,
 
     /// If set, a TLA/TLCA read that fails to parse stores the position of
     /// the failure here, so the caller can tell the user where the document
@@ -141,20 +141,20 @@ pub const ReadOptions = struct {
 pub const WriteOptions = struct {
     /// Override format detection from file extension.
     /// If null, format is detected from the output file path.
-    format: ?FileFormat = null,
+    maybe_format: ?FileFormat = null,
 
     /// How to output metadata (affects TLA/TLCA formats).
     metadata_mode: MetadataMode = .hash_reference,
 
     /// Bundle-specific options. Ignored for non-bundle formats.
-    bundle_options: ?BundleOptions = null,
+    maybe_bundle_options: ?BundleOptions = null,
 
     /// Schema version to write (see versioning.zig).  Null writes
     /// `CURRENT_SCHEMA_VERSION`.  Older versions are produced by the root
     /// type's downgrade table from a copy of the data; the input is never
     /// modified.  `error.DowngradeNotSupported` if a step is missing,
     /// `error.DowngradeTargetIsNewer` if the target is newer than the data.
-    target_version: ?u32 = null,
+    maybe_target_version: ?u32 = null,
 
     /// Controls how metadata is output in TLA format
     pub const MetadataMode = enum {
@@ -176,7 +176,7 @@ pub const WriteOptions = struct {
         /// Directory that relative media URIs are resolved against when
         /// locating files to copy into the bundle; usually the directory of
         /// the source document.  Null means the current working directory.
-        media_base_dir: ?[]const u8 = null,
+        maybe_media_base_dir: ?[]const u8 = null,
         /// Encode the bundle but do not write the file
         dryrun: bool = false,
     };

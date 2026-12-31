@@ -70,7 +70,7 @@ fn TimelineDocument(
     return struct {
         schema_version: u32,
         name: []const u8 = "",
-        metadata_map: ?Map = null,
+        maybe_metadata_map: ?Map = null,
         tracks: Stack = .empty,
         discrete_space_partitions: Partitions = .no_discretizations,
         markers: []Marker = &.{},
@@ -87,7 +87,7 @@ fn CollectionDocument(
         schema_version: u32,
         name: []const u8 = "",
         description: []const u8 = "",
-        metadata_map: ?Map = null,
+        maybe_metadata_map: ?Map = null,
         children: []Handle = &.{},
     };
 }
@@ -192,19 +192,19 @@ fn write_current(
     {
         try rules.collector.add_own(
             if (is_collection) content.maybe_metadata_json
-            else content.metadata_map,
+            else content.maybe_metadata_map,
         );
     }
     const header: struct {
         schema_version: u32,
         name: []const u8 = "",
         description: []const u8 = "",
-        metadata_map: ?std.json.ObjectMap = null,
+        maybe_metadata_map: ?std.json.ObjectMap = null,
     } = .{
         .schema_version = versioning.CURRENT_SCHEMA_VERSION,
         .name = content.name,
         .description = if (is_collection) content.description else "",
-        .metadata_map = rules.collector.result(),
+        .maybe_metadata_map = rules.collector.result(),
     };
     try tla_text.write_with(writer, header, &rules);
     try writer.writeAll(body.written());
@@ -337,7 +337,7 @@ fn parse_content(
             .tracks = document.tracks,
             .discrete_space_partitions = document.discrete_space_partitions,
             .markers = document.markers,
-            .metadata_map = own,
+            .maybe_metadata_map = own,
         }
     );
     return result;
@@ -842,7 +842,7 @@ test "tla: data the v1 writers dropped is kept"
         schema.BoundsWritePolicy.discrete,
         track.children[0].clip.bounds_write_policy,
     );
-    try std.testing.expect(tl.metadata_map.?.object.get("own") != null);
+    try std.testing.expect(tl.maybe_metadata_map.?.object.get("own") != null);
 
     // shared clip metadata is stored once
     try std.testing.expectEqual(
@@ -934,7 +934,8 @@ test "tlca: every collection item kind round-trips in every mode"
         loaded.maybe_metadata_json.?.object.get("collection") != null,
     );
     try std.testing.expect(
-        loaded.children[0].timeline.metadata_map.?.object.get("own") != null,
+        loaded.children[0].timeline.maybe_metadata_map.?.object.get("own")
+        != null,
     );
 }
 
@@ -1002,7 +1003,7 @@ test "tla: reading owns its memory and leaks nothing"
         try std.testing.expectEqualStrings("coverage", tl.name);
         try std.testing.expectEqual(
             filter == .all,
-            tl.metadata_map != null,
+            tl.maybe_metadata_map != null,
         );
     }
 
@@ -1062,7 +1063,7 @@ test "tla: all_except_metadata skips the metadata map"
         .{ .content_filter = .all_except_metadata },
     );
     try std.testing.expectEqualStrings("WithMetadata", no_md.name);
-    try std.testing.expect(no_md.metadata_map == null);
+    try std.testing.expect(no_md.maybe_metadata_map == null);
     try std.testing.expectEqual(1, no_md.markers.len);
     try std.testing.expectEqual(
         schema.MarkerColor.green,
@@ -1628,7 +1629,7 @@ test "tla: failures outside the main parse report where they are"
     }
 
     // the map written after the clips (so it is read on a second pass)
-    const map_start = std.mem.indexOf(u8, original, ".metadata_map = ").?;
+    const map_start = (std.mem.indexOf(u8, original, ".metadata_map = ").?);
     const map_end = (
         std.mem.indexOfPos(u8, original, map_start, "\n}").? + "\n},\n".len
     );
@@ -1641,7 +1642,11 @@ test "tla: failures outside the main parse report where they are"
             original[map_start..],
         },
     );
-    const moved_map_start = std.mem.indexOf(u8, moved, ".metadata_map = ").?;
+    const moved_map_start = std.mem.indexOf(
+        u8,
+        moved,
+        ".metadata_map = ",
+    ).?;
     const map_line, _ = line_and_column(moved, moved_map_start);
 
     // ... with a syntax error inside it

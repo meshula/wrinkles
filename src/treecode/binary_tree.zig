@@ -75,7 +75,7 @@ pub fn BinaryTree(
             /// information.
             code: treecode.Treecode,
             /// Index in the `.nodes` list of parent, if one is present
-            parent_index: ?NodeIndex = null,
+            maybe_parent_index: ?NodeIndex = null,
             /// Indices of children, if present
             child_indices: [2]?NodeIndex = .{ null, null },
         };
@@ -185,7 +185,7 @@ pub fn BinaryTree(
                 new_path_index,
             );
 
-            if (tree_data.parent_index)
+            if (tree_data.maybe_parent_index)
                 |parent_index|
             {
                 const parent_code = self.tree_data.items(.code)[parent_index];
@@ -199,14 +199,14 @@ pub fn BinaryTree(
             if (tree_data.child_indices[@intFromEnum(treecode.l_or_r.left)])
                 |left_child|
             {
-                self.tree_data.items(.parent_index)[left_child] = (
+                self.tree_data.items(.maybe_parent_index)[left_child] = (
                     new_path_index
                 );
             }
             if (tree_data.child_indices[@intFromEnum(treecode.l_or_r.right)])
                 |right_child|
             {
-                self.tree_data.items(.parent_index)[right_child] = (
+                self.tree_data.items(.maybe_parent_index)[right_child] = (
                     new_path_index
                 );
             }
@@ -236,7 +236,7 @@ pub fn BinaryTree(
             );
 
             // connect parent pointer
-            if (tree_data.parent_index)
+            if (tree_data.maybe_parent_index)
                 |parent_index|
             {
                 const parent_code = self.tree_data.items(.code)[parent_index];
@@ -508,7 +508,7 @@ pub fn BinaryTree(
         {
             const tree_slice = self.tree_data.slice();
             const codes = tree_slice.items(.code);
-            const parents = tree_slice.items(.parent_index);
+            const parents = tree_slice.items(.maybe_parent_index);
 
             const source_code = codes[source_index];
             const dest_code = codes[destination_index];
@@ -647,7 +647,7 @@ test "BinaryTree: build w/ dummy node type and test path"
         d_b,
         .{
             .code = b_code,
-            .parent_index = root_index,
+            .maybe_parent_index = root_index,
         },
     );
 
@@ -662,7 +662,7 @@ test "BinaryTree: build w/ dummy node type and test path"
         d_c,
         .{
             .code = c_code,
-            .parent_index = b_index,
+            .maybe_parent_index = b_index,
         },
     );
 
@@ -694,7 +694,7 @@ test "BinaryTree: build w/ dummy node type and test path"
         d_d,
         .{
             .code = d_code,
-            .parent_index = b_index,
+            .maybe_parent_index = b_index,
             .child_indices = .{
                 null,
                 e_index,

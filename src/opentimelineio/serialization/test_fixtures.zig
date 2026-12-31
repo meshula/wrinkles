@@ -276,10 +276,16 @@ pub fn coverage_timeline(
             .markers = markers,
         },
         .discrete_space_partitions = .{
-            .presentation = .{ .picture = rate_ntsc, .audio = rate_24 },
+            .presentation = .{
+                .maybe_picture = rate_ntsc,
+                .maybe_audio = rate_24,
+            },
         },
         .markers = markers,
-        .metadata_map = try test_json(allocator, "{\"own\": {\"k\": 1}}"),
+        .maybe_metadata_map = try test_json(
+            allocator,
+            "{\"own\": {\"k\": 1}}",
+        ),
     };
     return result;
 }
@@ -441,10 +447,16 @@ pub fn damage_collection(
             .markers = markers,
         },
         .discrete_space_partitions = .{
-            .presentation = .{ .picture = rate_ntsc, .audio = rate_24 },
+            .presentation = .{
+                .maybe_picture = rate_ntsc,
+                .maybe_audio = rate_24,
+            },
         },
         .markers = markers,
-        .metadata_map = try test_json(allocator, "{\"own\": {\"k\": 1}}"),
+        .maybe_metadata_map = try test_json(
+            allocator,
+            "{\"own\": {\"k\": 1}}",
+        ),
     };
     const nested_collection = try test_handle(
         allocator,

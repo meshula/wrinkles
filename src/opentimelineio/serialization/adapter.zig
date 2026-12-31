@@ -32,7 +32,7 @@
 //! Every read applies `ReadOptions.content_filter`, and returns a root at
 //! `versioning.CURRENT_SCHEMA_VERSION`: codecs upgrade older documents
 //! (TLA/TLCA with text steps; TLB/TLCB through tagged fields).
-//! Writing an older `WriteOptions.target_version` is supported by codecs
+//! Writing an older `WriteOptions.maybe_target_version` is supported by codecs
 //! that declare a `Downgrades` table (TLA/TLCA).
 //!
 //! ## Memory Ownership
@@ -72,7 +72,7 @@
 //!     io,
 //!     handle,
 //!     "output.dat",
-//!     .{ .format = .tla },
+//!     .{ .maybe_format = .tla },
 //! );
 //! ```
 
@@ -127,7 +127,7 @@ pub const FormatDescriptor = struct {
     is_read_only: bool,
 
     /// The format of the content inside a bundle (e.g., .tlz uses .tla)
-    bundle_content_format: ?FileFormat,
+    maybe_bundle_content_format: ?FileFormat,
 };
 
 /// Comptime format descriptors for each format
@@ -137,7 +137,7 @@ const descriptors = struct {
         .is_collection = false,
         .is_bundle = false,
         .is_read_only = false,
-        .bundle_content_format = null,
+        .maybe_bundle_content_format = null,
     };
 
     pub const tlb: FormatDescriptor = .{
@@ -145,7 +145,7 @@ const descriptors = struct {
         .is_collection = false,
         .is_bundle = false,
         .is_read_only = false,
-        .bundle_content_format = null,
+        .maybe_bundle_content_format = null,
     };
 
     pub const tlz: FormatDescriptor = .{
@@ -153,7 +153,7 @@ const descriptors = struct {
         .is_collection = false,
         .is_bundle = true,
         .is_read_only = false,
-        .bundle_content_format = .tla,
+        .maybe_bundle_content_format = .tla,
     };
 
     pub const tlca: FormatDescriptor = .{
@@ -161,7 +161,7 @@ const descriptors = struct {
         .is_collection = true,
         .is_bundle = false,
         .is_read_only = false,
-        .bundle_content_format = null,
+        .maybe_bundle_content_format = null,
     };
 
     pub const tlcb: FormatDescriptor = .{
@@ -169,7 +169,7 @@ const descriptors = struct {
         .is_collection = true,
         .is_bundle = false,
         .is_read_only = false,
-        .bundle_content_format = null,
+        .maybe_bundle_content_format = null,
     };
 
     pub const tlcz: FormatDescriptor = .{
@@ -177,7 +177,7 @@ const descriptors = struct {
         .is_collection = true,
         .is_bundle = true,
         .is_read_only = false,
-        .bundle_content_format = .tlca,
+        .maybe_bundle_content_format = .tlca,
     };
 
     pub const otio: FormatDescriptor = .{
@@ -185,7 +185,7 @@ const descriptors = struct {
         .is_collection = false,
         .is_bundle = false,
         .is_read_only = true,
-        .bundle_content_format = null,
+        .maybe_bundle_content_format = null,
     };
 };
 
@@ -460,7 +460,7 @@ pub fn read_handle(
 }
 
 /// Write a schema handle (timeline or collection) to `writer` in `format`,
-/// at `options.target_version` if set.
+/// at `options.maybe_target_version` if set.
 pub fn write_handle(
     allocator: std.mem.Allocator,
     handle: CompositionItemHandle,
@@ -499,7 +499,7 @@ pub fn write_handle(
                         .schema_version = try write_version(
                             fmt,
                             desc.is_collection,
-                            options.target_version,
+                            options.maybe_target_version,
                         ),
                         .content = content,
                     },
@@ -524,7 +524,10 @@ pub fn read_from_file(
     options: ReadOptions,
 ) !CompositionItemHandle
 {
-    const format = options.format orelse try FileFormat.from_path(file_path);
+    const format = (
+        options.maybe_format
+        orelse try FileFormat.from_path(file_path)
+    );
     if (descriptor(format).is_bundle)
     {
         return try bundle.read_from_file(
@@ -550,7 +553,8 @@ pub fn read_from_file(
 }
 
 /// Write timeline or collection to file.
-/// Format is auto-detected from extension, or use options.format to override.
+/// Format is auto-detected from extension, or use options.maybe_format to
+/// override.
 pub fn write_to_file(
     allocator: std.mem.Allocator,
     io: std.Io,
@@ -559,7 +563,10 @@ pub fn write_to_file(
     options: WriteOptions,
 ) !void
 {
-    const format = options.format orelse try FileFormat.from_path(file_path);
+    const format = (
+        options.maybe_format
+        orelse try FileFormat.from_path(file_path)
+    );
     const desc = descriptor(format);
 
     if (desc.is_read_only)
@@ -597,7 +604,11 @@ pub fn write_to_file(
 
     // Check the target version before creating the file, so a failure
     // leaves nothing behind.
-    try check_write_version(format, is_collection, options.target_version);
+    try check_write_version(
+        format,
+        is_collection,
+        options.maybe_target_version,
+    );
 
     const file = try std.Io.Dir.cwd().createFile(io, file_path, .{});
     defer file.close(io);
@@ -1010,7 +1021,7 @@ test "adapter: bundles round-trip metadata and honor read options"
             io,
             original,
             bundle_path,
-            .{ .bundle_options = .{ .content_format = content_format } },
+            .{ .maybe_bundle_options = .{ .content_format = content_format } },
         );
 
         // Full read matches the original.
@@ -1040,7 +1051,7 @@ test "adapter: bundles round-trip metadata and honor read options"
         );
     }
 
-    // extract_to_directory writes every entry out.
+    // maybe_extract_to_directory writes every entry out.
     {
         const bundle_path = try tmp_path(allocator, tmp, "out.tlz");
         defer allocator.free(bundle_path);
@@ -1053,7 +1064,7 @@ test "adapter: bundles round-trip metadata and honor read options"
             allocator,
             io,
             bundle_path,
-            .{ .extract_to_directory = extract_path },
+            .{ .maybe_extract_to_directory = extract_path },
         );
         defer root.deinit(allocator);
 
@@ -1187,7 +1198,7 @@ test "adapter: OTIO metadata is owned by the result"
     try std.testing.expect(std.mem.indexOf(u8, summary, "=> {") != null);
 }
 
-test "adapter: target_version"
+test "adapter: maybe_target_version"
 {
     const allocator = std.testing.allocator;
     const io = std.testing.io;
@@ -1214,7 +1225,7 @@ test "adapter: target_version"
             root,
             &out.writer,
             .tla,
-            .{ .target_version = versioning.CURRENT_SCHEMA_VERSION },
+            .{ .maybe_target_version = versioning.CURRENT_SCHEMA_VERSION },
         );
         try std.testing.expectEqualStrings(before, out.written());
     }
@@ -1240,7 +1251,7 @@ test "adapter: target_version"
                 io,
                 root,
                 path,
-                .{ .target_version = case[0] },
+                .{ .maybe_target_version = case[0] },
             ),
         );
         try std.testing.expectError(
@@ -1257,7 +1268,7 @@ test "adapter: target_version"
                 root,
                 &out.writer,
                 .tlb,
-                .{ .target_version = case[0] },
+                .{ .maybe_target_version = case[0] },
             ),
         );
     }

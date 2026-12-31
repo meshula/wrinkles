@@ -875,10 +875,10 @@ test "bundle_lint: bundles written by the library conform"
             path,
             .tlz,
             .{
-                .bundle_options = .{
+                .maybe_bundle_options = .{
                     .content_format = content_format,
                     .media_policy = .missing_if_not_file,
-                    .media_base_dir = "test_files",
+                    .maybe_media_base_dir = "test_files",
                 },
             },
         );

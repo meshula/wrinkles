@@ -1473,7 +1473,7 @@ const TestDoc = struct {
     point: [2]f64,
     maybe_missing: ?u8 = null,
     node: TestNode,
-    meta: ?std.json.ObjectMap = null,
+    maybe_meta: ?std.json.ObjectMap = null,
     skipped: SkippedValue = .{},
 };
 
@@ -1515,7 +1515,7 @@ test "tla_text: round trip of every construct"
         \\],
         \\.point = [0, 1e3],
         \\.node = .{ .name = "root", .maybe_child = .{ .name = "leaf" } },
-        \\.meta = {
+        \\.maybe_meta = {
         \\    "s": "x",
         \\    "i": -3,
         \\    "f": 2.0,
@@ -1541,7 +1541,7 @@ test "tla_text: round trip of every construct"
         doc.node.maybe_child.?.name,
     );
 
-    const meta = doc.meta.?;
+    const meta = doc.maybe_meta.?;
     try std.testing.expectEqual(@as(i64, -3), meta.get("i").?.integer);
     try std.testing.expectEqual(@as(f64, 2.0), meta.get("f").?.float);
     try std.testing.expect(meta.get("n").? == .null);
@@ -1602,7 +1602,7 @@ test "tla_text: braced root and multiline strings"
         \\    ,
         \\    .ratio = 1, .flag = false, .kind = .audio,
         \\    .choices = [], .point = [1, 2], .node = .{},
-        \\    .meta = { "m":
+        \\    .maybe_meta = { "m":
         \\        \\multi
         \\    },
         \\}
@@ -1612,7 +1612,7 @@ test "tla_text: braced root and multiline strings"
     try std.testing.expectEqualStrings("line one\nline two", doc.name);
     try std.testing.expectEqualStrings(
         "multi",
-        doc.meta.?.get("m").?.string,
+        doc.maybe_meta.?.get("m").?.string,
     );
 }
 
@@ -1637,8 +1637,8 @@ test "tla_text: errors"
         .{ .err = error.InvalidNumber, .text = base ++ ".name = \"\", .count = 1.5" },
         .{ .err = error.WrongArrayLength, .text = base ++ ".name = \"\", .point = [1]" },
         .{ .err = error.UnexpectedCharacter, .text = base ++ ".name = \"\" .count = 1" },
-        .{ .err = error.InvalidMetadataValue, .text = base ++ ".name = \"\", .meta = { \"e\": .enum_value }" },
-        .{ .err = error.DuplicateField, .text = base ++ ".name = \"\", .meta = { \"a\": 1, \"a\": 2 }" },
+        .{ .err = error.InvalidMetadataValue, .text = base ++ ".name = \"\", .maybe_meta = { \"e\": .enum_value }" },
+        .{ .err = error.DuplicateField, .text = base ++ ".name = \"\", .maybe_meta = { \"a\": 1, \"a\": 2 }" },
     };
     // zig fmt: on
 
@@ -1904,7 +1904,10 @@ const OwningRules = struct {
 
 const OwningDoc = struct {
     meta: std.json.ObjectMap,
-    items: []const struct { tag: []const u8, data: ?std.json.Value = null },
+    items: []const struct {
+        tag: []const u8,
+        maybe_data: ?std.json.Value = null,
+    },
     count: u8,
 };
 
@@ -1920,7 +1923,7 @@ test "tla_text: owned metadata survives the parse and is freed on failure"
         OwningDoc,
         arena.allocator(),
         \\.meta = { "a": ["x", { "b": 1 }], "s": "text" },
-        \\.items = [.{ .tag = "t", .data = { "k": "v" } }],
+        \\.items = [.{ .tag = "t", .maybe_data = { "k": "v" } }],
         \\.count = 1,
         ,
         null,
@@ -1935,7 +1938,7 @@ test "tla_text: owned metadata survives the parse and is freed on failure"
         \\.meta = { "a": [1, 2] }, .items = [], .count = 300,
         ,
         // inside a list, after an item with metadata
-        \\.meta = { "a": 1 }, .items = [.{ .tag = "t", .data = [1] }, .{ .bad = 1 }], .count = 1,
+        \\.meta = { "a": 1 }, .items = [.{ .tag = "t", .maybe_data = [1] }, .{ .bad = 1 }], .count = 1,
         ,
         // inside the metadata itself
         \\.meta = { "a": { "b": [1, "two", .enum] } }, .items = [], .count = 1,
@@ -1944,7 +1947,7 @@ test "tla_text: owned metadata survives the parse and is freed on failure"
         \\.meta = { "a": "x", "a": "y" }, .items = [], .count = 1,
         ,
         // a missing field, after everything else was parsed
-        \\.meta = { "a": "x" }, .items = [.{ .tag = "t", .data = {} }],
+        \\.meta = { "a": "x" }, .items = [.{ .tag = "t", .maybe_data = {} }],
         ,
     };
     for (failing)

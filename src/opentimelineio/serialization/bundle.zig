@@ -18,7 +18,7 @@
 //! handle the ZIP archive and media, and encode or decode the content entry
 //! through `adapter.read_handle` / `write_handle`.
 //! When writing, relative media URIs are resolved against
-//! `BundleOptions.media_base_dir`; the caller's data is not modified.
+//! `BundleOptions.maybe_media_base_dir`; the caller's data is not modified.
 
 const std = @import("std");
 const test_output = @import("test_output");
@@ -88,7 +88,7 @@ const ZipEntry = struct {
 ///
 /// The bundle's `version.txt` must hold a version with the major version
 /// this reader supports (`check_bundle_version`).  With
-/// `options.extract_to_directory`, entries are extracted only after the
+/// `options.maybe_extract_to_directory`, entries are extracted only after the
 /// version has been checked and the content decoded, and existing files
 /// are not overwritten (that fails with `error.PathAlreadyExists`).
 ///
@@ -120,7 +120,7 @@ pub fn read_from_file(
         var checker: EntryChecker = try .init(
             allocator,
             &file_reader,
-            options.extract_to_directory != null,
+            options.maybe_extract_to_directory != null,
         );
         defer checker.deinit();
 
@@ -222,7 +222,7 @@ pub fn read_from_file(
 
     // only once the content has been read, so a bundle that fails to read
     // extracts nothing
-    if (options.extract_to_directory)
+    if (options.maybe_extract_to_directory)
         |extract_path|
     {
         const dir = try std.Io.Dir.cwd().openDir(io, extract_path, .{});
@@ -684,10 +684,10 @@ fn check_bundle_version(
 }
 
 /// Write a .tlz or .tlcz bundle.  The content entry is encoded with
-/// `adapter.write_handle` in `options.bundle_options.content_format`.
+/// `adapter.write_handle` in `options.maybe_bundle_options.content_format`.
 ///
-/// Media references are resolved per `bundle_options.media_policy`; found
-/// files are copied into media/ and their URIs rewritten in the bundled
+/// Media references are resolved per `maybe_bundle_options.media_policy`;
+/// found files are copied into media/ and their URIs rewritten in the bundled
 /// content.  The tree under `handle` is unchanged afterwards.
 pub fn write_to_file(
     allocator: std.mem.Allocator,
@@ -702,7 +702,7 @@ pub fn write_to_file(
     std.debug.assert(bundle_desc.is_bundle);
 
     const bundle_opts = (
-        options.bundle_options
+        options.maybe_bundle_options
         orelse format_m.WriteOptions.BundleOptions{}
     );
 
@@ -738,7 +738,7 @@ pub fn write_to_file(
             .media_files = &media_files,
             .restores = &restores,
             .policy = bundle_opts.media_policy,
-            .maybe_base_dir = bundle_opts.media_base_dir,
+            .maybe_base_dir = bundle_opts.maybe_media_base_dir,
         };
         try collector.walk(handle);
     }
@@ -1302,11 +1302,11 @@ test "tlz_bundle: media bundling with app.png"
         test_path,
         .tlz,
         .{
-            .bundle_options = .{
+            .maybe_bundle_options = .{
                 .content_format = .tla,
                 .media_policy = .missing_if_not_file,
                 // Resolve relative paths from tla file location
-                .media_base_dir = "test_files",
+                .maybe_media_base_dir = "test_files",
             },
         },
     );
@@ -1481,7 +1481,7 @@ test "tlz_bundle: reading checks version.txt before anything else"
         "extracted",
     );
     const options: format_m.ReadOptions = .{
-        .extract_to_directory = extract_path,
+        .maybe_extract_to_directory = extract_path,
     };
 
     // a newer minor version is read, for timelines and collections
@@ -1647,7 +1647,7 @@ test "tlz_bundle: unsafe entry names are rejected before extracting"
             TlzError.InvalidTlzArchive,
             expect_read_failure(
                 path,
-                .{ .extract_to_directory = extract_path },
+                .{ .maybe_extract_to_directory = extract_path },
             ),
         );
         // nothing was written, inside or outside the directory
@@ -1685,7 +1685,7 @@ fn expect_damaged_archives_invalid(
     const allocator = std.testing.allocator;
     const io = std.testing.io;
     const options: format_m.ReadOptions = .{
-        .extract_to_directory = extract_path,
+        .maybe_extract_to_directory = extract_path,
     };
 
     const end_record_len = @sizeOf(zip.EndRecord);
@@ -1785,7 +1785,7 @@ test "tlz_bundle: extraction does not overwrite existing files"
         error.PathAlreadyExists,
         expect_read_failure(
             path,
-            .{ .extract_to_directory = extract_path },
+            .{ .maybe_extract_to_directory = extract_path },
         ),
     );
     var buf: [16]u8 = undefined;
@@ -2132,7 +2132,7 @@ test "tlz_bundle: a compressed entry fails the read"
 
         const read_options = [_]format_m.ReadOptions{
             .{},
-            .{ .extract_to_directory = extract_path },
+            .{ .maybe_extract_to_directory = extract_path },
         };
         for (read_options)
             |options|
@@ -2212,7 +2212,7 @@ test "tlz_bundle: names that would fail extraction are rejected first"
             TlzError.InvalidTlzArchive,
             expect_read_failure(
                 path,
-                .{ .extract_to_directory = extract_path },
+                .{ .maybe_extract_to_directory = extract_path },
             ),
         );
         try std.testing.expectError(
@@ -2264,7 +2264,7 @@ test "tlz_bundle: names that would fail extraction are rejected first"
             io,
             path,
             .tlz,
-            .{ .extract_to_directory = extract_path },
+            .{ .maybe_extract_to_directory = extract_path },
         );
         root.deinit(allocator);
         var dir = try tmp.dir.openDir(io, "extracted/media/empty", .{});

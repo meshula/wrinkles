@@ -34,7 +34,7 @@ const TARGET_VERSION_FLAG = "--target-version=";
 
 const State = struct {
     input_path: []const u8,
-    output_path: ?[]const u8,
+    maybe_output_path: ?[]const u8,
     metadata_mode: MetadataMode = .hash_reference,
 
     // TLZ bundle options
@@ -54,7 +54,7 @@ const State = struct {
     {
         allocator.free(self.input_path);
 
-        if (self.output_path)
+        if (self.maybe_output_path)
             |path|
         {
             allocator.free(path);
@@ -70,8 +70,8 @@ fn parse_args(
 {
     var arg_iter = args.iterate();
 
-    var input_path: ?[]const u8 = null;
-    var output_path: ?[]const u8 = null;
+    var maybe_input_path: ?[]const u8 = null;
+    var maybe_output_path: ?[]const u8 = null;
     var metadata_mode: MetadataMode = .hash_reference;
     var bundle_format: serialization.bundle_utils.BundleFormat = .tla;
     var media_policy: serialization.bundle_utils.MediaReferencePolicy = (
@@ -164,10 +164,10 @@ fn parse_args(
             positional_count += 1;
             switch (positional_count) {
                 1 => {
-                    input_path = try allocator.dupe(u8, arg);
+                    maybe_input_path = try allocator.dupe(u8, arg);
                 },
                 2 => {
-                    output_path = try allocator.dupe(u8, arg);
+                    maybe_output_path = try allocator.dupe(u8, arg);
                 },
                 else => {
                     usage("Too many arguments.");
@@ -178,19 +178,19 @@ fn parse_args(
 
     if (list_target_versions)
     {
-        if (input_path)
+        if (maybe_input_path)
             |path|
         {
             allocator.free(path);
         }
-        if (output_path)
+        if (maybe_output_path)
             |path|
         {
             allocator.free(path);
         }
         return .{
             .input_path = try allocator.dupe(u8, ""),
-            .output_path = null,
+            .maybe_output_path = null,
             .list_target_versions = true,
         };
     }
@@ -201,8 +201,8 @@ fn parse_args(
     }
 
     return .{
-        .input_path = input_path.?,
-        .output_path = output_path,
+        .input_path = maybe_input_path.?,
+        .maybe_output_path = maybe_output_path,
         .metadata_mode = metadata_mode,
         .bundle_format = bundle_format,
         .media_policy = media_policy,
@@ -297,10 +297,10 @@ fn print_target_versions(
     var out_file = std.Io.File.stdout();
     var buffer: [1024]u8 = undefined;
     var file_writer = out_file.writer(io, &buffer);
-    const w = &file_writer.interface;
+    const writer = &file_writer.interface;
 
     const versioning = serialization.versioning;
-    try w.print(
+    try writer.print(
         (
             "Current schema version: {d}\n"
             ++ "Writable schema versions (--target-version=N):\n"
@@ -320,22 +320,22 @@ fn print_target_versions(
         },
     ) |row|
     {
-        try w.print("  {s}:", .{row[0]});
+        try writer.print("  {s}:", .{row[0]});
         for (row[1])
             |version|
         {
-            try w.print(" {d}", .{version});
+            try writer.print(" {d}", .{version});
         }
-        try w.writeByte('\n');
+        try writer.writeByte('\n');
     }
-    try w.writeAll(
+    try writer.writeAll(
         (
             "Older versions are written as TLA/TLCA text only (including "
             ++ "bundles with TLA\n"
             ++ "content); TLB/TLCB always write the current version.\n"
         ),
     );
-    try w.flush();
+    try writer.flush();
 }
 
 pub fn main(
@@ -405,7 +405,7 @@ pub fn main(
 
     // Writing to stdout defaults to the text format for the input's root type
     const output_format: serialization.FileFormat = (
-        if (state.output_path)
+        if (state.maybe_output_path)
             |path|
             serialization.FileFormat.from_path(path)
             catch |err| {
@@ -442,7 +442,7 @@ pub fn main(
     // Bundle output requires an output file (can't write to stdout)
     if (
         output_desc.is_bundle
-        and state.output_path == null
+        and state.maybe_output_path == null
     )
     {
         std.log.err("Bundle output requires an output file path", .{});
@@ -479,11 +479,11 @@ pub fn main(
     // resolved against the input document's directory.
     const write_options: serialization.WriteOptions = .{
         .metadata_mode = state.metadata_mode,
-        .target_version = state.maybe_target_version,
-        .bundle_options = .{
+        .maybe_target_version = state.maybe_target_version,
+        .maybe_bundle_options = .{
             .content_format = state.bundle_format,
             .media_policy = state.media_policy,
-            .media_base_dir = (
+            .maybe_media_base_dir = (
                 std.fs.path.dirname(state.input_path)
                 orelse "."
             ),
@@ -533,7 +533,7 @@ pub fn main(
         0,
     );
 
-    if (state.output_path)
+    if (state.maybe_output_path)
         |path|
     {
         try serialization.write_to_file(
@@ -564,7 +564,7 @@ pub fn main(
 
     convert_prog.end();
 
-    if (state.output_path)
+    if (state.maybe_output_path)
         |path|
     {
         std.log.info("Wrote: {s}", .{path});
@@ -575,7 +575,7 @@ pub fn main(
 // Tests
 // ----------------------------------------------------------------------------
 
-test "FileFormat stringToEnum parses extensions correctly"
+test "otiocat: FileFormat stringToEnum parses extensions correctly"
 {
     // Test that we can parse all supported output formats
     try std.testing.expectEqual(

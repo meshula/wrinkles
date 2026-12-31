@@ -1,3 +1,5 @@
+//! Measure temporal spaces inside of the timeline
+
 const std = @import("std");
 
 const string = @import("string_stuff");
@@ -12,7 +14,7 @@ fn _parse_args(
     args: std.process.Args,
 ) !struct {
     files_to_measure: []const []const u8,
-    output_fps: ?u8,
+    maybe_output_fps: ?u8,
 }
 {
     var arg_iter = args.iterate();
@@ -25,7 +27,7 @@ fn _parse_args(
     var files_to_measure: std.ArrayList([]const u8) = .empty;
     defer files_to_measure.deinit(allocator);
 
-    var discrete_fps: ?u8 = null;
+    var maybe_discrete_fps: ?u8 = null;
 
     // read all the filepaths from the commandline
     while (arg_iter.next())
@@ -42,7 +44,7 @@ fn _parse_args(
             if (arg_iter.next())
                 |fps|
             {
-                discrete_fps = (
+                maybe_discrete_fps = (
                     std.fmt.parseInt(u8, fps, 10)
                     catch c: {
                         usage("Error: --discrete-fps -d expected a u8.");
@@ -70,7 +72,7 @@ fn _parse_args(
 
     return .{
         .files_to_measure = try files_to_measure.toOwnedSlice(allocator),
-        .output_fps = discrete_fps,
+        .maybe_output_fps = maybe_discrete_fps,
     };
 }
 

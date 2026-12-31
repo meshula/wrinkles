@@ -1757,29 +1757,29 @@ test "Linear.Monotonic: nearest_knot_indices_output"
     const TestCase = struct {
         name: []const u8,
         pt: opentime.Ordinate.InnerType,
-        expected: ?Linear.Monotonic.NearestIndices,
+        maybe_expected: ?Linear.Monotonic.NearestIndices,
     };
 
     const tests = &[_]TestCase{
         .{
             .name = "between first two points",
             .pt = 3,
-            .expected = .{ .lt_output = 0, .gt_output = 1 },
+            .maybe_expected = .{ .lt_output = 0, .gt_output = 1 },
         },
         .{
             .name = "between second two points",
             .pt = 4.5,
-            .expected = .{ .lt_output = 1, .gt_output = 2 },
+            .maybe_expected = .{ .lt_output = 1, .gt_output = 2 },
         },
         .{
             .name = "no overlap before",
             .pt = -8.5,
-            .expected = null,
+            .maybe_expected = null,
         },
         .{
             .name = "no overlap after",
             .pt = 8.5,
-            .expected = null,
+            .maybe_expected = null,
         },
     };
 
@@ -1791,7 +1791,7 @@ test "Linear.Monotonic: nearest_knot_indices_output"
         );
 
         try std.testing.expectEqual(
-            t.expected,
+            t.maybe_expected,
             measured,
         );
     }

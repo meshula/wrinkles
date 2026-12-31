@@ -568,7 +568,7 @@ pub const Bezier = struct {
                 end_knot,
             );
 
-            return result.result;
+            return result.maybe_result;
         }
 
         /// construct a static array of the points
@@ -3314,21 +3314,21 @@ test "Bezier: split_on_critical_points symmetric about the origin"
 }
 
 pub const tpa_result = struct {
-    result: ?Bezier.Segment = null,
-    start_ddt: ?control_point.ControlPoint = null,
-    start: ?control_point.ControlPoint = null,
-    A: ?control_point.ControlPoint = null,
-    midpoint: ?control_point.ControlPoint = null,
-    C: ?control_point.ControlPoint = null,
-    end: ?control_point.ControlPoint = null,
-    end_ddt: ?control_point.ControlPoint = null,
-    e1: ?control_point.ControlPoint = null,
-    e2: ?control_point.ControlPoint = null,
-    v1: ?control_point.ControlPoint = null,
-    v2: ?control_point.ControlPoint = null,
-    C1: ?control_point.ControlPoint = null,
-    C2: ?control_point.ControlPoint = null,
-    t: ?opentime.Ordinate.InnerType = null,
+    maybe_result: ?Bezier.Segment = null,
+    maybe_start_ddt: ?control_point.ControlPoint = null,
+    maybe_start: ?control_point.ControlPoint = null,
+    maybe_a: ?control_point.ControlPoint = null,
+    maybe_midpoint: ?control_point.ControlPoint = null,
+    maybe_c: ?control_point.ControlPoint = null,
+    maybe_end: ?control_point.ControlPoint = null,
+    maybe_end_ddt: ?control_point.ControlPoint = null,
+    maybe_e1: ?control_point.ControlPoint = null,
+    maybe_e2: ?control_point.ControlPoint = null,
+    maybe_v1: ?control_point.ControlPoint = null,
+    maybe_v2: ?control_point.ControlPoint = null,
+    maybe_c1: ?control_point.ControlPoint = null,
+    maybe_c2: ?control_point.ControlPoint = null,
+    maybe_t: ?opentime.Ordinate.InnerType = null,
 };
 
 /// Plot the "three point approximation" of a bezier spline.
@@ -3342,10 +3342,10 @@ pub fn three_point_guts_plot(
 {
     var final_result = tpa_result{};
 
-    final_result.start = start_knot;
-    final_result.midpoint = mid_point;
-    final_result.end = end_knot;
-    final_result.t = t_mid_point;
+    final_result.maybe_start = start_knot;
+    final_result.maybe_midpoint = mid_point;
+    final_result.maybe_end = end_knot;
+    final_result.maybe_t = t_mid_point;
 
     // from pomax
     // if B is the midpoint, there are points A and C such that C is the
@@ -3366,7 +3366,7 @@ pub fn three_point_guts_plot(
         start_knot,
         end_knot,
     );
-    final_result.C = C;
+    final_result.maybe_c = C;
 
     // abs( (t^3 + (1-t)^3 - 1) / ( t^3 + (1-t)^3 ) )
     const ratio_t = cmp_t: {
@@ -3382,7 +3382,7 @@ pub fn three_point_guts_plot(
         const c_minus_b_over_ratio_t = c_minus_b.div(ratio_t);
         break :a mid_point.sub(c_minus_b_over_ratio_t);
     };
-    final_result.A = A;
+    final_result.maybe_a = A;
 
     // then set up an e1 and e2 parallel to the baseline
     const e1 = control_point.ControlPoint{
@@ -3393,23 +3393,23 @@ pub fn three_point_guts_plot(
         .in = mid_point.in.add(d_mid_point_dt.in.mul((1 - t_mid_point))),
         .out = mid_point.out.add(d_mid_point_dt.out.mul((1 - t_mid_point))),
     };
-    final_result.e1 = e1;
-    final_result.e2 = e2;
+    final_result.maybe_e1 = e1;
+    final_result.maybe_e2 = e2;
 
     // then use those e1/e2 to derive the new hull coordinates
     // v1 = (e1 - t*A)/(1-t)
     const v1 = (e1.sub(A.mul(t_mid_point))).div(1 - t_mid_point);
     // v2 = (e2 - (1-t)*A)/(t)
     const v2 = (e2.sub(A.mul(1 - t_mid_point))).div(t_mid_point);
-    final_result.v1 = v1;
-    final_result.v2 = v2;
+    final_result.maybe_v1 = v1;
+    final_result.maybe_v2 = v2;
 
     // C1 = (v1 - (1 - t) * start) / t
     const C1 = (v1.sub(start_knot.mul(1 - t_mid_point))).div(t_mid_point);
     // C2 = (v2 - t * end) / (1 - t)
     const C2 = (v2.sub(end_knot.mul(t_mid_point))).div(1 - t_mid_point);
-    final_result.C1 = C1;
-    final_result.C2 = C2;
+    final_result.maybe_c1 = C1;
+    final_result.maybe_c2 = C2;
 
     const result_seg: Bezier.Segment = .{
         .p0 = start_knot,
@@ -3417,7 +3417,7 @@ pub fn three_point_guts_plot(
         .p2 = C2,
         .p3 = end_knot,
     };
-    final_result.result = result_seg;
+    final_result.maybe_result = result_seg;
 
     return final_result;
 }

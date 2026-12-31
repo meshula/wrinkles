@@ -230,7 +230,7 @@ pub fn nearest_smpte_rate(
 ) ?TimecodeRate
 {
     var min_dist: f64 = std.math.inf(f64);
-    var best: ?TimecodeRate = null;
+    var maybe_best: ?TimecodeRate = null;
     inline for (std.meta.tags(TimecodeRate))
         |rate|
     {
@@ -241,10 +241,10 @@ pub fn nearest_smpte_rate(
         )
         {
             min_dist = dist;
-            best = rate;
+            maybe_best = rate;
         }
     }
-    return best;
+    return maybe_best;
 }
 
 // ----------------------------------------------------------------------------

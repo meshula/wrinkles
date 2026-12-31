@@ -243,7 +243,7 @@ fn write_document(
     {
         try rules.collector.add_own(
             if (is_collection) content.maybe_metadata_json
-            else content.metadata_map,
+            else content.maybe_metadata_map,
         );
     }
     var metadata_offset: u64 = 0;
@@ -323,7 +323,7 @@ fn parse_content(
             .tracks = parsed.tracks,
             .discrete_space_partitions = parsed.discrete_space_partitions,
             .markers = parsed.markers,
-            .metadata_map = own,
+            .maybe_metadata_map = own,
         }
     );
     return result;
@@ -498,6 +498,123 @@ pub const CollectionCodec = struct {
 const ascii = @import("ascii.zig");
 const fixtures = @import("test_fixtures.zig");
 
+const test_encode = fixtures.encode;
+
+/// Test helper: decode `bytes` with a codec namespace.
+fn test_decode(
+    comptime Codec: type,
+    allocator: Allocator,
+    bytes: []const u8,
+    content_filter: format_m.ReadOptions.ContentFilter,
+) !fixtures.CodecContent(Codec)
+{
+    return try fixtures.decode_with(
+        Codec,
+        allocator,
+        bytes,
+        .{ .content_filter = content_filter },
+    );
+}
+
+/// Malformed input may fail to decode, but allocation failures must fail the
+/// test.
+fn damaged_input_decodes(
+    comptime Codec: type,
+    allocator: Allocator,
+    bytes: []const u8,
+    content_filter: format_m.ReadOptions.ContentFilter,
+) !bool
+{
+    const content = (
+        test_decode(Codec, allocator, bytes, content_filter)
+        catch |err| {
+            if (err == error.OutOfMemory)
+            {
+                return err;
+            }
+            return false;
+        }
+    );
+    content.deinit(allocator);
+    allocator.destroy(content);
+    return true;
+}
+
+/// Expect every `.tlb` in `dir_path` to read to the same timeline as the
+/// `.tla` beside it (compared through their TLA text).
+fn expect_fixtures_match_tla(
+    dir_path: []const u8,
+) !void
+{
+    const io = std.testing.io;
+    var dir = (
+        try std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true })
+    );
+    defer dir.close(io);
+
+    var count: usize = 0;
+    var iter = dir.iterate();
+    while (try iter.next(io))
+        |entry|
+    {
+        if (
+            entry.kind != .file
+            or !std.mem.endsWith(u8, entry.name, ".tlb")
+        )
+        {
+            continue;
+        }
+        var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+        defer arena.deinit();
+        const allocator = arena.allocator();
+
+        const base = entry.name[0..entry.name.len - ".tlb".len];
+        const tla_name = (
+            try std.fmt.allocPrint(allocator, "{s}.tla", .{base})
+        );
+        const tla = (
+            try dir.readFileAlloc(io, tla_name, allocator, .unlimited)
+        );
+        const tlb_data = try dir.readFileAlloc(
+            io,
+            entry.name,
+            allocator,
+            .unlimited,
+        );
+
+        var reader: std.Io.Reader = .fixed(tla);
+        const from_tla = (
+            try ascii.TimelineCodec.read(allocator, &reader, .{})
+        ).content;
+        const from_tlb = try test_decode(
+            TimelineCodec,
+            allocator,
+            tlb_data,
+            .all,
+        );
+        std.testing.expectEqualStrings(
+            try test_encode(
+                ascii.TimelineCodec,
+                allocator,
+                from_tla,
+                .hash_reference,
+            ),
+            try test_encode(
+                ascii.TimelineCodec,
+                allocator,
+                from_tlb,
+                .hash_reference,
+            ),
+        )
+        catch |err| {
+            std.debug.print("(fixture: {s}/{s})\n", .{ dir_path, entry.name });
+            return err;
+        };
+        count += 1;
+    }
+    try std.testing.expect(count > 0);
+}
+
 test "header: write and read round-trip"
 {
     var buffer: [TLB_HEADER_SIZE]u8 = undefined;
@@ -562,24 +679,6 @@ test "header: FlatBuffers files (format version 1) are rejected clearly"
     try std.testing.expectError(
         error.UnsupportedVersion,
         read_header(&collection, TLCB_MAGIC),
-    );
-}
-
-const test_encode = fixtures.encode;
-
-/// Test helper: decode `bytes` with a codec namespace.
-fn test_decode(
-    comptime Codec: type,
-    allocator: Allocator,
-    bytes: []const u8,
-    content_filter: format_m.ReadOptions.ContentFilter,
-) !fixtures.CodecContent(Codec)
-{
-    return try fixtures.decode_with(
-        Codec,
-        allocator,
-        bytes,
-        .{ .content_filter = content_filter },
     );
 }
 
@@ -880,8 +979,8 @@ test "tlb: a newer schema version is reported before the rest is parsed"
 
 test "tlb: hostile and damaged files fail cleanly"
 {
-    const local = struct {
-        fn TestInfo(
+    const TestInfo = struct {
+        fn init(
             comptime Codec: type,
         ) type
         {
@@ -915,24 +1014,24 @@ test "tlb: hostile and damaged files fail cleanly"
     defer arena.deinit();
 
     const cases = .{
-        local.TestInfo(TimelineCodec){ .fixture = fixtures.coverage_timeline },
+        TestInfo.init(TimelineCodec){ .fixture = fixtures.coverage_timeline },
         // Avoid repeating coverage_timeline's entire track inside the
         // collection (which inflates the sweep 3x); keep every collection,
         // nested timeline, handle kind (including nested collection), and
         // JSON value kind populated.
-        local.TestInfo(CollectionCodec){
+        TestInfo.init(CollectionCodec){
             .fixture = fixtures.damage_collection,
         },
-        local.TestInfo(CollectionCodec){
+        TestInfo.init(CollectionCodec){
             .fixture = fixtures.damage_collection,
             .metadata_mode = .inline_metadata,
         },
-        local.TestInfo(CollectionCodec){
+        TestInfo.init(CollectionCodec){
             .fixture = fixtures.damage_collection,
             .metadata_mode = .inline_metadata,
             .content_filter = .all_except_metadata,
         },
-        local.TestInfo(CollectionCodec){
+        TestInfo.init(CollectionCodec){
             .fixture = fixtures.damage_collection,
             .content_filter = .all_except_metadata,
         },
@@ -956,8 +1055,6 @@ test "tlb: hostile and damaged files fail cleanly"
         // every truncation before the skipped metadata segment is an error;
         // with `.all_except_metadata`, truncating inside the skipped segment
         // leaves the header and document intact and may succeed cleanly.
-        // Use `if/else` rather than `try` because decode errors are expected;
-        // only propagate `OutOfMemory`.
         for (0..data.len)
             |len|
         {
@@ -966,26 +1063,18 @@ test "tlb: hostile and damaged files fail cleanly"
                 or header.metadata_offset == 0
                 or len <= header.metadata_offset
             );
-            if (
-                test_decode(
-                    Codec,
-                    allocator,
-                    data[0..len],
-                    info.content_filter,
-                )
-            ) |content|
-            {
-                content.deinit(allocator);
-                allocator.destroy(content);
-                try std.testing.expect(!must_fail);
-            }
-            else |err|
-            {
-                if (err == error.OutOfMemory)
-                {
-                    return err;
-                }
-            }
+            const decoded = try damaged_input_decodes(
+                Codec,
+                allocator,
+                data[0..len],
+                info.content_filter,
+            );
+            try std.testing.expect(
+                (
+                    !must_fail
+                    or !decoded
+                ),
+            );
         }
 
         // single byte damage: a clean error or a (different) document,
@@ -998,106 +1087,16 @@ test "tlb: hostile and damaged files fail cleanly"
                 |mask|
             {
                 copy[index] = data[index] ^ mask;
-                // Decode errors are expected on mutated bytes; free any valid
-                // document and propagate only `OutOfMemory`.
-                if (
-                    test_decode(
-                        Codec,
-                        allocator,
-                        copy,
-                        info.content_filter,
-                    )
-                ) |content|
-                {
-                    content.deinit(allocator);
-                    allocator.destroy(content);
-                }
-                else |err|
-                {
-                    if (err == error.OutOfMemory)
-                    {
-                        return err;
-                    }
-                }
+                _ = try damaged_input_decodes(
+                    Codec,
+                    allocator,
+                    copy,
+                    info.content_filter,
+                );
             }
             copy[index] = data[index];
         }
     }
-}
-
-/// Expect every `.tlb` in `dir_path` to read to the same timeline as the
-/// `.tla` beside it (compared through their TLA text).
-fn expect_fixtures_match_tla(
-    dir_path: []const u8,
-) !void
-{
-    const io = std.testing.io;
-    var dir = (
-        try std.Io.Dir.cwd().openDir(io, dir_path, .{ .iterate = true })
-    );
-    defer dir.close(io);
-
-    var count: usize = 0;
-    var iter = dir.iterate();
-    while (try iter.next(io))
-        |entry|
-    {
-        if (
-            entry.kind != .file
-            or !std.mem.endsWith(u8, entry.name, ".tlb")
-        )
-        {
-            continue;
-        }
-        var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
-        defer arena.deinit();
-        const allocator = arena.allocator();
-
-        const base = entry.name[0..entry.name.len - ".tlb".len];
-        const tla_name = (
-            try std.fmt.allocPrint(allocator, "{s}.tla", .{base})
-        );
-        const tla = (
-            try dir.readFileAlloc(io, tla_name, allocator, .unlimited)
-        );
-        const tlb_data = try dir.readFileAlloc(
-            io,
-            entry.name,
-            allocator,
-            .unlimited,
-        );
-
-        var reader: std.Io.Reader = .fixed(tla);
-        const from_tla = (
-            try ascii.TimelineCodec.read(allocator, &reader, .{})
-        ).content;
-        const from_tlb = try test_decode(
-            TimelineCodec,
-            allocator,
-            tlb_data,
-            .all,
-        );
-        std.testing.expectEqualStrings(
-            try test_encode(
-                ascii.TimelineCodec,
-                allocator,
-                from_tla,
-                .hash_reference,
-            ),
-            try test_encode(
-                ascii.TimelineCodec,
-                allocator,
-                from_tlb,
-                .hash_reference,
-            ),
-        )
-        catch |err| {
-            std.debug.print("(fixture: {s}/{s})\n", .{ dir_path, entry.name });
-            return err;
-        };
-        count += 1;
-    }
-    try std.testing.expect(count > 0);
 }
 
 test "tlb: fixtures read the same as their tla"
